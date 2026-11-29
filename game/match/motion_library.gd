@@ -31,25 +31,25 @@ static func find(kind: StringName, form: StringName = &"default") -> JointClip:
 	return _cache[path]
 
 
-## Reads these clips ([kind, form] pairs: a game's line-ups, as it loads) on a worker thread and
-## keeps them: a man's clips read when he first came up stalled the game 50-90 ms (the user,
-## 2026-11-23: "it stutters a little").
+## Queues these clips ([kind, form] pairs: a game's line-ups, as it loads) to be read one a frame
+## (warm_step), so that no man's clips are read when he first comes up: that stalled the game
+## 50-90 ms (the user, 2026-11-23: "it stutters a little"). On the main thread: read on a worker
+## thread they broke the renderer's materials and crashed the game as it closed (2026-11-29).
+static var _to_warm: PackedStringArray = []
+
+
 static func warm(keys: Array) -> void:
-	var paths := PackedStringArray()
 	for k: Array in keys:
 		var path := pack_root().path_join("animations/%s/%s.json" % [k[0], k[1]])
-		if not _cache.has(path) and not paths.has(path):
-			paths.append(path)
-	if paths.is_empty():
-		return
-	WorkerThreadPool.add_task(func() -> void:
-		var loaded: Dictionary = {}
-		for path: String in paths:
-			loaded[path] = JointClip.load_file(path)
-		MotionLibrary._take.call_deferred(loaded))
+		if not _cache.has(path) and not _to_warm.has(path):
+			_to_warm.append(path)
 
 
-static func _take(loaded: Dictionary) -> void:
-	for path: String in loaded:
+## Reads the next queued clip, if any. Call once a frame.
+static func warm_step() -> void:
+	while not _to_warm.is_empty():
+		var path := _to_warm[0]
+		_to_warm.remove_at(0)
 		if not _cache.has(path):
-			_cache[path] = loaded[path]
+			_cache[path] = JointClip.load_file(path)
+			return

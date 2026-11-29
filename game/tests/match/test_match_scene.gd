@@ -193,13 +193,21 @@ func test_the_catcher_s_mitt_takes_the_pitch_where_it_arrives() -> void:
 	var scene := _start(13)
 	var checked := 0
 	var ticks := 0
+	var half := ""
 	while checked < 3 and ticks < 60000:
+		if scene.state == DuelScene.State.LIVE:
+			half = scene._half_name()
 		scene.step(DT)
 		scene.refresh(DT)
 		ticks += 1
 		if scene.state != DuelScene.State.RESULT or scene.state_time > 0.02 or scene._play_time >= 0.0:
 			continue
 		if scene.duel.bounced or scene.duel.result not in [PitchDuel.Result.BALL, PitchDuel.Result.CALLED_STRIKE, PitchDuel.Result.SWINGING_STRIKE]:
+			continue
+		# (A third out changes sides at once: the catcher is then the other club's, crouched anew.)
+		if scene._half_name() != half:
+			while scene.state == DuelScene.State.RESULT:
+				scene.step(DT)
 			continue
 		var pocket := scene.catcher.global_transform * scene.catcher.glove_pocket()
 		assert_lt(pocket.distance_to(Field.to_world(scene.duel.ball.pos)), 0.05, "pitch %d" % checked)

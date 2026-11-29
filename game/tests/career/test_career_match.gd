@@ -80,3 +80,46 @@ func test_the_derby_throws_batting_practice_and_ends_after_ten_outs() -> void:
 	assert_eq(scene.outs, scene.limit)
 	assert_false(cs.derby_waiting, "his count went back to the career")
 	assert_true(cs.derby.has(cs.career.player.id))
+
+
+## On the mound he keeps the ball for the inning he went in for: no card after each out (the
+## user, 2026-11-29), and it is over when the side is out.
+func test_a_pitcher_who_goes_in_keeps_the_ball_to_the_end_of_the_inning() -> void:
+	_start("SP", "power_arm")
+	var scene := MATCH.instantiate() as CareerMatch
+	scene.use_motion = false
+	add_child_autofree(scene)
+	var half := ""
+	var batters := 0
+	var last_batter := ""
+	var t := 0.0
+	while not scene.game.over and t < 1800.0:
+		if half == "":
+			if scene.paused and scene.my_scene_now() and scene.game.fielding() == scene.my_team:
+				scene.intervene()
+				half = scene._half_now()
+				assert_true(scene.human_pitches(), "he pitches")
+		else:
+			if scene._half_now() != half:
+				break
+			assert_false(scene.paused and not scene.card_lines().is_empty(), "no card in the middle of his inning (%d batters in)" % batters)
+			assert_true(scene.intervening, "still his inning")
+			if scene.game.batter_id() != last_batter:
+				last_batter = scene.game.batter_id()
+				batters += 1
+			if scene.human_pitches():
+				if scene.state == DuelScene.State.PRE_PITCH and scene.state_time > 0.3:
+					scene.target = scene.duel.zone.point(0.5, 0.5)
+					scene.press_pitch_button()
+				elif scene.state == DuelScene.State.CHARGE and scene.ring >= scene.sweet:
+					scene.release_pitch_button()
+		scene.step(DT)
+		t += DT
+	assert_ne(half, "", "he went in")
+	assert_gte(batters, 3, "three outs take three batters at least")
+	# (It ends as the next plate appearance begins, his side at bat.)
+	for i: int in 900:
+		if scene.state == DuelScene.State.PRE_PITCH and scene.state_time > 0.2:
+			break
+		scene.step(DT)
+	assert_false(scene.intervening and scene.game.fielding() != scene.my_team, "the side out, it is over")

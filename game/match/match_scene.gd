@@ -2484,6 +2484,7 @@ static func _yaw_toward(from: Vector2, to: Vector2) -> float:
 
 
 func refresh(delta: float) -> void:
+	MotionLibrary.warm_step()
 	if _dissolve != null and _dissolve.visible:
 		_dissolve.modulate.a = maxf(_dissolve.modulate.a - delta / DISSOLVE, 0.0)
 		if _dissolve.modulate.a <= 0.0:
@@ -2990,6 +2991,20 @@ static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) 
 			pose.hips += shift
 			pose.hips.y = maxf(pose.hips.y, 0.4)
 			pose.r_hand += shift
+		p.apply(pose)
+	# What the arm still cannot make up — a ball too close to fold it back to (a low pitch at the
+	# catcher's knees) — the body does: he sits back with the mitt.
+	var left := local - p.glove_pocket()
+	if left.length() > 0.03:
+		var want := (moved + left).limit_length(MAX_BODY_SHIFT)
+		want.y = minf(want.y, MAX_LEAP)
+		var shift := want - moved
+		pose.hips += shift
+		pose.hips.y = maxf(pose.hips.y, 0.4)
+		pose.r_hand += shift
+		pose.l_hand += shift
+		p.apply(pose)
+		pose.l_hand += local - p.glove_pocket()
 		p.apply(pose)
 	if reach < 1.0:
 		p.apply(base.blend(pose, reach))

@@ -46,7 +46,7 @@ static func request(holder: Node, p: Player, team: Team, done: Callable) -> void
 		_studio = PortraitStudio.new()
 		# Not straight away: the screen asking is still being put together under the root.
 		holder.get_tree().root.add_child.call_deferred(_studio)
-	_studio._queue.append([key, p, team, done])
+	_studio._queue.append([key, p, team, done, weakref(holder)])
 
 
 ## How many faces are still to be drawn (the loading screen waits for a game's line-ups).
@@ -125,6 +125,8 @@ func _process(_delta: float) -> void:
 
 func _finish(tex: Texture2D) -> void:
 	var done: Callable = _current[3]
+	# (The screen that asked may be gone by now: its callback is not called then.)
+	var holder: WeakRef = _current[4] if _current.size() > 4 else null
 	_current = []
-	if tex != null and done.is_valid():
+	if tex != null and done.is_valid() and (holder == null or holder.get_ref() != null):
 		done.call(tex)

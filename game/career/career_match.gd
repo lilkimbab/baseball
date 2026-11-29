@@ -100,7 +100,15 @@ func featured_batter() -> String:
 func help_keys() -> String:
 	if intervening:
 		return super.help_keys()
-	return "Enter 장면 시작  1·2·4 속도  Space 멈춤  → 타석 넘기기  Shift+→ 이닝 넘기기"
+	return "Enter 장면 시작  1·2·4 속도  Space 멈춤  → 타석 넘기기  Shift+→ 이닝 넘기기  End 다음 장면까지"
+
+
+## He is still in the game: in the batting order, or pitching.
+func in_game() -> bool:
+	if game == null or me == "":
+		return false
+	var mine := game.teams[my_team]
+	return mine.slot_of(me) >= 0 or game.pitcher_id() == me and game.fielding() == my_team or mine.pitcher_id == me
 
 
 ## The player is not the manager here.
@@ -122,11 +130,27 @@ func post_game_hint() -> String:
 func my_scene_now() -> bool:
 	if game == null or game.over or me == "":
 		return false
+	if not _started and in_game():
+		_started = true
 	if game.batting() == my_team and game.batter_id() == me:
 		return true
 	if game.fielding() == my_team and game.pitcher_id() == me:
-		return pitch_all or _key_batter()
+		return pitch_all or _key_batter() or _mound_half == _half_now()
 	return false
+
+
+## The half-inning now ("3top"), and the one he took the mound in himself: he keeps the ball for
+## the rest of it, batter after batter, with no card between (the user, 2026-11-29: "once I go
+## in for an inning it should go on until the inning ends, not ask again after every out").
+var _mound_half := ""
+## Out of the game for good (taken out): the rest was skipped once.
+var _left_game := false
+## He has been in the game (a starting pitcher's day begins on the mound).
+var _started := false
+
+
+func _half_now() -> String:
+	return "%d%s" % [game.inning, "top" if game.top else "bottom"]
 
 
 func _key_batter() -> bool:
@@ -144,6 +168,8 @@ func intervene() -> void:
 		return
 	intervening = true
 	_intervened_key = _key_now()
+	if game.fielding() == my_team and game.pitcher_id() == me:
+		_mound_half = _half_now()
 	paused = false
 	alert = ""
 	_skip = 0
@@ -159,6 +185,10 @@ func _note_plate_appearance() -> void:
 	var key := _key_now()
 	if key == _pa_key:
 		return
+	# Still his inning on the mound: the next batter is his too, straight on.
+	var keep := intervening and game.fielding() == my_team and game.pitcher_id() == me and _mound_half == _half_now()
+	if keep:
+		_intervened_key = key
 	super._note_plate_appearance()
 	if my_scene_now() and key != _scene_key:
 		_scene_key = key
@@ -166,6 +196,11 @@ func _note_plate_appearance() -> void:
 		_best_count = Vector2i.ZERO
 		_runners_before = [not game.base_empty(1), not game.base_empty(2), not game.base_empty(3)]
 		_scene_leverage = leverage
+		if keep and intervening:
+			alert = ""
+			_card = PackedStringArray()
+			paused = false
+			return
 		var who := "타석" if game.batting() == my_team else "마운드"
 		alert = "내 장면 · %s   %s   목표: %s   Enter 시작" % [who, _situation(), goal.label()]
 		_card = PackedStringArray(["내 장면 · %s" % who, _situation(), "목표: " + goal.label(), "Enter 시작"])
@@ -235,6 +270,13 @@ func step(delta: float) -> void:
 		var c := Vector2i(game.balls, game.strikes)
 		if c.x - c.y > _best_count.x - _best_count.y:
 			_best_count = c
+	# Taken out of the game (a starter's day done): nothing left for him, so the rest goes by at
+	# once to the final (the user, 2026-11-29: he had to sit through the innings after).
+	elif not game.over and _skip == 0 and not paused and not broadcast.holding() and _left_game == false and _started and not in_game():
+		_left_game = true
+		banner = "교체되었습니다 · 남은 경기를 빠르게 진행합니다"
+		banner_time = 2.0
+		skip_ahead()
 	super.step(delta)
 	if not _milestone_lines.is_empty():
 		_milestone_wait -= delta

@@ -65,10 +65,12 @@ func _ready() -> void:
 		if up != null:
 			tint = (up as Screen).tint
 	_face = PlateFace.behind(self, look)
+	# (The tree, not the button's: a press often rebuilds the screen, and the button has left it
+	# by the time the click is heard.)
 	mouse_entered.connect(func() -> void:
 		if not disabled:
-			GameAudio.ui(get_tree(), "ui/move"))
-	pressed.connect(func() -> void: GameAudio.ui(get_tree(), "ui/confirm" if look == "primary" or look == "gold" or look == "menu" else "ui/select"))
+			GameAudio.ui(Engine.get_main_loop() as SceneTree, "ui/move"))
+	pressed.connect(func() -> void: GameAudio.ui(Engine.get_main_loop() as SceneTree, "ui/confirm" if look == "primary" or look == "gold" or look == "menu" else "ui/select"))
 	var pad: Array = PADS.get(look, PADS["button"])
 	var side := float(pad[0]) if text != "" else float(pad[1])
 	_margins = UiTheme.margins(side, float(pad[1]), side, float(pad[1]))

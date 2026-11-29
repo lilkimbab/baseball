@@ -311,9 +311,20 @@ func _fast_forward() -> void:
 
 
 func _skip_point() -> String:
+	if _skip == 3:
+		return "ahead"
 	if _skip == 2:
 		return "%d%s" % [game.inning, game.top]
 	return "%d%s%s" % [game.inning, game.top, game.batter_id()]
+
+
+## Goes on without stopping (_skip 3): to the player's next scene, or to the end of the game.
+func skip_ahead() -> void:
+	if intervening or game.over:
+		return
+	_skip = 3
+	_skip_key = _skip_point()
+	paused = false
 
 
 func skip(half: bool) -> void:
@@ -479,6 +490,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					handled = not intervening
 					if handled:
 						skip(key.shift_pressed)
+				KEY_END:
+					handled = not intervening
+					if handled:
+						skip_ahead()
 				_:
 					handled = false
 			if handled:
