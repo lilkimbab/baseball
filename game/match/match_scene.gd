@@ -1440,14 +1440,16 @@ var _people_key := ""
 
 
 ## A figure takes the player's height and build.
-func _set_body(puppet: Puppet, p: Player, kind: Position.Kind) -> void:
+## True when the figure took another model for the build (and painted it).
+func _set_body(puppet: Puppet, p: Player, kind: Position.Kind) -> bool:
 	var model := puppet as SkinnedPuppet
 	if model == null or p == null:
-		return
-	model.set_body(p.height_cm / 100.0, SkinnedPuppet.build_for(p.height_cm, p.weight_kg, kind))
+		return false
+	var changed := model.set_body(p.height_cm / 100.0, SkinnedPuppet.build_for(p.height_cm, p.weight_kg, kind))
 	model.set_hair(1 + absi(hash(p.id)) % 4, hair_color_of(p))
 	model.helmet_flaps = &"both" if p.bats == &"S" else &"left"
 	model.set_face(p.id, (_season().season_year if _season() != null else 2026) - p.born)
+	return changed
 
 
 ## The club's letter on the cap and helmet (the first letter of its nickname in English).
@@ -2184,6 +2186,11 @@ func _drop_bat() -> void:
 func _build_officials() -> void:
 	fielders[Position.Kind.P] = pitcher
 	fielders[Position.Kind.C] = catcher
+	# Each man in the field keeps the model of the man at his place in the other side.
+	for figure: Puppet in fielders.values():
+		if figure is SkinnedPuppet:
+			(figure as SkinnedPuppet).keep_worn = true
+			(figure as SkinnedPuppet).worn_limit = 1
 	# Base umpires stand behind first and third, outside the line; the second-base umpire
 	# behind the bag, or inside the infield with runners on. Each crew member has his number.
 	var crew: Array[int] = [14, 36, 52]
@@ -2224,21 +2231,24 @@ func _dress_for_half() -> void:
 		_styles[0].cap = Color(0.07, 0.07, 0.08)
 		_styles[0].pants_pinstripes = true
 	var field_team := game.fielding_team()
+	# Each man in his body, then painted once: dressed first and given another model after, he
+	# was painted twice (2026-11-29).
 	for kind: Position.Kind in fielders:
 		var p := field_team.player(field_team.fielder_at(kind))
-		_dress(fielders[kind], _style_for(game.fielding()), p.number if p != null else 0, p.name if p != null else "", false)
+		var figure := fielders[kind]
+		_dress(figure, _style_for(game.fielding()), p.number if p != null else 0, p.name if p != null else "", false, false)
+		if not _set_body(figure, p, kind) and figure is SkinnedPuppet:
+			(figure as SkinnedPuppet).repaint()
+		_logo(figure, game.fielding())
+		var model := figure as SkinnedPuppet
+		if model != null:
+			# (The catcher in his mitt: given an infielder's glove here at every change of sides,
+			# he caught in it all game, 2026-11-29.)
+			model.glove_kind = &"outfield" if Position.OUTFIELD.has(kind) else (&"first_base" if kind == Position.Kind.B1 \
+				else (&"mitt" if kind == Position.Kind.C else &"glove"))
 	var bat_team := game.batting_team()
 	var b := bat_team.player(game.batter_id())
 	_dress(batter, _style_for(game.batting()), b.number if b != null else 0, b.name if b != null else "", true)
-	for kind: Position.Kind in fielders:
-		_set_body(fielders[kind], field_team.player(field_team.fielder_at(kind)), kind)
-		_logo(fielders[kind], game.fielding())
-		var model := fielders[kind] as SkinnedPuppet
-		if model != null:
-			model.glove_kind = &"outfield" if Position.OUTFIELD.has(kind) else (&"first_base" if kind == Position.Kind.B1 else &"glove")
-	_set_body(catcher, field_team.player(field_team.fielder_at(Position.Kind.C)), Position.Kind.C)
-	_logo(catcher, game.fielding())
-	_logo(pitcher, game.fielding())
 	_logo(batter, game.batting())
 	_people_key = ""
 	for r: Puppet in runner_puppets:
@@ -2981,16 +2991,28 @@ static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) 
 		pose.l_hand += local - p.glove_pocket()
 		# Out of the arm's reach the body goes to the ball: lower for a grounder, up off the
 		# ground for one over his head, over toward one wide of him.
+		# (Out of reach of the ball itself, not of the hand's target: that runs on past the ball
+		# with each pass, and on a ball across his body at the shoulder the body went after it
+		# until the shoulder was on the ball, the mitt 24 cm off it — 2026-11-29.)
 		var shoulder: Vector3 = p.joints[&"LeftUpperArm"]
-		var over := shoulder.distance_to(pose.l_hand) - arm
+		var over := shoulder.distance_to(local) - arm
 		if over > 0.0:
-			var want := (moved + (pose.l_hand - shoulder).normalized() * over).limit_length(MAX_BODY_SHIFT)
+			var want := (moved + (local - shoulder).normalized() * over).limit_length(MAX_BODY_SHIFT)
 			want.y = minf(want.y, MAX_LEAP)
 			var shift := want - moved
 			moved = want
 			pose.hips += shift
 			pose.hips.y = maxf(pose.hips.y, 0.4)
 			pose.r_hand += shift
+		p.apply(pose)
+	# A ball across his body (a backhand) the hand turns to: the pocket swings round with it, and
+	# a few more passes bring it on. (Without them the body was sent after the ball below, and on
+	# a pitch at the catcher's right shoulder it went until the shoulder was on it, the mitt 24 cm
+	# off: 2026-11-29.)
+	for i: int in CATCH_IK_PASSES:
+		if (local - p.glove_pocket()).length() <= 0.01:
+			break
+		pose.l_hand += local - p.glove_pocket()
 		p.apply(pose)
 	# What the arm still cannot make up — a ball too close to fold it back to (a low pitch at the
 	# catcher's knees) — the body does: he sits back with the mitt.

@@ -27,8 +27,9 @@ func _start(mode: StringName) -> DuelScene:
 
 func test_watch_mode_plays_pitch_after_pitch() -> void:
 	var scene := _start(&"watch")
-	_advance(scene, 1500)
-	assert_gt(scene.pitches_thrown(), 1, "several pitches in about 12 seconds of game time")
+	# (20 s: a ball in play is followed until it stops, six seconds and more.)
+	_advance(scene, 2400)
+	assert_gt(scene.pitches_thrown(), 1, "several pitches in about 20 seconds of game time")
 	assert_between(scene.balls, 0, 3)
 	assert_between(scene.strikes, 0, 2)
 
@@ -238,7 +239,7 @@ func test_without_clips_the_scene_goes_back_to_key_poses() -> void:
 	assert_null(scene.swing_motion)
 	assert_almost_eq(scene.release_time(), PuppetClips.PITCH_RELEASE, 1e-6)
 	assert_eq(scene.settings.release_point, DuelSettings.new().release_point)
-	_advance(scene, 1500)
+	_advance(scene, 2400)
 	assert_gt(scene.pitches_thrown(), 1)
 
 

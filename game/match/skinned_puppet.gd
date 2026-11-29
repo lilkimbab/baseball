@@ -194,11 +194,12 @@ static func build_for(height_cm: float, weight_kg: float, position: Position.Kin
 
 
 ## Gives the figure another player's body: his build's model and his height.
-func set_body(height_m: float, b: StringName) -> void:
+## True when the figure took another model (and painted it in its uniform).
+func set_body(height_m: float, b: StringName) -> bool:
 	if _model == null:
 		height = height_m
 		build = b
-		return
+		return false
 	if b != build or model_for(b) != model_for(build):
 		var was := model_for(build)
 		build = b
@@ -210,6 +211,10 @@ func set_body(height_m: float, b: StringName) -> void:
 			_worn[was] = old
 			again = _worn.get(model_for(b))
 			_worn.erase(model_for(b))
+			while _worn.size() > worn_limit:
+				var oldest: String = _worn.keys()[0]
+				(_worn[oldest] as Node).queue_free()
+				_worn.erase(oldest)
 		else:
 			old.queue_free()
 		if again != null:
@@ -225,11 +230,13 @@ func set_body(height_m: float, b: StringName) -> void:
 		_paint()
 		if logo != "":
 			set_logo(logo, _logo_colour)
-	elif not is_equal_approx(height_m, height):
+		return true
+	if not is_equal_approx(height_m, height):
 		height = height_m
 		_model.scale = Vector3.ONE * (height / mesh_top(_mesh.mesh))
 		_recompute_frames()
 		_measure()
+	return false
 
 
 func _ready() -> void:
@@ -258,6 +265,9 @@ var _mirror_only: Array[Array] = []
 ## the game some 70 ms — the user, 2026-11-23: "it stutters a little"). Off for the rest: a field
 ## of figures each keeping four would cost too much memory.
 var keep_worn := false
+## How many it keeps besides the one it wears: a fielder, the man at his place in the other side
+## (the sides changing over loaded and painted a model for each of them, 50-160 ms in all).
+var worn_limit := 4
 var _worn: Dictionary = {}
 
 
@@ -326,7 +336,12 @@ func _adopt_model(model: Node3D) -> void:
 			# The flap's thin front edge threw a hairline shadow down the cheek, like a tear
 			# track; the helmet's shell shades the face without it.
 			flap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# The letters it had on its cap and helmet when it was last worn (made anew for a model put back
+	# on, they piled up on it, two more at every change of sides, the old club's letter under the
+	# new one's: 2026-11-29).
 	_logos.clear()
+	if model.has_meta(&"logos"):
+		_logos.assign(model.get_meta(&"logos"))
 	# Detail too small to see from afar stops being drawn there; the body and
 	# clothes drop to simpler meshes with distance by themselves (the import makes their LODs).
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
@@ -1223,6 +1238,7 @@ func set_logo(letter: String, colour: Color) -> void:
 			label.set_meta(&"rest", label.transform)
 			attach.add_child(label)
 			_logos.append(label)
+		_model.set_meta(&"logos", _logos.duplicate())
 	for label: Label3D in _logos:
 		# On a mirror image the letter is turned round in its place, so that it reads.
 		var rest_at: Transform3D = label.get_meta(&"rest", label.transform)
@@ -1510,7 +1526,12 @@ func _garment_material(part: MeshInstance3D, is_jersey: bool) -> StandardMateria
 	# the same half): the garment's painting is drawn again where it is, not built anew. A new
 	# viewport and material for every man at the plate stalled the game about 70 ms each time
 	# (the user, 2026-11-23: "it stutters a little").
-	var look := "%d|%s|%s|%s" % [uniform.get_instance_id(), _mirrored, high_socks, gloves]
+	# Nor in another club's uniform (the sides changing over): what the painting is laid out by is
+	# kept to — the mirror, the trousers to the knee, the pinstripes in the cloth — and the colours
+	# and lettering drawn again. (Keyed by the uniform itself, a copy at every half, every man's
+	# viewport was made anew as the sides changed over: 75-145 ms, 2026-11-29.)
+	var stripes_key := "%s|%s" % [uniform.pants_pinstripes, uniform.pinstripe.to_html()] if not is_jersey else ""
+	var look := "%s|%s|%s|%s" % [_mirrored, high_socks, gloves, stripes_key]
 	if old != null and str(old.get_meta(&"look", "")) == look and old.has_meta(&"material"):
 		for art: Node in old.find_children("*", "", true, false):
 			if art is UniformArt:

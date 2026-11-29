@@ -172,7 +172,12 @@ func advance(dt: float, field: CollisionProvider) -> SweepHit:
 		rolling = true
 		vel -= hit.normal * normal_speed
 	else:
-		pos += vel * (dt * (1.0 - hit.fraction))
+		# The rest of the step, swept too: moved on unchecked, a ball that bounced just short of a
+		# wall went through it, and one off a wall near the ground went through the ground and
+		# fell for ever (2026-11-29). If it would hit again, it waits there for the next step.
+		var rest := pos + vel * (dt * (1.0 - hit.fraction))
+		if field.sweep(pos, rest, cfg.ball_radius) == null:
+			pos = rest
 	return hit
 
 

@@ -231,6 +231,9 @@ func prepare(game: ScheduledGame, physical: bool = false) -> GameSim:
 					best_relief = maxf(best_relief, manager.role_overall[p.id])
 		if featured != "" and manager.role_overall.has(featured):
 			manager.role_overall[featured] = best_relief + (1.0 if featured_role == "CL" else -0.01)
+			# A middle reliever's first-team games too: the first man out of the bullpen.
+			if featured_role == "RP":
+				manager.featured_reliever = featured
 		manager.use_bullpen_plan(teams[side])
 	var game_rules := rules_for(game)
 	var a := lineup_for(game.away, game.day, manager, game_rules)

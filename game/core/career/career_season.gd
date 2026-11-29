@@ -355,6 +355,14 @@ func prepare(physical: bool) -> GameSim:
 	var none: Dictionary[String, bool] = {}
 	if not career.is_pitcher():
 		must[career.player.id] = true
+	# His bullpen role in the second team as in the first (Season.prepare): a closer closes, a set-up
+	# man comes in first. (Without it the second team's manager ranked his relievers by overall and
+	# a rookie reliever never got into a game: the user, 2026-11-29.)
+	if career.position == "CL":
+		manager.role_overall[career.player.id] = 10000.0
+	elif career.position == "RP":
+		manager.role_overall[career.player.id] = 9000.0
+		manager.featured_reliever = career.player.id
 	var lineups: Array[TeamInGame] = []
 	for side: Team in [away, home]:
 		var his := side.player(career.player.id) != null

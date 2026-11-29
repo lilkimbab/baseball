@@ -47,6 +47,7 @@ static func load_file(path: String) -> MotionModel:
 	var reach: Dictionary = r.get("reach_m", {})
 	m.reach_standing = reach.get("standing", m.reach_standing)
 	m.reach_running = reach.get("running", m.reach_running)
+	m.reach_ground = reach.get("ground", m.reach_running)
 	m.reach_diving = reach.get("diving", m.reach_diving)
 	m.reach_high = reach.get("high", m.reach_high)
 	m.reach_jump = reach.get("jump", m.reach_jump)

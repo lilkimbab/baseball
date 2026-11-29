@@ -21,6 +21,8 @@ var hurt: Dictionary[String, bool] = {}
 ## (closer, set-up men) follow it, so a closer having a bad day is still the closer.
 var role_overall: Dictionary[String, float] = {}
 
+## The career player when he is a middle reliever: the first choice out of the bullpen.
+var featured_reliever := ""
 ## Bullpen roles per team, decided when the game starts: closer first, then set-up men.
 var _closer: Array[String] = ["", ""]
 var _setup: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray()]
@@ -442,6 +444,10 @@ func _first_choice(state: GameState, t: int) -> String:
 		return ""
 	if _closer_wanted(state, t) and available.has(_closer[t]):
 		return _closer[t]
+	# The career's own reliever (featured_reliever) is the first man out of the bullpen whatever the
+	# game: a middle reliever pitches in most games (the user, 2026-11-29: he never got in).
+	if featured_reliever != "" and available.has(featured_reliever):
+		return featured_reliever
 	if state.inning >= state.rules.innings - 2 and lead >= -1 and lead <= 3:
 		for id: String in _setup[t]:
 			if available.has(id):

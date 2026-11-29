@@ -45,8 +45,16 @@ var launch_bins := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 var offset_bins := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 ## Exit speeds in 10 km/h bins from 60 to 190.
 var speed_bins := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+## By count (balls * 3 + strikes): pitches, in the zone, swings in the zone, swings out of it, and
+## plate appearances that went through the count.
+var by_count: Array[PackedInt32Array] = []
 var failures := 0
 var _rows := PackedStringArray()
+
+
+func _init() -> void:
+	for i: int in 12:
+		by_count.append(PackedInt32Array([0, 0, 0, 0]))
 
 
 func add(state: GameState, duel: PitchDuel) -> void:
@@ -71,6 +79,12 @@ func add(state: GameState, duel: PitchDuel) -> void:
 		far_out += 1
 		if swung:
 			far_out_swings += 1
+	var c := by_count[mini(state.balls, 3) * 3 + mini(state.strikes, 2)]
+	c[0] += 1
+	c[1] += 1 if zone else 0
+	c[2] += 1 if zone and swung else 0
+	c[3] += 1 if swung and not zone else 0
+	by_count[mini(state.balls, 3) * 3 + mini(state.strikes, 2)] = c
 	var strike := zone or duel.swing != null or duel.result != PitchDuel.Result.BALL
 	if duel.result == PitchDuel.Result.HIT_BY_PITCH:
 		strike = false
@@ -164,6 +178,11 @@ func merge(other: PitchTally) -> void:
 		doubles_by_kind[k] += other.doubles_by_kind[k]
 	for why: StringName in other.misses:
 		misses[why] = misses.get(why, 0) + other.misses[why]
+	for i: int in 12:
+		var c := by_count[i]
+		for j: int in 4:
+			c[j] += other.by_count[i][j]
+		by_count[i] = c
 
 
 func text() -> String:
@@ -184,6 +203,12 @@ func text() -> String:
 	_check("3볼에서 존 안", float(three_ball_zone) / maxi(three_ball, 1), 0.65, 1.0)
 	_check("0-2에서 존 안", float(oh_two_zone) / maxi(oh_two, 1), 0.0, 0.30)
 	_check("3-0에서 스윙", float(three_oh_swings) / maxi(three_oh, 1), 0.0, 0.10)
+	var counts := PackedStringArray()
+	for i: int in 12:
+		var c := by_count[i]
+		counts.append("%d-%d %.0f%% 존%.0f 존스윙%.0f 밖스윙%.0f" % [i / 3, i % 3, 100.0 * c[0] / maxi(plate_appearances, 1),
+			100.0 * c[1] / maxi(c[0], 1), 100.0 * c[2] / maxi(c[1], 1), 100.0 * c[3] / maxi(c[0] - c[1], 1)])
+	_rows.append("  카운트별(타석 중 도달·존 안·존 스윙·밖 스윙 %): " + " · ".join(counts))
 	_check("타석당 투구", float(pitches) / maxi(plate_appearances, 1), 3.8, 4.0)
 	_check("파울/투구", float(fouls + foul_tips) / maxi(pitches, 1), 0.16, 0.20)
 	_rows.append("%-26s %8.4f" % ["사구/투구", float(hit_by_pitch) / maxi(pitches, 1)])

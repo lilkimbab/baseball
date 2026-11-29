@@ -1032,7 +1032,8 @@ func dress_umpire(puppet: Puppet, number: int, at_the_plate: bool) -> void:
 		model.set_logo(style.cap_letter, style.cap_ink())
 
 
-func _dress(puppet: Puppet, style: UniformStyle, number: int, player_name: String, with_gloves: bool) -> void:
+## `paint` false: the uniform is set and painted later (by a change of body, or repaint()).
+func _dress(puppet: Puppet, style: UniformStyle, number: int, player_name: String, with_gloves: bool, paint: bool = true) -> void:
 	var model := puppet as SkinnedPuppet
 	if model == null:
 		return
@@ -1040,7 +1041,8 @@ func _dress(puppet: Puppet, style: UniformStyle, number: int, player_name: Strin
 	style.player_name = player_name
 	model.uniform = style
 	model.gloves = with_gloves
-	model.repaint()
+	if paint:
+		model.repaint()
 
 
 func _add_puppet(field_pos: Vector3, yaw: float, jersey: Color, cap: Color, skinned: bool = false) -> Puppet:

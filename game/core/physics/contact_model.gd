@@ -38,6 +38,11 @@ static func resolve(cfg: PhysicsConfig, ball_vel: Vector3, ball_spin: Vector3, b
 	result.made_contact = true
 	result.velocity = bat_vel + out_rel
 	result.spin = ball_spin * cfg.spin_memory + n.cross(slip) * (5.0 / 7.0 * grip / radius)
+	# The ball slides along the barrel when the bat meets it at an angle; that slide grips less than
+	# the roll up or down the barrel does (side_spin_share): in full, a ball pulled or pushed 34°
+	# had 1300 rpm of hook or slice against 1100 of backspin, and a line drive curved 5-10° on its
+	# way, into the corners (2026-11-29; measured batted balls tilt their spin 20-30°).
+	result.spin.z *= cfg.side_spin_share
 	return result
 
 

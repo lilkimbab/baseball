@@ -11,8 +11,10 @@ const CONTACT_PLANE_Y := 0.75
 const MAX_YAW_DEG := 55.0
 ## Extra pull per metre the pitch is inside (toward the batter), push per metre outside.
 const LOCATION_YAW_DEG_PER_M := 80.0
-## The bat's angle at contact varies a little from swing to swing (degrees, one sd).
-const YAW_SPREAD_DEG := 11.0
+## The bat's angle at contact varies a little from swing to swing (degrees, one sd): the computer
+## batter's. (At 11, with the hook and slice cut back, too few balls went foul and the plate
+## appearances ended before the walks came: 2026-11-29.)
+const YAW_SPREAD_DEG := 14.0
 const ATTACK_DEG := 8.0
 ## Furthest the barrel can be from the ball along the bat and still touch it (m from tip).
 const BAT_LENGTH_USABLE := 0.6

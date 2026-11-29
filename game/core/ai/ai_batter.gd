@@ -18,9 +18,11 @@ extends RefCounted
 ##    ball, or the top of it — and he times it for the speed he is geared for (the last pitch
 ##    pulls him), early on one slower, late on one quicker. A reach off the plate is weaker still.
 ##
-## Measured with tools/batter_report.gd (computer against computer) and tools/pitch_audit.gd (the
-## player pitching), against the league: swings at 67% of strikes and 29% of balls, contact on 82%
-## and 58% of those swings, a foul on 17.5% of pitches, a ball in play on 17%.
+## Measured with tools/contact_profile.gd (plate appearances alone, by pitch and batted ball),
+## tools/batter_report.gd (computer against computer), tools/pitch_audit.gd (the player pitching)
+## and sim_batch --physical (the league, by count), against the league's: swings at 65-69% of
+## strikes and 26-31% of balls, contact on 77-82% of swings, a foul on 16-20% of pitches, 3.8-4.0
+## pitches a plate appearance, launch 10-14°, 43-47% on the ground.
 
 enum Region { HEART, SHADOW, CHASE, WASTE }
 ## Inside the zone this close to its edge is shadow; outside, shadow up to SHADOW_OUT, chase to
@@ -31,34 +33,55 @@ const CHASE_OUT := 0.20
 const NEVER := 0.45
 ## However it looked, a ball that ends this far off is let go (a hitter's whole swing would not
 ## reach it: swings at balls 30 cm off near the league's 1%).
-const NEVER_ACTUAL := 0.32
+const NEVER_ACTUAL := 0.30
 ## Chance of swinging by region, then strikes (0..2), then balls (0..3).
 const SWING := [
 	# heart
-	[[0.70, 0.86, 0.87, 0.08], [0.85, 0.87, 0.90, 0.92], [0.97, 0.98, 0.98, 0.98]],
+	[[0.63, 0.81, 0.87, 0.08], [0.89, 0.90, 0.92, 0.82], [0.97, 0.98, 0.98, 0.98]],
 	# shadow
-	[[0.46, 0.60, 0.61, 0.03], [0.62, 0.64, 0.70, 0.72], [0.88, 0.89, 0.90, 0.90]],
+	[[0.35, 0.48, 0.55, 0.03], [0.60, 0.62, 0.66, 0.52], [0.75, 0.76, 0.77, 0.77]],
 	# chase
-	[[0.12, 0.17, 0.15, 0.01], [0.23, 0.24, 0.22, 0.20], [0.40, 0.40, 0.38, 0.36]],
+	[[0.12, 0.17, 0.15, 0.01], [0.23, 0.24, 0.22, 0.15], [0.28, 0.28, 0.26, 0.25]],
 	# waste
-	[[0.01, 0.02, 0.01, 0.00], [0.03, 0.03, 0.03, 0.02], [0.07, 0.07, 0.06, 0.05]],
+	[[0.01, 0.02, 0.01, 0.00], [0.03, 0.03, 0.03, 0.02], [0.05, 0.05, 0.04, 0.04]],
 ]
 ## How his eye changes his chases and wastes (poor .. good) and his swings at strikes.
-const CHASE_BY_EYE := Vector2(1.45, 0.6)
-const STRIKE_BY_EYE := Vector2(0.94, 1.04)
+const CHASE_BY_EYE := Vector2(0.95, 0.40)
+const STRIKE_BY_EYE := Vector2(1.04, 1.14)
 ## Early in the count (fewer than two strikes) he lets a pitch in one of his cold spots go by this
 ## much more often.
 const COLD_SPOT_TAKE := 0.7
 ## How much of a pitch's break he does not see coming when he commits: hitters judge a pitch from
 ## its first part and what they expect of it, so a breaking ball or a change-up whose spin he does
-## not read breaks away from where he swings by UNSEEN_UNREAD of its movement (poor eye .. good),
-## one whose spin he reads (SPIN_READ, poor .. good) by UNSEEN_READ, and a fastball's ride and run,
-## which he expects, by UNSEEN_FASTBALL. (Carrying its path on from a point 0.15-0.2 s out, as at
-## first, left too little of a slider unseen: the batters put the bat on 85% of their chases.)
-const UNSEEN_UNREAD := Vector2(0.42, 0.28)
-const UNSEEN_READ := 0.15
-const UNSEEN_FASTBALL := 0.05
+## not read breaks away from where he swings by up to twice UNSEEN_UNREAD of its movement (poor
+## eye .. good; any share up to that, evenly), one whose spin he reads (SPIN_READ, poor .. good)
+## by up to twice UNSEEN_READ, and a fastball by up to twice UNSEEN_FASTBALL of how it differs
+## from the four-seamer he expects (a two-seamer's sink). (Carrying its path on from a point
+## 0.15-0.2 s out, as at first, left too little of a slider unseen: the batters put the bat on 85%
+## of their chases.)
+const UNSEEN_UNREAD := Vector2(0.42, 0.30)
+const UNSEEN_READ := 0.05
+const UNSEEN_FASTBALL := 0.3
 const SPIN_READ := Vector2(0.2, 0.55)
+## A big break is easier to pick up (a curve's hump out of the hand): the chance of reading the spin
+## grows by this much for each metre the pitch falls under a fastball's line. (Without it the curve
+## was missed on 42% of swings, the slider on 19%, the change-up on 11%; MLB about 30-35% each.)
+const READ_PER_DROP := 0.5
+## A change-up comes out of the hand with a fastball's arm action: its spin is read this much less
+## often (it was missed on 16% of swings; MLB 30%).
+const OFFSPEED_READ := 0.5
+## The movement is against a ball without spin; what he expects is a fastball's, which holds up
+## this much (m, the league's four-seamer in this physics). Measured from no spin, a change-up's
+## lesser ride looked like more of a drop than it had, he swung under it, and the batted balls
+## went up (17-20 degrees, a third on the ground; 2026-11-29): a change-up or a slider dies under
+## a fastball's line, and is topped or missed over.
+const FASTBALL_RIDE := 0.45
+## The break he did not see moves the bat off the ball as a person's aiming error does
+## (SwingModel.error_scale): a few centimetres hardly (he tops it), a pitch that dives out of his
+## swing in full (he misses over it). Scaled like the rest of his misread, the breaking balls were
+## hardly ever missed (curve 16%, slider 12% of swings; MLB 30-35%) and the curves were topped.
+const UNSEEN_FORGIVEN := 0.06
+
 ## Timing error (standard deviation) as a fraction of the timing window, centred: with the
 ## swings early on average (0.15 and a heavy fooling) two contacts in three went foul (the user,
 ## 2026-11-24, "only fouls").
@@ -69,17 +92,27 @@ const SPEED_SPREAD := Vector2(0.95, 1.2)
 const SPEED_SPREAD_KMH := Vector2(135.0, 160.0)
 ## A pitch slower than the speed he is geared for makes him early by this share of the window for
 ## every 10 km/h of difference, and a quicker one late; less with a good eye.
-const FOOLED_PER_10KMH := 0.12
+const FOOLED_PER_10KMH := 0.18
 ## What he is geared for: the pitcher's fastball, pulled toward the last pitch he saw in this plate
 ## appearance by this share (a fastball after a curve looks quicker).
 const LAST_PITCH_PULL := 0.4
-## Batters lead the ball a little on average (they pull more balls than they push).
-const EARLY := 0.03
+## Batters lead the ball a little on average: they pull more balls than they push, and foul more off
+## (at 0.07 the batted balls went 36% to the pull side, the league 40%, and with fewer fouls the
+## plate appearances ended before the walks came: 2026-11-29).
+const EARLY := 0.16
 ## Weak spots: worse read and timing there.
 const WEAK_READ := 1.5
 const WEAK_TIMING := 1.3
 ## His read of where it will cross besides the break: SwingModel.read_sigma times this.
-const READ_SHARE := 0.85
+const READ_SHARE := 0.7
+## The bat does not go quite where he reads it: a further error of this share of read_sigma, on its
+## own. (The read alone at 0.85, his swings took too many balls for strikes, the walks a sixth
+## under the league's; sharpened to 0.7, the batted balls got better with it: 2026-11-29.)
+const BAT_SHARE := 0.5
+## He aims this far over the middle of the ball (m): hitters stay on top of it. (A small part of the
+## batted balls flying at 18-20° with a third on the ground after the batter was redone; most of it
+## was the break measured from a ball without spin, FASTBALL_RIDE.)
+const AIM_ABOVE := 0.012
 ## A swing at a ball off the plate is a reach: timing and aim this much worse.
 const REACH_TIMING := 1.15
 const REACH_AIM := 0.045
@@ -118,9 +151,13 @@ static func unseen_break(duel: PitchDuel, eye: float, rng: Rng) -> Vector2:
 		return Vector2.ZERO
 	var e := RatingScale.norm(eye)
 	var share := UNSEEN_FASTBALL
+	var off := Vector2(0.0, p.movement.y - FASTBALL_RIDE)
 	if duel.decision.type.family != &"fastball":
-		share = UNSEEN_READ if rng.chance(lerpf(SPIN_READ.x, SPIN_READ.y, e)) else lerpf(UNSEEN_UNREAD.x, UNSEEN_UNREAD.y, e)
-	return p.movement * share
+		var reads := lerpf(SPIN_READ.x, SPIN_READ.y, e) * (OFFSPEED_READ if duel.decision.type.family == &"offspeed" else 1.0) \
+			+ READ_PER_DROP * maxf(-off.y, 0.0)
+		share = UNSEEN_READ if rng.chance(reads) else lerpf(UNSEEN_UNREAD.x, UNSEEN_UNREAD.y, e)
+		off.x = p.movement.x
+	return off * share * rng.next_range(0.0, 2.0)
 
 
 ## Call right after the pitch is released. Schedules a swing on the duel, or leaves it alone.
@@ -164,10 +201,16 @@ static func decide(duel: PitchDuel, balls: int, strikes: int, weak: PackedInt32A
 	var spread := TIMING_SPREAD * quick * (WEAK_TIMING if in_weak else 1.0) * (REACH_TIMING if reach else 1.0)
 	var contact_time := duel.ideal_contact_time + (rng.next_normal() * spread - fooled - EARLY) * window
 	# He swings where he saw it: the unseen break is what he misses by.
-	var aim := Vector2(duel.ideal_contact_pos.x, duel.ideal_contact_pos.z) + misread
+	var aim := Vector2(duel.ideal_contact_pos.x, duel.ideal_contact_pos.z + AIM_ABOVE) + misread \
+		+ Vector2(rng.next_normal(), rng.next_normal()) * (read / READ_SHARE * BAT_SHARE)
 	if reach:
 		aim += Vector2(rng.next_normal(), rng.next_normal()) * REACH_AIM
-	duel.swing_at(contact_time, kind, aim, true)
+	if not duel.swing_at(contact_time, kind, aim, true):
+		return
+	# (The duel takes aim_scale of the vertical miss; the rest of a large one is added here.)
+	var under := -unseen.y
+	var scale := duel.settings.aim_scale
+	duel.swing.offset_bias = -under * (SwingModel.error_scale(under, scale, UNSEEN_FORGIVEN) - scale)
 
 
 ## Squares to bunt: only at something near the zone, the bat angled down a line.

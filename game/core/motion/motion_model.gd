@@ -17,13 +17,15 @@ var runner_read := Vector2(0.30, 0.12)
 var two_out_jump := 0.25
 var steal_jump := Vector2(0.22, 0.04)
 var delivery := Vector2(1.50, 1.20)
-var reaction := Vector2(0.32, 0.12)
+var reaction := Vector2(0.28, 0.10)
 var outfield_reaction := Vector2(0.70, 0.32)
 var efficiency := Vector2(0.86, 0.98)
 var backward := 0.88
 var warning_track := 0.7
 var reach_standing := 1.0
 var reach_running := 1.1
+## Reach for a ground ball on the move: bent low, the glove out to the side or backhanded.
+var reach_ground := 1.5
 var reach_diving := 2.0
 var reach_high := 2.3
 var reach_jump := 2.9
@@ -59,9 +61,9 @@ var air_width := 0.10
 var wall_reach := 3.0
 var wall_cost := 0.25
 var fly_drop := 0.010
-var ground_bobble := 0.040
+var ground_bobble := 0.037
 var hard_bobble_extra := 0.03
-var bad_throw := 0.024
+var bad_throw := 0.0225
 var rushed_throw := 2.0
 var aggression := Vector2(0.20, -0.05)
 var long_throw_scatter := 0.12
@@ -195,8 +197,10 @@ func runner_to_base(speed_rating: float, start_gap: float, bases: int) -> float:
 func fielder_time(from: Vector2, target: Vector2, reach: float, speed_rating: float, range_rating: float, kind: Position.Kind = Position.Kind.SS, in_air: bool = false) -> float:
 	var d := maxf(from.distance_to(target) - reach, 0.0)
 	var v := top_speed_for(speed_rating)
-	# Going back (away from home plate) costs speed.
-	if target.length() > from.length() + 2.0:
+	# Going back on a ball in the air (away from home plate, watching it) costs speed; after one on
+	# the ground he turns and runs. (Slowed for both, the outfielders let the balls between them
+	# roll to the wall: doubles half again over the league's, 2026-11-29.)
+	if in_air and target.length() > from.length() + 2.0:
 		v *= backward
 	return reaction_for(range_rating, kind, in_air) + time_to_cover(d / efficiency_for(range_rating), v)
 

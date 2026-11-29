@@ -51,6 +51,7 @@ static func from_dict(d: Dictionary) -> PhysicsConfig:
 	cfg.sweet_spot_width = contact.get("sweet_spot_width", 0.0)
 	cfg.friction_transfer = contact.get("friction_transfer", 0.0)
 	cfg.spin_memory = contact.get("spin_memory", 0.0)
+	cfg.side_spin_share = contact.get("side_spin_share", 1.0)
 
 	for key: String in surfaces:
 		var src: Dictionary = surfaces[key]

@@ -422,11 +422,11 @@ func _ground_chance(f: PlayFielder, down: Vector3 = Vector3(-1.0, 0.0, 0.0)) -> 
 			continue
 		var target := Vector2(p.x, p.y)
 		var start := Vector2(down.y, down.z) if recovering else f.pos
-		var lower := react + maxf(start.distance_to(target) - m.reach_running, 0.0) / v
+		var lower := react + maxf(start.distance_to(target) - m.reach_ground, 0.0) / v
 		var want := m.comfortable_slack if first != null else (m.diving_slack if may_dive else 0.0)
 		if t - lower < want:
 			continue
-		var needs := _time_to(f, target, m.reach_running) if not recovering else down.x + m.fielder_time(start, target, m.reach_running, f.speed, f.reach, f.kind)
+		var needs := _time_to(f, target, m.reach_ground) if not recovering else down.x + m.fielder_time(start, target, m.reach_ground, f.speed, f.reach, f.kind)
 		var slack := t - needs
 		if first == null:
 			if slack >= 0.0 or (may_dive and slack >= m.diving_slack and p.z < 1.0):

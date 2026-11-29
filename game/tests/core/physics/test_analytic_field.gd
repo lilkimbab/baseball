@@ -117,6 +117,31 @@ func test_a_ball_rolling_into_the_wall_stops_there() -> void:
 	assert_false(field.is_out_of_play(path.end_point()))
 
 
+## (2026-11-29: where the boundary bends between its samples a ball that hit the wall was judged
+## out, and one bouncing just short of a wall went through it or under the ground: a fifth of the
+## balls hit to the wall near the lines were ground-rule doubles.)
+func test_no_ball_kept_below_a_wall_leaves_the_park_anywhere_around_it() -> void:
+	var through := PackedStringArray()
+	for tenths: int in range(-1800, 1800, 47):
+		var az := tenths / 10.0
+		var dir := Vector3(sin(deg_to_rad(az)), cos(deg_to_rad(az)), 0.0)
+		for speed: float in [6.0, 18.0, 36.0]:
+			for z: float in [cfg.ball_radius, 0.5]:
+				var ball := BallSim.new(cfg)
+				ball.pos = dir * (field.boundary_distance(az) - 6.0) + Vector3(0.0, 0.0, z)
+				ball.vel = dir * speed + Vector3(0.0, 0.0, 1.0 if z > 0.1 else 0.0)
+				ball.rolling = z < 0.1
+				var path := BallFlight.run(ball, field)
+				var top := 0.0
+				for p: Vector3 in path.points:
+					top = maxf(top, p.z)
+				if top < field.boundary_height(az) and path.first_event(BallEvent.Kind.OUT_OF_PLAY) != null:
+					through.append("%.1f° %.0f m/s from %.1f m" % [az, speed, z])
+				if path.end_point().z < -0.1:
+					through.append("%.1f° %.0f m/s from %.1f m: under the ground" % [az, speed, z])
+	assert_eq(through.size(), 0, "through the wall: %s" % ", ".join(through.slice(0, 6)))
+
+
 func test_a_foul_pop_behind_the_plate_goes_out_of_play_or_stays_short() -> void:
 	var ball := batted_ball(120.0, 60.0, 3000.0, 170.0)
 	var path := BallFlight.run(ball, field)

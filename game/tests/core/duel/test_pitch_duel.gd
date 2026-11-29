@@ -221,7 +221,9 @@ func test_ai_against_ai_produces_a_believable_mix_of_results() -> void:
 	# Loose bounds: this minimal AI only has to be plausible. Stage S5 calibrates it properly.
 	assert_eq(balls + called + whiffs + fouls + tips + hit_by + in_play, pitches, "every pitch has a result")
 	assert_between(float(balls) / pitches, 0.28, 0.44, "balls")
-	assert_between(float(called) / pitches, 0.10, 0.26, "called strikes")
+	# (Every pitch at 1-1, where he goes after three strikes in four, as the league's batters do:
+	# fewer taken for strikes than over all counts.)
+	assert_between(float(called) / pitches, 0.06, 0.26, "called strikes")
 	assert_between(float(whiffs) / pitches, 0.05, 0.16, "swinging strikes")
 	assert_between(float(fouls) / pitches, 0.07, 0.25, "fouls")
 	assert_between(float(in_play) / pitches, 0.12, 0.30, "balls in play")

@@ -28,6 +28,8 @@ var sweet_spot_from_tip := 0.0
 var sweet_spot_width := 0.0
 var friction_transfer := 0.0
 var spin_memory := 0.0
+## Share of the spin about the upright axis (hook and slice) the collision gives that the ball keeps.
+var side_spin_share := 1.0
 
 var surfaces: Dictionary[StringName, SurfaceParams] = {}
 

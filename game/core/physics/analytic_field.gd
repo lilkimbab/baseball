@@ -88,10 +88,22 @@ func surface_at(p: Vector3) -> StringName:
 	return ground_surface
 
 
+## Beyond the boundary as the walls are swept (_sweep_boundary): the straight piece between the two
+## samples either side of it. (Against the nearer sample's distance alone, a ball that hit the wall
+## where it bends was already out, and one rolling or bouncing low into it went through: a fifth of
+## the balls hit at the wall near the lines became ground-rule doubles, 2026-11-29.)
 func is_out_of_play(p: Vector3) -> bool:
-	var az := rad_to_deg(Field.azimuth(p))
-	var limit := _radius[_index(az)]
-	return p.x * p.x + p.y * p.y > limit * limit
+	var i := floori(rad_to_deg(Field.azimuth(p)) / STEP_DEG)
+	var a := _sample_point(i)
+	var b := _sample_point(i + 1)
+	var along := b - a
+	if along.length_squared() < 1e-12:
+		return Vector2(p.x, p.y).length() > a.length()
+	along = along.normalized()
+	var inward := Vector2(-along.y, along.x)
+	if inward.dot(-a) < 0.0:
+		inward = -inward
+	return (Vector2(p.x, p.y) - a).dot(inward) < 0.0
 
 
 func _index(az_deg: float) -> int:
