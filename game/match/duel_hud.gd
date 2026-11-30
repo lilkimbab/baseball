@@ -36,12 +36,21 @@ func _draw() -> void:
 		_draw_target_gauge()
 	if at_the_plate and scene.human_bats():
 		_draw_arrival()
-	if at_the_plate:
+	# (A look other than the classic one shows the pitch's speed, the swing's timing and the
+	# calls in its own pieces: BroadcastHud.)
+	var classic := HudCanvas.look == &"classic" or not (scene is MatchScene)
+	if at_the_plate and classic:
 		_draw_pitch_readout()
-	_draw_swing_feedback()
-	_draw_banner()
+	if classic:
+		_draw_swing_feedback()
+		_draw_banner()
 	if show_help:
 		_draw_help()
+
+
+## (Its marks are drawn over the field: edged in every look.)
+func edged() -> bool:
+	return true
 
 
 func _screen(field_pos: Vector3) -> Vector2:
@@ -155,11 +164,11 @@ static func _short(label: String, letters: int) -> String:
 
 ## Text and figures without the dark edge the HUD's text has (inside a filled segment).
 func _plain(at: Vector2, line: String, font_size: int, colour: Color, width: float) -> void:
-	line_at(UiTheme.face(&"broadcast", 700), at, line, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, colour)
+	line_at(HudCanvas.hud_face(700), at, line, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, colour)
 
 
 func _plain_figure(at: Vector2, line: String, font_size: int, colour: Color, width: float) -> void:
-	line_at(UiTheme.numeric(false, true), at, line, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, colour)
+	line_at(HudCanvas.hud_figures(true), at, line, HORIZONTAL_ALIGNMENT_CENTER, width, font_size, colour)
 
 
 ## Ring drawn around the pitch target: fills while charging power, then closes in while the

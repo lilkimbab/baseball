@@ -34,6 +34,11 @@ func _draw() -> void:
 	_controls()
 
 
+## (Its marks are drawn over the field: edged in every look.)
+func edged() -> bool:
+	return true
+
+
 func _project(field_pos: Vector3) -> Vector2:
 	return from_screen(scene.camera.unproject_position(Field.to_world(field_pos)))
 
@@ -133,8 +138,12 @@ func _edge_glow(ball: Vector3) -> void:
 
 ## Top left: the diamond with the runners where they are now, numbered by batting order.
 func _mini_diamond(tl: PlayTimeline, t: float) -> void:
-	var box := Rect2(Vector2(Scorebug.AT.x, Scorebug.BOTTOM + 12.0), Vector2(190.0, 190.0))
-	panel(box)
+	var classic := HudCanvas.look == &"classic"
+	var box := Rect2(Vector2(Scorebug.AT.x, Scorebug.BOTTOM + 12.0) if classic else BroadcastHud.free_top_left, Vector2(190.0, 190.0))
+	if classic:
+		panel(box)
+	else:
+		draw_rect(box, BroadcastHud.BG)
 	var centre := box.get_center() + Vector2(0.0, 48.0)
 	var scale := 2.5
 	var corners := PackedVector2Array()

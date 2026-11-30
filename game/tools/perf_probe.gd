@@ -29,6 +29,8 @@ func _initialize() -> void:
 	_hide_hud = args.has("hide-hud")
 	if args.has("hide"):
 		_hide = str(args["hide"]).split(",")
+	# --hud-look classic|game: the match's broadcast graphics in that look (HudCanvas.look).
+	HudCanvas.look = StringName(str(args.get("hud-look", String(HudCanvas.look))))
 
 	var packed := load(scene_path) as PackedScene
 	if packed == null:

@@ -13,7 +13,7 @@ var show_spread := false
 
 
 func _draw() -> void:
-	if scene == null or scene.game == null or scene.duel == null:
+	if scene == null or scene.game == null or scene.duel == null or HudCanvas.look != &"classic":
 		return
 	# The detail cards use the same corner; during a play the field matters more; the
 	# broadcast's introduction has the screen alone.

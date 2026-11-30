@@ -22,6 +22,59 @@ static func style_colour(i: int) -> Color:
 	return (STYLES.get(style, STYLES[&"red"]) as Array)[i]
 
 
+## The look of the match's broadcast graphics. The user, 2026-11-30: "the in-game UI and its fonts
+## read as AI-made, not as a real game"; three looks were set side by side in the game (a KBO
+## television bug, a console game's HUD after 2K14, a compact streaming block) and the user took
+## the console game's for how easily it reads:
+##   &"game"     a slim bar at the top centre with the bases and the count against its left end,
+##               one thin strip at the foot with the pitcher and the batter, the pitch tracking
+##               box at the right; flat plates, NEXON Football Gothic (GameHud,
+##               match/hud/looks/)
+##   &"classic"  the score bug and the bottom bar of 2026-11-23 (Scorebug, BottomBar,
+##               PitchTrack), kept to compare against (`--hud-look classic` in match_shots)
+static var look := &"game"
+
+## Each look's faces: [text, bold, heavy] for Korean, [figures, figures heavy] and the weight a
+## variable figures face is set to (0: a fixed face).
+const LOOK_FACES := {
+	&"game": [["res://ui/fonts/football/NEXONFootballGothic-L.otf", "res://ui/fonts/football/NEXONFootballGothic-B.otf", "res://ui/fonts/football/NEXONFootballGothic-B.otf"], ["res://ui/fonts/football/NEXONFootballGothic-B.otf", "res://ui/fonts/football/NEXONFootballGothic-B.otf"], 0],
+}
+static var _look_fonts: Dictionary = {}
+
+
+## The HUD's Korean face at a weight (500 or less: text; 800 and more: heavy; between: bold).
+static func hud_face(weight: int = 600) -> Font:
+	if not LOOK_FACES.has(look):
+		return UiTheme.face(&"broadcast", weight)
+	var i := 0 if weight <= 500 else (2 if weight >= 800 else 1)
+	return _look_font("%s:k%d" % [look, i], str((LOOK_FACES[look][0] as Array)[i]), 0)
+
+
+## The HUD's figures (scores, speeds, counts).
+static func hud_figures(heavy: bool = true, slanted: bool = false) -> Font:
+	if not LOOK_FACES.has(look):
+		return UiTheme.numeric(slanted, heavy)
+	var spec: Array = LOOK_FACES[look]
+	var w := int(spec[2])
+	return _look_font("%s:f%d" % [look, int(heavy)], str((spec[1] as Array)[int(heavy)]), w + (100 if heavy and w > 0 else 0))
+
+
+static func _look_font(key: String, path: String, weight: int) -> Font:
+	if _look_fonts.has(key):
+		return _look_fonts[key]
+	var base := load(path) as Font if ResourceLoader.exists(path) else null
+	var out: Font = UiTheme.font(700)
+	if base != null:
+		var v := FontVariation.new()
+		v.base_font = base
+		if weight > 0:
+			v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
+		v.fallbacks = [UiTheme.font(700)]
+		out = v
+	_look_fonts[key] = out
+	return out
+
+
 ## Screen pixels per HUD unit, and the window's size in HUD units.
 var k := 1.0
 var view := Vector2(1920.0, 1080.0)
@@ -84,25 +137,38 @@ func line_at(f: Font, at: Vector2, line: String, align: HorizontalAlignment, wid
 
 ## Text of the broadcast graphics (the score bug, the bars, the panels): the television face.
 func text(at: Vector2, line: String, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0, weight: int = 600) -> void:
-	var f := UiTheme.face(&"broadcast", weight)
+	line_at(HudCanvas.hud_face(weight), at, line, align, width, font_size, color, _edge_size(color), _edge_of(color))
+
+
+## Whether this layer's text gets a dark edge. Over the field (the duel's marks, the play's
+## markers) it does; on the flat plates of the chosen look it does not, as a broadcast's and a
+## game's lettering has none (the classic look edged everything). A dark ink (a rating's black
+## tier) keeps its light edge everywhere.
+func edged() -> bool:
+	return look == &"classic"
+
+
+func _edge_size(color: Color) -> int:
+	return 4 if edged() or UiTheme.ink_edge(color).a > 0.0 else 0
+
+
+func _edge_of(color: Color) -> Color:
 	var edge := UiTheme.ink_edge(color)
-	line_at(f, at, line, align, width, font_size, color, 4, edge if edge.a > 0.0 else Color(UiTheme.SHADOW, UiTheme.SHADOW.a * color.a))
+	return edge if edge.a > 0.0 else Color(UiTheme.SHADOW, UiTheme.SHADOW.a * color.a)
 
 
 func text_width(line: String, font_size: int, weight: int = 600) -> float:
-	return shaped(UiTheme.face(&"broadcast", weight), line, font_size).get_line_width()
+	return shaped(HudCanvas.hud_face(weight), line, font_size).get_line_width()
 
 
 ## A figure or Latin capitals (a speed, a count, a score): the condensed face.
 func figure(at: Vector2, line: String, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0, slanted: bool = false) -> void:
-	var f := UiTheme.numeric(slanted, true)
-	var edge := UiTheme.ink_edge(color)
-	line_at(f, at, line, align, width, font_size, color, 4, edge if edge.a > 0.0 else Color(UiTheme.SHADOW, UiTheme.SHADOW.a * color.a))
+	line_at(HudCanvas.hud_figures(true, slanted), at, line, align, width, font_size, color, _edge_size(color), _edge_of(color))
 
 
 ## What is shouted (an umpire's call, a judgment): the heavy face, with a dark edge.
 func shout(at: Vector2, line: String, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
-	var f := UiTheme.face(&"impact")
+	var f := UiTheme.face(&"impact") if look == &"classic" else HudCanvas.hud_face(800)
 	line_at(f, at, line, align, width, font_size, color, maxi(font_size / 6, 4), Color(0.03, 0.03, 0.05, 0.9 * color.a))
 
 
@@ -110,6 +176,10 @@ func shout(at: Vector2, line: String, font_size: int, color: Color, align: Horiz
 ## on screen cost nothing): graphite, lighter at the top, the top-left and bottom-right
 ## corners cut on the slant, a hairline edge with a light line along the top, a soft shadow.
 func panel(rect: Rect2, color: Color = UiTheme.PANEL, cut: float = 10.0) -> void:
+	if look != &"classic":
+		# Flat, square, no edge or shadow (the chosen look's plates).
+		draw_rect(rect, Color(color.darkened(0.3), clampf(color.a * 1.06, 0.0, 1.0)))
+		return
 	var shape := plate_shape(rect, cut)
 	var shadow := PackedVector2Array()
 	for p: Vector2 in shape:
@@ -153,6 +223,11 @@ static func club_colour(club: Team) -> Color:
 ## faint behind, the plate's cut corners and shadow. Text on it stays white.
 ## `watermark`: the club's emblem faint behind the plate's right end (on a tall plate).
 func team_plate(rect: Rect2, club: Team, cut: float = 12.0, alpha: float = 0.96, watermark: bool = true) -> void:
+	if look != &"classic":
+		# The club's colour flat, a line of its second colour at the foot.
+		draw_rect(rect, Color(BroadcastHud.block(club), alpha))
+		draw_rect(Rect2(Vector2(rect.position.x, rect.end.y - 3.0), Vector2(rect.size.x, 3.0)), Color(BroadcastHud.trim(club), 0.9 * alpha))
+		return
 	var base := HudCanvas.club_colour(club)
 	var accent := club.accent if club != null else UiTheme.ACCENT
 	if absf(accent.get_luminance() - base.get_luminance()) < 0.12:
@@ -191,6 +266,9 @@ func team_plate(rect: Rect2, club: Team, cut: float = 12.0, alpha: float = 0.96,
 ## The broadcast's own colour block (the inning, the bases, the count; a line of play-by-play):
 ## a deep red running to a darker one, glossed.
 func brand_plate(rect: Rect2, cut: float = 10.0, alpha: float = 0.96) -> void:
+	if look != &"classic":
+		draw_rect(rect, Color(BroadcastHud.BG_LIGHT, alpha))
+		return
 	var shape := plate_shape(rect, cut)
 	var shadow := PackedVector2Array()
 	for p: Vector2 in shape:
@@ -225,13 +303,18 @@ func club_band(rect: Rect2, colour: Color, cut: float = 0.0) -> void:
 ## A key as the menus' bottom bar shows it: a small light cap with the key's name, the action
 ## after it in grey. Returns the width it took (with the gap before the next).
 func keycap(at: Vector2, key: String, label: String, font_size: int = 15) -> float:
-	var f := UiTheme.numeric(false, true)
+	var f := HudCanvas.hud_figures(true)
 	var key_size := font_size + 1
 	var kw := maxf(shaped(f, key, key_size).get_line_width() + 16.0, 26.0)
 	var cap := Rect2(at + Vector2(0.0, -font_size - 1.0), Vector2(kw, font_size + 8.0))
-	draw_rect(cap, Color(1.0, 1.0, 1.0, 0.13))
-	draw_rect(cap, Color(1.0, 1.0, 1.0, 0.42), false, 1.0)
-	line_at(f, Vector2(cap.position.x, at.y + 1.0), key, HORIZONTAL_ALIGNMENT_CENTER, kw, key_size, Color.WHITE)
+	if look == &"classic":
+		draw_rect(cap, Color(1.0, 1.0, 1.0, 0.13))
+		draw_rect(cap, Color(1.0, 1.0, 1.0, 0.42), false, 1.0)
+		line_at(f, Vector2(cap.position.x, at.y + 1.0), key, HORIZONTAL_ALIGNMENT_CENTER, kw, key_size, Color.WHITE)
+	else:
+		# A light cap with dark lettering, as the game's own key hints.
+		draw_rect(cap, Color(1.0, 1.0, 1.0, 0.9))
+		line_at(f, Vector2(cap.position.x, at.y + 1.0), key, HORIZONTAL_ALIGNMENT_CENTER, kw, key_size, BroadcastHud.DARK)
 	text(at + Vector2(kw + 8.0, 0.0), label, font_size, UiTheme.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 500)
 	return kw + 8.0 + text_width(label, font_size, 500) + 22.0
 
@@ -252,7 +335,7 @@ func keycaps(at: Vector2, line: String, width: float, font_size: int = 15) -> vo
 
 
 func _keycaps_width(items: Array[PackedStringArray], font_size: int) -> float:
-	var f := UiTheme.numeric(false, true)
+	var f := HudCanvas.hud_figures(true)
 	var total := 0.0
 	for item: PackedStringArray in items:
 		total += maxf(shaped(f, item[0], font_size + 1).get_line_width() + 16.0, 26.0) + 8.0 + text_width(item[1], font_size, 500) + 22.0
@@ -276,7 +359,10 @@ static func key_items(line: String) -> Array[PackedStringArray]:
 ## a grey note after it.
 func heading(at: Vector2, title: String, note: String = "", accent: Color = UiTheme.ACCENT, font_size: int = 20) -> void:
 	var h := font_size * 0.95
-	draw_colored_polygon(PackedVector2Array([at + Vector2(5.0, -h), at + Vector2(10.0, -h), at + Vector2(5.0, 2.0), at + Vector2(0.0, 2.0)]), accent)
+	if look == &"classic":
+		draw_colored_polygon(PackedVector2Array([at + Vector2(5.0, -h), at + Vector2(10.0, -h), at + Vector2(5.0, 2.0), at + Vector2(0.0, 2.0)]), accent)
+	else:
+		draw_rect(Rect2(at + Vector2(2.0, -h), Vector2(4.0, h + 2.0)), accent)
 	text(at + Vector2(18.0, 0.0), title, font_size, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 700)
 	if note != "":
 		text(at + Vector2(28.0 + text_width(title, font_size, 700), 0.0), note, font_size - 4, UiTheme.DIM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 500)

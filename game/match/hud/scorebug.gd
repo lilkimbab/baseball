@@ -21,7 +21,7 @@ var scene: MatchScene
 
 
 func _draw() -> void:
-	if scene == null or scene.game == null:
+	if scene == null or scene.game == null or HudCanvas.look != &"classic":
 		return
 	if scene.pregame_showing() or scene.post_game_showing():
 		return

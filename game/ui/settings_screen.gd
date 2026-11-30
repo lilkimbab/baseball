@@ -100,7 +100,6 @@ func build() -> void:
 			_switch(main, "낙하 지점", "뜬공이 떨어질 자리", Settings.landing_spot, func(on: bool) -> void: Settings.landing_spot = on)
 			_switch(main, "투구 도착 지점", "던진 공이 홈 플레이트를 지난 자리", Settings.pitch_marker, func(on: bool) -> void: Settings.pitch_marker = on)
 			_switch(main, "명장면 슬로모션", "아슬아슬한 플레이 다시 보기", Settings.highlights, func(on: bool) -> void: Settings.highlights = on)
-			_switch(main, "문자 중계", "플레이마다 한 줄 중계", Settings.commentary, func(on: bool) -> void: Settings.commentary = on)
 			_switch(main, "중계 연출", "경기 전 소개·이닝 교대·다시 보기", Settings.broadcast, func(on: bool) -> void: Settings.broadcast = on)
 
 

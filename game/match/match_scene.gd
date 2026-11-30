@@ -180,6 +180,8 @@ var _club_cache: Array[Team] = []
 ## The broadcast's moments between pitches and their cards.
 var broadcast := Broadcast.new()
 var broadcast_cards: BroadcastCards
+## The broadcast graphics of a look other than the classic one (null for it).
+var broadcast_hud: BroadcastHud
 var _seen_batter := ""
 var _board_intro_done := false
 var _seen_pitcher := PackedStringArray(["", ""])
@@ -265,6 +267,12 @@ func _ready() -> void:
 	play_overlay = PlayOverlay.new()
 	play_overlay.scene = self
 	layer.add_child(play_overlay)
+	# The broadcast graphics in the chosen look (HudCanvas.look); the classic one is the bug
+	# and the bar above.
+	broadcast_hud = BroadcastHud.make(HudCanvas.look)
+	if broadcast_hud != null:
+		broadcast_hud.scene = self
+		layer.add_child(broadcast_hud)
 	_build_crowd()
 	# The park's scoreboard shows this game.
 	if park.scoreboard != null:
@@ -1536,6 +1544,11 @@ func _finish_pitch() -> void:
 		_steal_jump = NAN
 		_steal_held = false
 	banner = _pitch_banner(events)
+	if duel.pitch != null and duel.decision != null:
+		var swung := human_bats() and duel.swing != null and duel.swing.resolved and swing_feedback_visible()
+		last_pitch = {"at": hud_clock, "speed": duel.pitch.release_speed_kmh(), "label": duel.decision.type.label,
+			"family": duel.decision.type.family, "call": "" if play != null and not play.foul else banner,
+			"timing": duel.swing.judgment if swung else &""}
 	if play != null and not play.foul:
 		# How a ball in play turns out is seen, not told beforehand (the line comes when the
 		# play is over); only what the umpire declares while the ball is in the air is.
@@ -1675,6 +1688,7 @@ func step(delta: float) -> void:
 		return
 	if pause_menu != null and pause_menu.visible:
 		return
+	hud_clock += delta
 	if broadcast.holding():
 		# (Not while the loading screen still covers the game: the line-ups' faces are drawn
 		# behind it, and the show starts as it lifts.)
@@ -1772,6 +1786,7 @@ func _end_play() -> void:
 func _apply(e: GameEvent) -> void:
 	_note_final()
 	var batter := game.batter_id()
+	var inning_before := game.inning
 	var out := GameFlow.apply(game, e)
 	last_outcome = out
 	if feats == null and own_team() >= 0:
@@ -1805,6 +1820,7 @@ func _apply(e: GameEvent) -> void:
 					help.shots = injury_shots()
 					broadcast.push(help)
 	var text := _describe(e, out, batter)
+	_note_result(e, out, batter, inning_before)
 	if text != "":
 		last_text = text
 		log.append(text)
@@ -1814,6 +1830,33 @@ func _apply(e: GameEvent) -> void:
 		scorer.finish(game)
 		banner = "경기 종료  %s %d : %d %s" % [game.teams[0].short_name, game.score[0], game.score[1], game.teams[1].short_name]
 		banner_time = 1e9
+
+
+## The play as the broadcast graphics put it in a few words (last_result, pa_lines).
+func _note_result(e: GameEvent, out: FlowOutcome, batter_id: String, inning: int) -> void:
+	var words := ""
+	var kind := -1
+	match e.kind:
+		GameEvent.Kind.PLATE_APPEARANCE:
+			kind = e.result
+			words = GameSim.play_text(e, out)
+			if e.result == PaResult.Kind.HOME_RUN:
+				words = ["솔로 홈런", "투런 홈런", "스리런 홈런", "만루 홈런"][clampi(out.scored.size(), 1, 4) - 1]
+			elif PaResult.is_hit(e.result) and out.scored.size() > 0 and not words.begins_with("내야"):
+				words = words.replace("안타", "적시타") if words.ends_with("안타") else words
+			if not pa_lines.has(batter_id):
+				pa_lines[batter_id] = PackedStringArray()
+			pa_lines[batter_id].append("%d회 %s" % [inning, GameSim.play_text(e, out)])
+		GameEvent.Kind.STEAL:
+			words = "도루 실패" if not e.moves.is_empty() and e.moves[0].is_out() else "도루 성공"
+		GameEvent.Kind.PICKOFF:
+			words = "견제사" if not e.moves.is_empty() and e.moves[0].is_out() else ""
+		GameEvent.Kind.WILD_PITCH:
+			words = "폭투"
+		GameEvent.Kind.PASSED_BALL:
+			words = "포일"
+	if words != "":
+		last_result = {"at": hud_clock, "text": words, "runs": out.scored.size(), "kind": kind, "side": out.batting_before}
 
 
 func _describe(e: GameEvent, out: FlowOutcome, batter_id: String) -> String:
@@ -2553,6 +2596,9 @@ func _redraw_overlays() -> void:
 	pitch_track.visible = not game.over
 	scorebug.queue_redraw()
 	bottom_bar.queue_redraw()
+	if broadcast_hud != null:
+		broadcast_hud.visible = not game.over
+		broadcast_hud.queue_redraw()
 	pitch_track.queue_redraw()
 	play_overlay.queue_redraw()
 	post_game.queue_redraw()
@@ -3550,6 +3596,17 @@ var last_mood := &"calm"
 ## What each batter has done today, plate appearance by plate appearance, in the board's short
 ## words ("안타", "삼진", "볼넷").
 var pa_results: Dictionary[String, PackedStringArray] = {}
+## Each batter's plate appearances today as a broadcast lists them ("1회 삼진", "3회 우전 안타").
+var pa_lines: Dictionary[String, PackedStringArray] = {}
+
+## What the broadcast graphics (BroadcastHud) show of the last pitch and the last play, each
+## stamped with `hud_clock` (game seconds, stopped while the game is paused) when it was made:
+##   last_pitch   {at, speed (km/h), label, family, call ("볼", "스트라이크", "파울", "" in play),
+##                 timing (a swing's judgment when the player swung, else &"")}
+##   last_result  {at, text ("우전 안타"), runs, kind (PaResult.Kind, -1 for a steal …), side}
+var hud_clock := 0.0
+var last_pitch := {}
+var last_result := {}
 
 
 static func short_result(kind: PaResult.Kind) -> String:

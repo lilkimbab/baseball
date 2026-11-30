@@ -47,6 +47,14 @@ func _draw() -> void:
 	var field := g.fielding_team()
 	var batter := bat.player(g.batter_id())
 	var pitcher := field.player(g.pitcher_id())
+	if HudCanvas.look != &"classic":
+		# The look draws its own bug and lines (BroadcastHud); here only the Tab cards, over
+		# the controls' line at the foot.
+		if detail:
+			var y := view.y - 74.0 - DETAIL_HEIGHT
+			_batter_detail(Rect2(Vector2(20.0, y), Vector2(DETAIL_WIDTH, DETAIL_HEIGHT)), batter, g)
+			_pitcher_detail(Rect2(Vector2(view.x - DETAIL_WIDTH - 20.0, y), Vector2(DETAIL_WIDTH, DETAIL_HEIGHT)), pitcher, g)
+		return
 	var card_top := top + HEIGHT - CARD_HEIGHT
 	_batter_card(Rect2(Vector2(20.0, card_top), Vector2(CARD, CARD_HEIGHT)), bat, batter, g)
 	_pitcher_card(Rect2(Vector2(view.x - CARD - 20.0, card_top), Vector2(CARD, CARD_HEIGHT)), field, pitcher, g)
@@ -89,7 +97,7 @@ func _card(rect: Rect2, side: int, head: String, p: Player, ovr: int, note: Stri
 	# Below: his number on a white chip in the club's colour, then his name, as a broadcast
 	# writes them (the user, 2026-11-23: no gold here).
 	var number := str(p.number)
-	var digits := UiTheme.numeric(true, true)
+	var digits := HudCanvas.hud_figures(true, true)
 	var chip := Rect2(Vector2(x, rect.position.y + 36.0), Vector2(shaped(digits, number, 26).get_line_width() + 16.0, 32.0))
 	draw_colored_polygon(plate_shape(chip, 6.0), Color(1.0, 1.0, 1.0, 0.94))
 	var ink := HudCanvas.club_colour(club)

@@ -33,9 +33,11 @@ func _draw() -> void:
 		Broadcast.Kind.HALF:
 			_half(seg.data, a)
 		Broadcast.Kind.BATTER:
-			_person(str(seg.data.get("id", "")), scene.game.batting(), "", a)
+			if HudCanvas.look == &"classic":
+				_person(str(seg.data.get("id", "")), scene.game.batting(), "", a)
 		Broadcast.Kind.PITCHER_CHANGE:
-			_person(str(seg.data.get("id", "")), scene.game.fielding(), "투수 교체", a)
+			if HudCanvas.look == &"classic":
+				_person(str(seg.data.get("id", "")), scene.game.fielding(), "투수 교체", a)
 		Broadcast.Kind.REPLAY:
 			_replay_tag(a)
 		Broadcast.Kind.GAME_END:

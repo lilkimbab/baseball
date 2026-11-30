@@ -43,6 +43,11 @@ var _shot_moves := {}
 const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
 var _broadcast := false
+## --hud-compare (with --hud-look): the same moments of the broadcast graphics in every look,
+## to set them side by side: the controls at the start, a batter's lower third, a pitch's
+## speed, a ball in play, a play's result, a hit's result, the Tab cards.
+var _hud_compare := false
+var _live_at := -1.0
 var _segment_seen: Broadcast.Segment
 
 
@@ -52,6 +57,8 @@ func _initialize() -> void:
 	_plays = int(str(args.get("plays", "2")))
 	# --hud-style red|graphite|navy: the broadcast's plates in that colour (HudCanvas.STYLES).
 	HudCanvas.style = StringName(str(args.get("hud-style", String(HudCanvas.style))))
+	# --hud-look classic|tv|game|modern: the broadcast graphics in that look (HudCanvas.look).
+	HudCanvas.look = StringName(str(args.get("hud-look", String(HudCanvas.look))))
 	Engine.time_scale = float(str(args.get("speed", "2")))
 	_manager = args.has("manager")
 	var packed := load("res://match/manager_match.tscn" if _manager else "res://match/match.tscn") as PackedScene
@@ -76,6 +83,7 @@ func _initialize() -> void:
 		_close.fov = 40.0
 		root.add_child.call_deferred(_close)
 	_force = args.has("force")
+	_hud_compare = args.has("hud-compare")
 	if _manual or _highlight:
 		Engine.time_scale = 1.0
 	Settings.manual_fielding = _manual
@@ -115,6 +123,8 @@ func _process(_delta: float) -> bool:
 		return _highlight_shots()
 	if _manager:
 		return _manager_shots()
+	if _hud_compare:
+		return _hud_shots()
 	if _to_end:
 		if _scene.game.over and not _taken.has("postgame"):
 			if _scene.profile_lines.is_empty():
@@ -407,7 +417,7 @@ func _broadcast_shots() -> bool:
 	if c != null:
 		Engine.time_scale = 1.0
 		var names := {Broadcast.Kind.PREGAME: "pregame", Broadcast.Kind.HALF: "half", Broadcast.Kind.BATTER: "batter", Broadcast.Kind.PITCHER_CHANGE: "pitcher", Broadcast.Kind.REPLAY: "replay", Broadcast.Kind.GAME_END: "end"}
-		var name: String = names[c.kind]
+		var name: String = names.get(c.kind, String(Broadcast.Kind.keys()[c.kind]).to_lower())
 		if c.kind == Broadcast.Kind.PREGAME:
 			# The match-up, the starter, each club's line-up building on the field (and done).
 			for at: float in [2.5, 6.2, 9.4, 13.8, 19.5]:
@@ -434,3 +444,37 @@ func _broadcast_shots() -> bool:
 			_shoot("postgame")
 		return _due.is_empty()
 	return false
+
+
+func _hud_shots() -> bool:
+	var hud := _scene.broadcast_hud
+	var live := _scene.state != DuelScene.State.RESULT and not _scene.pregame_showing()
+	if not _taken.has("start") and live and _scene.state == DuelScene.State.WINDUP:
+		_shoot("start")
+	# (The same moments in every look: from a second after the controls have gone.)
+	if _live_at < 0.0 and live:
+		_live_at = _scene.hud_clock
+	var clear := _live_at >= 0.0 and _scene.hud_clock - _live_at > BroadcastHud.HINTS_FIRST + 1.0
+	if clear:
+		var intro := hud.batter_intro() if hud != null else 0.0
+		if not _taken.has("intro") and (intro >= 0.99 if hud != null else (_scene.state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.6 and _scene.pa_pitches.is_empty())):
+			_shoot("intro")
+		var call := str(_scene.last_pitch.get("call", ""))
+		var after := _scene.hud_clock - float(_scene.last_pitch.get("at", -100.0))
+		if _taken.has("intro") and not _taken.has("pitch") and call != "" and _scene.pa_pitches.size() >= 3 and after > 0.5 and after < 0.9 and _scene._play_time < 0.0:
+			_shoot("pitch")
+		if _scene._play_time >= 1.6 and _scene._play != null and not _scene._play.foul and not _taken.has("play"):
+			_shoot("play")
+		var res := _scene.last_result
+		if not res.is_empty() and _scene.hud_clock - float(res.get("at", -100.0)) > 0.6 and _scene.hud_clock - float(res.get("at", -100.0)) < 1.4:
+			var hit := PaResult.is_hit(int(res.get("kind", -1)) as PaResult.Kind) if int(res.get("kind", -1)) >= 0 else false
+			if not _taken.has("result") and not hit:
+				_shoot("result")
+			elif hit and not _taken.has("hit"):
+				_shoot("hit")
+	if _taken.has("result") and _taken.has("hit") and _taken.has("pitch") and not _taken.has("tab") and _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.4:
+		_scene.bottom_bar.detail = true
+		_shoot("tab")
+	elif _taken.has("tab") and _due.is_empty():
+		_scene.bottom_bar.detail = false
+	return _taken.has("tab") and _due.is_empty()

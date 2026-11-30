@@ -7,7 +7,8 @@ texts are beside the files or at the addresses below. Which face is used where i
 | Face | Files | Used for | Source | Licence |
 |---|---|---|---|---|
 | NEXON Lv.2 Gothic | `nexon_lv2/NEXONLv2Gothic-*.woff` | menus: all Korean text (the default family since 2026-11-23) | Nexon Korea, via noonnu.cc | Nexon font policy: free, bundling allowed unmodified with the notice (`nexon_lv2/LICENSE-NEXON.txt`) |
-| Giants | `giants/Giants-*.woff2` | the broadcast graphics over a game (score bug, bottom bar, pitch panel, commentary line) and menu headings (Bold); shouted calls (Inline) | Lotte Giants (made by T-Lab), via noonnu.cc / Sandoll Cloud | free, bundling allowed unmodified with the notice; the font itself may not be sold (`giants/LICENSE-Giants.txt`) |
+| NEXON Football Gothic | `football/NEXONFootballGothic-*.otf` | the match's broadcast graphics (the score bar, the strip at the foot, the lower thirds, the pitch and result tags, the Tab cards), its figures included (since 2026-11-30: `HudCanvas.LOOK_FACES`) | Nexon Korea | Nexon font policy: free, bundling allowed unmodified with the notice (`football/LICENSE-NEXON.txt`) |
+| Giants | `giants/Giants-*.woff2` | menu headings (Bold); big moments' lettering (Inline); the classic match HUD kept for comparison | Lotte Giants (made by T-Lab), via noonnu.cc / Sandoll Cloud | free, bundling allowed unmodified with the notice; the font itself may not be sold (`giants/LICENSE-Giants.txt`) |
 | Paperlogy | `Paperlogy-*.woff2` | menus, when chosen in the settings | noonnu.cc (Lee Ju-im, Kim Do-gyun) | OFL 1.1 (`Paperlogy-LICENSE.txt`) |
 | Barlow Condensed | `BarlowCondensed-*.ttf` | figures and Latin labels everywhere (scores, ratings, speeds) | github.com/google/fonts | OFL 1.1 (`BarlowCondensed-OFL.txt`) |
 | S-Core Dream | `SCoreDream-*.woff` | menus, when chosen in the settings | S-Core, via noonnu.cc | OFL 1.1 (s-core.co.kr) |

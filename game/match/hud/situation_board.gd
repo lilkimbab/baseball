@@ -135,7 +135,7 @@ func _middle(rect: Rect2, g: GameState) -> void:
 	# The inning's number in the figures' face, "회초"/"회말" in the broadcast's.
 	var half := "회초" if g.top else "회말"
 	var digits := str(g.inning)
-	var tag_w := shaped(UiTheme.numeric(true, true), digits, 40).get_line_width() + 6.0 + text_width(half, 26, 700)
+	var tag_w := shaped(HudCanvas.hud_figures(true, true), digits, 40).get_line_width() + 6.0 + text_width(half, 26, 700)
 	var x0 := box.position.x + (box.size.x - tag_w) * 0.5
 	figure(Vector2(x0, box.position.y + 52.0), digits, 40, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, true)
 	text(Vector2(x0 + tag_w - text_width(half, 26, 700), box.position.y + 50.0), half, 26, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 700)
