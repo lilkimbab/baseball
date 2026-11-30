@@ -15,7 +15,7 @@ const LOCATION_YAW_DEG_PER_M := 80.0
 ## batter's. (At 11, with the hook and slice cut back, too few balls went foul and the plate
 ## appearances ended before the walks came: 2026-11-29.)
 const YAW_SPREAD_DEG := 14.0
-const ATTACK_DEG := 8.0
+const ATTACK_DEG := 10.0
 ## Furthest the barrel can be from the ball along the bat and still touch it (m from tip).
 const BAT_LENGTH_USABLE := 0.6
 ## How far outside the strike zone a batter can still get the bat on the ball. Beyond this a
@@ -26,6 +26,16 @@ const REACH_OUTSIDE_ZONE := 0.22
 const TIMING_SPEED_LOSS := 0.30
 ## Extra spread of the bat-ball offset per metre the pitch is outside the zone.
 const OUTSIDE_SPREAD := 0.60
+## A swing at a pitch off the plate is a reach, arms out: the barrel is slower, by this share at the
+## edge of reach.
+const REACH_SPEED_LOSS := 0.10
+## One swing is not the next: the bat speed varies this much (one sd) from swing to swing (bat
+## tracking: 2-3 mph in 72 for a hitter). (Every swing at the same speed, the hardest-hit balls were
+## cut off: a twentieth over 160 km/h against a quarter in MLB, 2026-11-30.)
+const BAT_SPEED_SPREAD := 0.04
+## A batter fooled on the height of the pitch changes the swing on its way and the barrel slows: by
+## this share for an aiming error of FOOLED_ERROR or more, none below FORGIVEN_ERROR.
+const FOOLED_SPEED_LOSS := 0.15
 
 
 ## Seconds from starting the swing to the barrel reaching the ball.
@@ -92,6 +102,14 @@ static func intended_offset(kind: SwingAttempt.Kind) -> float:
 			# On top of the ball, to put it on the ground.
 			return -0.012
 	return 0.021
+
+
+## Share of the bat speed a swing keeps when it reaches off the plate or is fooled on the height:
+## aim_error.y = how far above the ball the swing was aimed (m), outside = how far the pitch is
+## outside the zone (m).
+static func adjusted_speed_share(aim_error_y: float, outside: float) -> float:
+	return (1.0 - REACH_SPEED_LOSS * clampf(outside / REACH_OUTSIDE_ZONE, 0.0, 1.0)) \
+		* (1.0 - FOOLED_SPEED_LOSS * smoothstep(FORGIVEN_ERROR, FOOLED_ERROR, absf(aim_error_y)))
 
 
 ## Random vertical error of the barrel (metres, one standard deviation).

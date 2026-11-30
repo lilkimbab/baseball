@@ -65,6 +65,7 @@ var _overlaps := {}
 var _lost := 0.0
 var _lost_noted := false
 var _was_close := false
+var _was_trot := false
 var _play_seen: PlayResult
 var _still := 0
 var _done_moments := {}
@@ -158,6 +159,7 @@ func _forget() -> void:
 	_lost = 0.0
 	_lost_noted = false
 	_was_close = false
+	_was_trot = false
 
 
 func _note(what: String, where: String) -> void:
@@ -185,6 +187,8 @@ func _look() -> void:
 	var step := t - _time_last if _time_last >= 0.0 else 0.0
 	var h := _scene.highlight()
 	var close := h != null
+	# The home run trot is cut to, beside the runner, with the ball gone: not a camera jump.
+	var trot := _scene.hr_trot_on()
 	# What moved, and how.
 	var people := _people()
 	if step > 1e-5:
@@ -264,13 +268,13 @@ func _look() -> void:
 				_overlaps.erase(pair)
 	# The camera.
 	var cam := _scene.camera
-	if _camera_last.is_finite() and close == _was_close:
+	if _camera_last.is_finite() and close == _was_close and trot == _was_trot:
 		var swung := cam.global_position.distance_to(_camera_last)
 		if swung > CAMERA_JUMP:
 			_note("camera", "t=%.2f moved %.1f m" % [t, swung])
 	_camera_last = cam.global_position
 	# (A close-up is on the fielder: the ball may go by out of it.)
-	if not close and not cam.is_position_in_frustum(Field.to_world(ball)) and t < _scene._play.timeline.duration:
+	if not close and not trot and not cam.is_position_in_frustum(Field.to_world(ball)) and t < _scene._play.timeline.duration:
 		_lost += step
 		if _lost > LOST_TIME and not _lost_noted:
 			_lost_noted = true
@@ -292,6 +296,7 @@ func _look() -> void:
 		elif cam.global_position.distance_to(subject) > 16.0:
 			_note("close-up", "t=%.2f %s is %.0f m away" % [t, who, cam.global_position.distance_to(subject)])
 	_was_close = close
+	_was_trot = trot
 	_time_last = t
 
 

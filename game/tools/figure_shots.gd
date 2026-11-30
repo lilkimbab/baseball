@@ -4,7 +4,7 @@ extends SceneTree
 ## photographs (docs/09 section 4).
 ##
 ##   ./dev tool-win figure_shots build/figure/now [--build standard] [--team 22] [--away]
-##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready]
+##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready|dive|dive_back]
 ##       [--player 3] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|arm|legs]
 ##
 ## --bare hides the cap and lettering details (the body and plain uniform alone).
@@ -112,6 +112,10 @@ func _build() -> void:
 			"ready":
 				puppet.show_glove = true
 				puppet.apply(PuppetClips.fielder_ready())
+			"dive", "dive_back":
+				# Laid out for a ball to the glove side, or backhanded across to the other.
+				puppet.show_glove = true
+				puppet.apply(PuppetClips.dive(-1.0 if str(_args["pose"]) == "dive" else 1.0))
 			_:
 				puppet.apply(PuppetClips.standing())
 		puppet.position = Vector3((i - (views.size() - 1) * 0.5) * spacing, 0.0, 0.0)

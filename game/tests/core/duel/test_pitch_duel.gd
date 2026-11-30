@@ -343,3 +343,14 @@ func test_a_perfect_release_still_misses_by_the_pitcher_s_control() -> void:
 	assert_lt(ace, 0.03, "an ace within a few centimetres")
 	assert_gt(wild, 0.05, "a wild arm about a ball's width off")
 	assert_gt(wild, ace * 2.5)
+
+
+## Bat tracking: swings at pitches off the plate, and swings that change on the way, are slower.
+## (2026-11-30: at full speed whatever the swing, ground balls left the bat 8 km/h faster than
+## Statcast's and too few batted balls were weak.)
+func test_a_fooled_or_reaching_swing_meets_the_ball_with_a_slower_bat() -> void:
+	assert_eq(SwingModel.adjusted_speed_share(0.0, 0.0), 1.0)
+	assert_almost_eq(SwingModel.adjusted_speed_share(0.04, 0.0), 1.0, 0.001, "a small miss costs nothing")
+	assert_almost_eq(SwingModel.adjusted_speed_share(-0.3, 0.0), 1.0 - SwingModel.FOOLED_SPEED_LOSS, 0.001, "fooled under or over")
+	assert_almost_eq(SwingModel.adjusted_speed_share(0.0, SwingModel.REACH_OUTSIDE_ZONE), 1.0 - SwingModel.REACH_SPEED_LOSS, 0.001)
+	assert_lt(SwingModel.adjusted_speed_share(0.15, 0.1), SwingModel.adjusted_speed_share(0.1, 0.05))

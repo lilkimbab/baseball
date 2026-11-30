@@ -20,6 +20,11 @@ static func resolve(cfg: PhysicsConfig, ball_vel: Vector3, ball_spin: Vector3, b
 	if absf(sin_t) >= 1.0:
 		return result
 
+	# The bat turns about a point near the knob: met nearer the hands, the ball meets a slower part of
+	# it (2026-11-30: at one speed all along the barrel, a ball off the handle still left at 150 km/h).
+	# Toward the tip it is faster, but the efficiency there was set for the ball's speed as a whole.
+	if cfg.swing_radius > 0.0 and along_bat > cfg.sweet_spot_from_tip:
+		bat_speed *= maxf(cfg.swing_radius - (along_bat - cfg.sweet_spot_from_tip), 0.0) / cfg.swing_radius
 	var yaw := -yaw_rad if bats_left else yaw_rad
 	var axis := Vector3(cos(yaw), sin(yaw), 0.0)
 	var forward := Vector3(0.0, 0.0, 1.0).cross(axis).normalized()
@@ -41,7 +46,8 @@ static func resolve(cfg: PhysicsConfig, ball_vel: Vector3, ball_spin: Vector3, b
 	# The ball slides along the barrel when the bat meets it at an angle; that slide grips less than
 	# the roll up or down the barrel does (side_spin_share): in full, a ball pulled or pushed 34°
 	# had 1300 rpm of hook or slice against 1100 of backspin, and a line drive curved 5-10° on its
-	# way, into the corners (2026-11-29; measured batted balls tilt their spin 20-30°).
+	# way, into the corners (2026-11-29; measured batted balls tilt their spin 20-30°). At 0.3 a line
+	# drive pulled 33° has about 520 rpm of hook against 1300 of backspin: a tilt of 22°.
 	result.spin.z *= cfg.side_spin_share
 	return result
 

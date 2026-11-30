@@ -239,11 +239,14 @@ static func overhead_catch() -> PuppetPose:
 	return _pose(a.call(0.0, 0.95, 0.0), 0.0, 0.0, -6.0, a.call(0.16, 1.95, 0.2), a.call(-0.1, 2.15, 0.22), a.call(0.22, 0.08, 0.0), a.call(-0.22, 0.08, 0.1))
 
 
-## A dive: laid out toward the glove side, glove reaching for the ball.
+## A dive to his left (side -1, the glove side for a right-handed thrower) or right (backhanded):
+## laid out flat toward the ball, chest down, the glove reaching past his head, the other hand down
+## to break the fall and the legs stretched out behind. (The hips were turned the other way, so he
+## leant away from the glove and sat in a split, 2026-11-30.)
 static func dive(side: float = -1.0) -> PuppetPose:
 	var a := PuppetPose.at
 	var s := signf(side) if side != 0.0 else -1.0
-	return _pose(a.call(0.4 * s, 0.35, 0.3), 70.0 * s, 0.0, 62.0, a.call(0.2 * s, 0.4, 0.7), a.call(1.1 * s, 0.32, 0.75), a.call(-0.2 * s, 0.25, -0.6), a.call(-0.05 * s, 0.15, -0.75))
+	return _pose(a.call(0.4 * s, 0.3, 0.2), -80.0 * s, 0.0, 78.0, a.call(0.8 * s, 0.18, 0.05), a.call(1.4 * s, 0.28, 0.3), a.call(-0.5 * s, 0.1, -0.15), a.call(-0.4 * s, 0.15, -0.45))
 
 
 ## A throw of the given style, t in seconds from the release (negative before): &"over" the

@@ -9,7 +9,7 @@ extends SceneTree
 ##          photograph the screen after it  --menus: the player's side, with the pause menu
 ##          and the pitch clock  --manager: the manager mode (situation board, orders menu,
 ##          a ball in play shown from the summary)  --moves: a close camera on each catch,
-## throw and slide in the plays --running: the same for steals and
+## throw and slide in the plays (--burst: five shots around each) --running: the same for steals and
 ##          pickoffs only, fast-forwarding to them  --fielding: the player's team in the
 ##          field (pitches scripted), the throw gauge held during a ball in play
 ##          --manual: the player's own fielder run at the ball (docs/04 2.3)  --highlight:
@@ -39,6 +39,9 @@ var _play_seen: PlayResult
 var _rng := Rng.new(5)
 var _close: Camera3D
 var _shot_moves := {}
+## --burst (with --moves): each catch, throw and slide photographed at these moments around it (s).
+const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
+var _burst := false
 var _broadcast := false
 var _segment_seen: Broadcast.Segment
 
@@ -57,6 +60,7 @@ func _initialize() -> void:
 	_menus = args.has("menus")
 	_moves = args.has("moves") or args.has("running")
 	_running_only = args.has("running")
+	_burst = args.has("burst")
 	if _moves:
 		Engine.time_scale = 1.0
 		_close = Camera3D.new()
@@ -190,19 +194,22 @@ func _close_up(playing: bool) -> void:
 	var t := _scene._play_time
 	for key: String in _scene._moves.by_key:
 		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
-			var at := m.time + (0.0 if m.kind == PlayMoves.Kind.CATCH else 0.12)
-			var tag := "%d_%s_%s_%.1f" % [_seen, key.replace(":", ""), PlayMoves.Kind.keys()[m.kind], m.time]
-			if m.kind == PlayMoves.Kind.SLIDE:
-				at = m.time + 0.25
-			if t >= at and t < at + 0.2 and not _shot_moves.has(tag):
-				_shot_moves[tag] = true
-				var who := tl.position(key, t)
-				var spot := Field.to_world(Vector3(who.x, who.y, 0.0))
-				var side := Field.to_world(Vector3(who.x, who.y, 0.0) + Vector3(who.y, -who.x, 0.0).normalized() * 4.0)
-				_close.look_at_from_position(side + Vector3.UP * 1.4, spot + Vector3.UP * 0.8)
-				_close.make_current()
-				_shoot(tag)
-				return
+			for step: float in (BURST if _burst else ([0.0] as Array[float])):
+				var at := m.time + (0.0 if m.kind == PlayMoves.Kind.CATCH else 0.12) + step
+				var tag := "%d_%s_%s_%.1f" % [_seen, key.replace(":", ""), PlayMoves.Kind.keys()[m.kind], m.time]
+				if _burst:
+					tag += "_%+.2f" % step
+				if m.kind == PlayMoves.Kind.SLIDE:
+					at = m.time + 0.25 + step
+				if t >= at and t < at + 0.2 and not _shot_moves.has(tag):
+					_shot_moves[tag] = true
+					var who := tl.position(key, t)
+					var spot := Field.to_world(Vector3(who.x, who.y, 0.0))
+					var side := Field.to_world(Vector3(who.x, who.y, 0.0) + Vector3(who.y, -who.x, 0.0).normalized() * 4.0)
+					_close.look_at_from_position(side + Vector3.UP * 1.4, spot + Vector3.UP * 0.8)
+					_close.make_current()
+					_shoot(tag)
+					return
 
 
 ## Pitches for the player; in the first ball in play holds → (first base), photographs the

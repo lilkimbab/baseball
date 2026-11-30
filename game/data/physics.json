@@ -30,9 +30,10 @@
     "efficiency_min": -0.1,
     "sweet_spot_from_tip": 0.15,
     "sweet_spot_width": 0.22,
-    "friction_transfer": 0.55,
+    "friction_transfer": 0.75,
     "spin_memory": 0.1,
-    "side_spin_share": 0.35
+    "side_spin_share": 0.3,
+    "swing_radius": 0.75
   },
   "surfaces": {
     "grass": {"restitution": 0.45, "friction": 0.45, "roll_decel": 2.8, "roll_drag": 0.22, "ground": true},

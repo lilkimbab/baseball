@@ -1,8 +1,8 @@
 extends PhysicsTest
 ## Bat-ball collision (docs/03 section 7.3): pitch 128 km/h at the plate descending 6 degrees,
-## bat 115 km/h, attack angle +8 degrees, contact at the sweet spot.
+## bat 115 km/h, attack angle +10 degrees, contact at the sweet spot.
 
-const ATTACK := deg_to_rad(8.0)
+const ATTACK := deg_to_rad(10.0)
 
 
 func _contact(offset_cm: float, yaw_deg: float = 0.0, bats_left: bool = false, along_bat: float = 0.15) -> ContactResult:
@@ -16,16 +16,16 @@ func _contact(offset_cm: float, yaw_deg: float = 0.0, bats_left: bool = false, a
 func test_vertical_offset_sets_exit_speed_and_launch_angle() -> void:
 	# offset cm -> [exit speed km/h, launch angle deg]
 	var table := {
-		-2.0: [153.0, -29.7],
-		-1.0: [159.0, -16.2],
-		0.0: [162.0, -3.2],
-		1.0: [164.0, 9.6],
-		1.5: [163.0, 16.1],
-		2.0: [162.0, 22.7],
-		2.5: [161.0, 29.5],
-		3.0: [159.0, 36.5],
-		4.0: [152.0, 51.9],
-		5.0: [141.0, 70.1],
+		-2.0: [149.6, -27.6],
+		-1.0: [156.9, -14.7],
+		0.0: [161.5, -2.4],
+		1.0: [163.6, 9.7],
+		1.5: [163.6, 15.8],
+		2.0: [162.9, 22.1],
+		2.5: [161.5, 28.5],
+		3.0: [159.3, 35.1],
+		4.0: [152.1, 49.5],
+		5.0: [140.4, 66.6],
 	}
 	for offset: float in table:
 		var want: Array = table[offset]
@@ -43,20 +43,21 @@ func test_square_contact_exit_speed_is_in_the_design_range() -> void:
 func test_getting_under_the_ball_gives_backspin_and_topping_it_gives_topspin() -> void:
 	var under := _contact(2.5)
 	assert_gt(under.spin.x, 0.0, "backspin for a ball travelling toward centre field")
-	assert_almost_eq(under.spin_rpm(), 1564.0, 120.0)
+	# Nathan's fit to Statcast (docs/03 section 4.2) gives 2300 rpm at 100 mph and 28 degrees.
+	assert_almost_eq(under.spin_rpm(), 2053.0, 120.0)
 	assert_lt(_contact(-2.0).spin.x, 0.0, "topspin on a topped ball")
 
 
 func test_bat_yaw_sets_spray_direction() -> void:
 	assert_almost_eq(_contact(1.5, 0.0).spray_deg(), 0.0, 0.2)
-	assert_almost_eq(_contact(1.5, 10.0).spray_deg(), -16.8, 1.0, "early swing pulls toward third base")
-	assert_almost_eq(_contact(1.5, 20.0).spray_deg(), -33.2, 1.0)
-	assert_almost_eq(_contact(1.5, -20.0).spray_deg(), 33.2, 1.0, "late swing goes the other way")
+	assert_almost_eq(_contact(1.5, 10.0).spray_deg(), -16.3, 1.0, "early swing pulls toward third base")
+	assert_almost_eq(_contact(1.5, 20.0).spray_deg(), -32.3, 1.0)
+	assert_almost_eq(_contact(1.5, -20.0).spray_deg(), 32.3, 1.0, "late swing goes the other way")
 	assert_gt(absf(_contact(1.5, 40.0).spray_deg()), 45.0, "far too early is foul")
 
 
 func test_left_handed_batter_pulls_toward_first_base() -> void:
-	assert_almost_eq(_contact(1.5, 20.0, true).spray_deg(), 33.2, 1.0)
+	assert_almost_eq(_contact(1.5, 20.0, true).spray_deg(), 32.3, 1.0)
 
 
 func test_a_ball_beyond_the_reach_of_the_barrel_is_a_miss() -> void:
@@ -71,6 +72,21 @@ func test_off_the_sweet_spot_costs_exit_speed() -> void:
 	var handle := _contact(1.5, 0.0, false, 0.45).exit_speed_kmh()
 	assert_lt(end_of_bat, sweet - 5.0)
 	assert_lt(handle, sweet - 20.0)
+
+
+## (2026-11-30: at one speed all along the barrel, a ball met 15 cm toward the hands still left at
+## 150 km/h; the bat there moves a fifth slower.)
+func test_nearer_the_hands_the_bat_is_slower() -> void:
+	var sweet := _contact(1.5, 0.0, false, 0.15).exit_speed_kmh()
+	var inside := _contact(1.5, 0.0, false, 0.30).exit_speed_kmh()
+	assert_between(inside, 105.0, 125.0, "15 cm in: a weak ball, %.0f km/h" % inside)
+	var level := cfg.duplicate_config()
+	level.swing_radius = 0.0
+	var descent := deg_to_rad(6.0)
+	var ball_vel := Vector3(0.0, -kmh(128.0) * cos(descent), -kmh(128.0) * sin(descent))
+	var same_speed := ContactModel.resolve(level, ball_vel, Vector3.ZERO, kmh(115.0), ATTACK, 0.0, 0.015, 0.30).exit_speed_kmh()
+	assert_gt(same_speed, inside + 25.0, "the efficiency alone takes less")
+	assert_lt(inside, sweet - 40.0)
 
 
 func test_bat_efficiency_peaks_at_the_sweet_spot_and_is_clamped() -> void:

@@ -29,8 +29,10 @@ const SQUEEZE_BREAK := 7.0
 ## Throws shorter than this are a flip or a feed, quicker to let go of than a full throw.
 const SHORT_THROW := 18.0
 const SHORT_THROW_RELEASE := 0.6
-## Extra margin the batter wants before stretching a hit (seconds).
-const BATTER_CAUTION := 0.25
+## Extra margin the batter wants before stretching a hit (seconds). (At 0.25 a ball fielded in the
+## corner 4.5 s after it was hit was a double two times in five, and the league hit a fifth more
+## doubles than the KBO, 2026-11-30.)
+const BATTER_CAUTION := 0.45
 ## A batter safe at first runs this far (m) past the bag; a runner who scores walks (m/s)
 ## toward the dugout on the third-base side (field x, y of where he heads).
 const OVERRUN := 4.5
@@ -635,7 +637,7 @@ func _infield_play(g: Chance, after_drop: bool) -> void:
 	if g.dive:
 		_fielder_stretch(f, g.t, g.at, true)
 	else:
-		_fielder_run(f, g.t, g.at)
+		_fielder_run(f, g.t, g.at, FIELD_IN_FRONT)
 	_hold(f, held, at)
 	out.direction = f.number()
 	if not after_drop:
@@ -847,7 +849,7 @@ func _outfield_play(g: Chance, after_drop: bool) -> void:
 	var held := g.t + g.extra + (0.15 if g.on_run else 0.0)
 	_ball_frames(g.t)
 	_fielded(f, g.t)
-	_fielder_run(f, g.t, g.at)
+	_fielder_run(f, g.t, g.at, FIELD_IN_FRONT)
 	out.direction = f.number()
 	if not after_drop:
 		_chain.append(str(f.number()))
@@ -1079,10 +1081,24 @@ static func _fielder_key(f: PlayFielder) -> String:
 ## from where the last left him, no sooner than he can run it: he was shown jumping to the bag
 ## before he had let go of his throw. The player's own fielder goes on from where the player
 ## took him. A move that comes later than the play would end does not make it longer.
-func _fielder_run(f: PlayFielder, at_time: float, where: Vector3) -> void:
+## A ground ball is fielded in front of him: he stands this far (m) back along its way, square to
+## it (as the scene turns him), the glove out. (Run onto the ball itself, an outfielder stood on it,
+## his glove half a metre off; stopped short of it the way he had come, it was beside him, 2026-11-30.)
+const FIELD_IN_FRONT := 0.45
+
+
+func _fielder_run(f: PlayFielder, at_time: float, where: Vector3, in_front: float = 0.0) -> void:
 	var key := _fielder_key(f)
 	var track := out.timeline.tracks[key]
 	var to := Vector3(where.x, where.y, 0.0)
+	if in_front > 0.0:
+		# On along the ball's way; a ball that has stopped, short of it the way he came.
+		var i := clampi(roundi(at_time / SAMPLE_DT), 1, maxi(_ps.size() - 1, 1))
+		var going := Vector2(_ps[i].x - _ps[i - 1].x, _ps[i].y - _ps[i - 1].y) if _ps.size() > 1 else Vector2.ZERO
+		var from := track[track.size() - 1]
+		var came := Vector2(where.x - from.y, where.y - from.z)
+		var on := going.normalized() if going.length() > 0.01 else (-came.normalized() if came.length() > 0.6 else Vector2(where.x, where.y).normalized())
+		to += Vector3(on.x, on.y, 0.0) * in_front
 	if track.size() == 1 and f != _own:
 		out.timeline.add(key, minf(m.reaction_for(f.reach, f.kind), at_time), Vector3(f.pos.x, f.pos.y, 0.0))
 		out.timeline.add(key, at_time, to)

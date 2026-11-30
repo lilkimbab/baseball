@@ -27,8 +27,11 @@ var _types: Dictionary = {}
 var _gb_spray: Dictionary = {}
 var _gb_speed: Dictionary = {}
 var _ld_spray: Dictionary = {}
-## Exit speed by launch angle (10-degree bands): [balls, sum of km/h]. Statcast's (MLB): below -10
-## about 129 km/h, -10..0 138, 0..10 148, 10..30 153, 30..40 146, 40..50 135, above 50 121.
+## Exit speed by launch angle (10-degree bands): [balls, sum of km/h, sum of backspin rpm, sum of
+## the backspin of Nathan's fit]. Statcast's (MLB): below -10 about 129 km/h, -10..0 138, 0..10
+## 148, 10..30 153, 30..40 146, 40..50 135, above 50 121. The fit (his trajectory calculator, from
+## which the batted-ball drag and lift come, docs/03 section 4.2): 2072 rpm x (mph / 100) x
+## (launch angle - 7.2) / 20.3.
 var _ev_by_la: Dictionary = {}
 ## Hits to the outfield (ground balls and line drives) by when the outfielder had the ball (0.5 s
 ## bands): [singles, doubles or more].
@@ -105,9 +108,12 @@ func _initialize() -> void:
 				la.append(a)
 				ev.append(v)
 				var lb := clampi(int(floor(a / 10.0)) * 10, -20, 60)
-				var er: Array = _ev_by_la.get(lb, [0, 0.0])
+				var er: Array = _ev_by_la.get(lb, [0, 0.0, 0.0, 0.0])
 				er[0] += 1
 				er[1] += v
+				var vh := Vector3(duel.contact.velocity.x, duel.contact.velocity.y, 0.0).normalized()
+				er[2] += duel.contact.spin.dot(vh.cross(Vector3(0.0, 0.0, 1.0))) * 60.0 / TAU
+				er[3] += 2072.0 * (v / 3.6 / 0.44704 / 100.0) * (a - 7.2) / 20.3
 				_ev_by_la[lb] = er
 				if v >= 153.0:
 					hard += 1
@@ -141,8 +147,15 @@ func _initialize() -> void:
 	lks.sort()
 	var lparts := PackedStringArray()
 	for k: int in lks:
-		lparts.append("%d: %.0f (%d)" % [k, _ev_by_la[k][1] / _ev_by_la[k][0], _ev_by_la[k][0]])
-	print("contact_profile: EV by LA " + " · ".join(lparts))
+		var er: Array = _ev_by_la[k]
+		lparts.append("%d: %.0f km/h %.0f rpm (fit %.0f) (%d)" % [k, er[1] / er[0], er[2] / er[0], er[3] / er[0], er[0]])
+	print("contact_profile: EV and backspin by LA " + " · ".join(lparts))
+	var sorted_ev := ev.duplicate()
+	sorted_ev.sort()
+	var pct := PackedStringArray()
+	for q: float in [0.1, 0.25, 0.5, 0.75, 0.9]:
+		pct.append("%d%% %.0f" % [roundi(q * 100.0), sorted_ev[int(q * (sorted_ev.size() - 1))]])
+	print("contact_profile: EV percentiles " + " · ".join(pct))
 	var tks := _of_time.keys()
 	tks.sort()
 	var tparts := PackedStringArray()
@@ -226,6 +239,7 @@ func _settings() -> DuelSettings:
 	var s := DuelSettings.new()
 	s.aim_scale = PhysicalResolver.AI_AIM_SCALE
 	s.aim_forgiving = false
+	s.aim_across = PhysicalResolver.AI_AIM_ACROSS
 	s.yaw_spread = SwingModel.YAW_SPREAD_DEG
 	return s
 

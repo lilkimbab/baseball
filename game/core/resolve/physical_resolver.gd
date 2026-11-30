@@ -17,6 +17,10 @@ const HOME_EDGE := 5.0
 ## How much of the computer batter's misread of the pitch becomes a bat-ball offset. A person's
 ## small aiming errors are forgiven (DuelSettings.aim_scale); the computer's are its whole skill.
 const AI_AIM_SCALE := 0.14
+## ...and how much of his misread across the plate moves the contact along the bat. (In full, with the
+## bat slower toward the hands, the league hit the ball 6 km/h softer than Statcast, and nine
+## balls in a hundred were over 160 km/h against a quarter in MLB, 2026-11-30.)
+const AI_AIM_ACROSS := 0.38
 
 var cfg: PhysicsConfig
 var field: AnalyticField
@@ -425,6 +429,7 @@ func new_duel(state: GameState) -> PitchDuel:
 	elif controllers[state.batting()] is AiController:
 		s.dodge = motion.dodge_chance
 		s.aim_scale = AI_AIM_SCALE
+		s.aim_across = AI_AIM_ACROSS
 		s.aim_forgiving = false
 		s.yaw_spread = SwingModel.YAW_SPREAD_DEG
 	if state.fielding() == person_pitches:

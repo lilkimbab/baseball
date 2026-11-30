@@ -5,11 +5,12 @@ extends RefCounted
 ## batter might chase. Behind in the count he comes in with fastballs; ahead he expands.
 ## The share of pitches that end up in the zone comes out of these targets plus his command.
 
-## Chance of aiming inside the zone, by balls and strikes.
+## Chance of aiming inside the zone, by balls and strikes. (With two balls at 0.73/0.67/0.55 the
+## league walked 8.3% of batters against the KBO's 9.2%, 2026-11-30.)
 const ZONE_INTENT := [
 	[0.67, 0.56, 0.28],
 	[0.67, 0.60, 0.42],
-	[0.73, 0.67, 0.55],
+	[0.69, 0.63, 0.50],
 	[0.94, 0.90, 0.82],
 ]
 ## A pitch's speed against the pitch's average (ArsenalPitch.velo_avg): from 2% under to 2%

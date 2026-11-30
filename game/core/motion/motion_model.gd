@@ -17,7 +17,7 @@ var runner_read := Vector2(0.30, 0.12)
 var two_out_jump := 0.25
 var steal_jump := Vector2(0.22, 0.04)
 var delivery := Vector2(1.50, 1.20)
-var reaction := Vector2(0.28, 0.10)
+var reaction := Vector2(0.32, 0.12)
 var outfield_reaction := Vector2(0.70, 0.32)
 var efficiency := Vector2(0.86, 0.98)
 var backward := 0.88
@@ -25,7 +25,7 @@ var warning_track := 0.7
 var reach_standing := 1.0
 var reach_running := 1.1
 ## Reach for a ground ball on the move: bent low, the glove out to the side or backhanded.
-var reach_ground := 1.5
+var reach_ground := 1.3
 var reach_diving := 2.0
 var reach_high := 2.3
 var reach_jump := 2.9

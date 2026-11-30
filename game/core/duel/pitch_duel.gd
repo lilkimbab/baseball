@@ -311,6 +311,9 @@ func _resolve_swing() -> void:
 	var incoming := ball.vel
 	# Met early or late, the barrel is not yet (or no longer) at full speed.
 	var bat_speed := SwingModel.bat_speed(settings, swing.kind) * (1.0 - SwingModel.TIMING_SPEED_LOSS * swing.tau * swing.tau)
+	if not bunt:
+		bat_speed *= SwingModel.adjusted_speed_share(error.y, zone.distance_outside(ball_at.x, ball_at.y))
+		bat_speed *= 1.0 + _rng.next_normal() * SwingModel.BAT_SPEED_SPREAD
 	contact = ContactModel.resolve(cfg, ball.vel, ball.spin, bat_speed,
 		attack, yaw, offset_up, along, settings.bats_left)
 	if not contact.made_contact:

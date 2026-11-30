@@ -30,6 +30,10 @@ var friction_transfer := 0.0
 var spin_memory := 0.0
 ## Share of the spin about the upright axis (hook and slice) the collision gives that the ball keeps.
 var side_spin_share := 1.0
+## Distance (m) from the point the bat turns about at contact (near the knob) to its sweet spot; a
+## ball met nearer the hands meets a slower part of the bat. 0 = the whole barrel at the sweet
+## spot's speed.
+var swing_radius := 0.0
 
 var surfaces: Dictionary[StringName, SurfaceParams] = {}
 
