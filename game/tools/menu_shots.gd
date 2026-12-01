@@ -326,6 +326,8 @@ func _process(_delta: float) -> bool:
 	if _scene == null:
 		return false
 	_frames += 1
+	if _frames == 2 and _scene is CreationScreen and _args.has("spec"):
+		_apply_spec(_scene as CreationScreen)
 	if _card and _frames == 5:
 		_card = false
 		var s := LeagueSession.season
@@ -368,3 +370,31 @@ func _process(_delta: float) -> bool:
 	print("menu_shots: ", path)
 	_next()
 	return false
+
+
+## --spec position=SP,throws=L,bats=L,skin=2,hair=3,beard=2,body=big: the creation screen with
+## these choices made (once it is ready: its own defaults are set as it enters the tree).
+func _apply_spec(creation: CreationScreen) -> void:
+	for pair: String in str(_args["spec"]).split(",", false):
+		var key := pair.get_slice("=", 0)
+		var value := pair.get_slice("=", 1)
+		match key:
+			"position":
+				creation.spec.position = value
+				creation.spec.type_id = creation.rules.types_for(value)[0].id
+			"throws":
+				creation.spec.throws = StringName(value)
+			"bats":
+				creation.spec.bats = StringName(value)
+			"body":
+				creation.spec.body_id = value
+			# (By their place in the lists: skin=2 is the third complexion.)
+			"skin":
+				creation.spec.skin = creation.rules.skins[int(value)]
+			"hair":
+				creation.spec.hair = creation.rules.hairs[int(value)]
+			"beard":
+				creation.spec.beard = creation.rules.beards[int(value)]
+			_:
+				creation.spec.set(key, value)
+	creation.refresh()

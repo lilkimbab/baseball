@@ -79,7 +79,8 @@ func test_holding_the_button_too_long_still_throws_but_badly() -> void:
 	var quick := _start(&"pitch")
 	_advance(quick, 10)
 	quick.press_pitch_button()
-	_advance(quick, 6)
+	# (A fortieth of a second: the quickest ring meets the circle in a third of one.)
+	_advance(quick, 3)
 	quick.release_pitch_button()
 	assert_eq(quick.state, DuelScene.State.WINDUP)
 	assert_eq(quick.accuracy, 0.0)
@@ -431,7 +432,33 @@ func test_the_gauge_is_not_the_same_twice() -> void:
 	moments.sort()
 	assert_gt(moments[moments.size() - 1] - moments[0], 0.2, "moments %s apart" % str(moments))
 	for m: float in moments:
-		assert_between(m, 0.5, 1.4)
+		assert_between(m, DuelScene.GAUGE_MEET_MIN - 0.01, DuelScene.GAUGE_MEET_MAX + 0.01)
+
+
+func test_the_ring_surges_and_slows_on_its_way_in() -> void:
+	# The user, 2026-12-01: an even, slow ring is too easy to time. Within one pitch the ring
+	# closes at least half again as fast at its quickest as at its slowest, and quicker on
+	# average than the old 2.4 circles a second.
+	var scene := _start(&"pitch")
+	for i: int in 6:
+		while scene.state != DuelScene.State.PRE_PITCH:
+			_advance(scene, 1)
+		_advance(scene, 5)
+		scene.press_pitch_button()
+		var speeds: Array[float] = []
+		var last := scene.ring_size()
+		var start := last
+		var steps := 0
+		while scene.state == DuelScene.State.CHARGE and scene.ring < 0.95:
+			_advance(scene, 6)
+			steps += 6
+			var now := scene.ring_size()
+			speeds.append((last - now) / (6.0 / 120.0))
+			last = now
+		speeds.sort()
+		assert_gt(speeds[speeds.size() - 1], 1.5 * maxf(speeds[0], 0.01), "pitch %d: from %.2f to %.2f circles a second" % [i, speeds[0], speeds[speeds.size() - 1]])
+		assert_gt((start - last) / (steps / 120.0), 2.6, "quicker than the old even pace on average")
+		scene.release_pitch_button()
 
 
 func test_a_pitch_s_command_sets_how_forgiving_the_moment_is() -> void:

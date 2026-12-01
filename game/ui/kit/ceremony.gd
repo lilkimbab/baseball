@@ -228,8 +228,7 @@ func _build_stage() -> void:
 		_puppet.show_glove = false
 		_viewport.add_child(_puppet)
 		_puppet.set_body(player.height_cm / 100.0, SkinnedPuppet.build_for(player.height_cm, player.weight_kg, player.primary_position()))
-		_puppet.set_hair(1 + absi(hash(player.id)) % 4, MatchScene.hair_color_of(player))
-		_puppet.set_face(player.id, still_age if still_age >= 0 else 2026 - player.born)
+		PlayerLooks.dress(_puppet, player, still_age if still_age >= 0 else 2026 - player.born)
 		if club != null:
 			_puppet.set_logo(style.cap_letter, style.cap_ink())
 		_puppet.repaint()

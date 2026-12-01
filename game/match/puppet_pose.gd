@@ -36,3 +36,23 @@ func blend(to: PuppetPose, t: float) -> PuppetPose:
 	out.l_foot = l_foot.lerp(to.l_foot, t)
 	out.bat_dir = bat_dir.lerp(to.bat_dir, t)
 	return out
+
+
+## The hips and feet of a recorded frame (joint positions in the figure's own space, facing
+## -Z: MotionMatcher): where the pelvis is and which way it faces, and where the ankles are.
+## The hands are left where a pose puts them.
+static func from_joints(frame: Dictionary[StringName, Vector3]) -> PuppetPose:
+	var p := PuppetPose.new()
+	if not frame.has(&"LeftUpperLeg") or not frame.has(&"RightUpperLeg"):
+		return p
+	var left: Vector3 = frame[&"LeftUpperLeg"]
+	var right: Vector3 = frame[&"RightUpperLeg"]
+	p.hips = (left + right) * 0.5
+	var across := right - left
+	p.hips_yaw = atan2(-across.z, across.x)
+	if frame.has(&"ThoraxTop"):
+		var up: Vector3 = frame[&"ThoraxTop"] - p.hips
+		p.lean = atan2(-up.z, up.y)
+	p.l_foot = frame.get(&"LeftFoot", p.l_foot)
+	p.r_foot = frame.get(&"RightFoot", p.r_foot)
+	return p

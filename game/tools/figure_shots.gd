@@ -5,7 +5,7 @@ extends SceneTree
 ##
 ##   ./dev tool-win figure_shots build/figure/now [--build standard] [--team 22] [--away]
 ##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready|dive|dive_back]
-##       [--player 3] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|arm|legs]
+##       [--player 3] [--looks 1,0,1] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|arm|legs]
 ##
 ## --bare hides the cap and lettering details (the body and plain uniform alone).
 
@@ -90,8 +90,14 @@ func _build() -> void:
 		puppet.headgear = StringName(str(_args.get("headgear", "cap")))
 		stage.add_child(puppet)
 		puppet.set_body(height, build)
-		puppet.set_hair(1 + absi(hash(player.id)) % 4, MatchScene.hair_color_of(player))
-		puppet.set_face(player.id)
+		# --looks <skin>,<hair>,<beard>: the creation screen's choices by their place in its
+		# lists (PlayerLooks), e.g. 1,0,1 a middle complexion, short hair and a moustache.
+		var looks := {}
+		if _args.has("looks"):
+			var rules := CareerIO.load_default()
+			var at := str(_args["looks"]).split(",")
+			looks = {"skin": rules.skins[int(at[0])], "hair": rules.hairs[int(at[1])], "beard": rules.beards[int(at[2])]}
+		PlayerLooks.dress(puppet, player, 27, looks)
 		# How he wears it, forced for the picture (otherwise as the player does).
 		if _args.has("sleeves") or _args.has("socks") or _args.has("guards"):
 			puppet.long_sleeves = _args.has("sleeves")

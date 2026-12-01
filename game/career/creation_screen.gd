@@ -55,6 +55,10 @@ func build() -> void:
 	columns.add_child(left)
 	var stage := PlayerStage.make(420.0, 430.0)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# As chosen: his looks, and a pitcher's delivery or a batter's swing on his own side.
+	stage.looks = {"skin": spec.skin, "hair": spec.hair, "beard": spec.beard}
+	stage.pitching = CareerRules.is_pitching_position(spec.position)
+	stage.swinging = not stage.pitching
 	stage.show_player(preview.player, team)
 	left.add_child(stage)
 	var p := preview.player

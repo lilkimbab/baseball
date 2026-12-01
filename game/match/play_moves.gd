@@ -37,6 +37,11 @@ class Moment:
 	var head_first := false
 	## How a throw is made (PuppetClips.throw_styled).
 	var style: StringName = &"over"
+	## A throw by the man who has just caught the ball: seconds before the release its pose
+	## starts (0: its WINDOW). From the catch on he is getting rid of it: he does not stand
+	## in his ready stance between the two (the user, 2026-12-01: "some fielders do not
+	## catch and throw at once: there is a delay").
+	var lead := 0.0
 
 	static func make(k: Kind, t: float, where: Vector3) -> Moment:
 		var m := Moment.new()
@@ -100,6 +105,7 @@ static func read(tl: PlayTimeline, calls: Array[PlayCall], batted: bool = true) 
 		var receiver := _nearest(tl, fielders, arrive, to)
 		if receiver != "" and receiver != thrower:
 			moves._add(receiver, Moment.make(Kind.CATCH, arrive, to))
+	moves._join_catches_to_throws()
 	# On a tag play the fielder at the bag puts the glove down where the runner comes in.
 	var runners: Array[String] = []
 	for key: String in tl.tracks:
@@ -176,6 +182,26 @@ func _missing(key: String, t: float) -> bool:
 	return false
 
 
+## A man who catches the ball and then throws it goes from the one to the other: his throw's
+## pose starts where his catch's ends, however long he takes over it (the play's transfer
+## time, by his hands: MotionModel.transfer_for).
+func _join_catches_to_throws() -> void:
+	for key: String in by_key:
+		var caught := -INF
+		for m: Moment in by_key[key]:
+			if m.kind == Kind.CATCH:
+				caught = m.time + (WINDOW[Kind.CATCH] as Vector2).y
+			elif m.kind == Kind.THROW and caught > -INF:
+				var gap := m.time - caught
+				if gap > -(WINDOW[Kind.THROW] as Vector2).x and gap < MAX_LEAD:
+					m.lead = gap
+				caught = -INF
+
+
+## The longest a throw's pose reaches back to a catch (s): longer, he has run with the ball.
+const MAX_LEAD := 1.6
+
+
 func _add(key: String, m: Moment) -> void:
 	if not by_key.has(key):
 		by_key[key] = []
@@ -189,6 +215,8 @@ func now(key: String, t: float) -> Moment:
 	var on: Moment = null
 	for m: Moment in by_key.get(key, []):
 		var w: Vector2 = WINDOW[m.kind]
+		if m.lead > 0.0:
+			w.x = -m.lead
 		if t >= m.time + w.x and t <= m.time + w.y:
 			on = m
 	return on

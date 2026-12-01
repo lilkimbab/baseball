@@ -696,3 +696,44 @@ func test_small_parts_are_not_drawn_from_far_away() -> void:
 		assert_gt(mesh.visibility_range_end, 20.0, "%s drawn up close" % part)
 		assert_lt(mesh.visibility_range_end, 60.0, "%s not from the outfield" % part)
 	assert_eq((puppet.find_child("Body", true, false) as MeshInstance3D).visibility_range_end, 0.0, "the body always")
+
+
+func _thigh_twist(puppet: SkinnedPuppet, side: String) -> float:
+	var sk := puppet.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var hips := sk.find_bone("Hips")
+	var pelvis_turn := sk.get_bone_global_pose(hips).basis * sk.get_bone_global_rest(hips).basis.inverse()
+	var upper := StringName(side + "UpperLeg")
+	var along: Vector3 = puppet._dir_last[upper]
+	var hips_axis := SkinnedPuppet._square_to(pelvis_turn * puppet._hinge_rest[upper], along)
+	return rad_to_deg(absf(hips_axis.signed_angle_to(puppet._hinge_last[upper], along)))
+
+
+func test_a_pitcher_s_knees_face_with_his_hips_through_his_deliveries() -> void:
+	# The user, 2026-12-01: a pitcher in his set with his legs twisted. A straight leg's twist
+	# used to carry over from whenever it last bent; through a delivery and the walk back two
+	# forms stood with a knee turned 125 and 167 degrees round. Twice round, every form: in
+	# the set within 35 degrees of the hips, and never beyond what a hip turns.
+	var forms := FormCatalog.pitch_forms()
+	if forms.is_empty():
+		pass_test("no local motion pack")
+		return
+	var puppet := _model()
+	for f: FormCatalog.Form in forms:
+		var clip := MotionLibrary.find(&"pitch", StringName(f.id))
+		var pm := PitchMotion.new(clip)
+		pm.use_stretch(true)
+		puppet.reset_motion()
+		var in_set := 0.0
+		var worst := 0.0
+		for round: int in 2:
+			var clock := -0.3
+			while clock < pm.length() + 0.3:
+				puppet.apply_joints(pm.frame(clock), clip)
+				for side: String in ["Left", "Right"]:
+					var twist := _thigh_twist(puppet, side)
+					worst = maxf(worst, twist)
+					if clock <= 0.0 or clock >= pm.length():
+						in_set = maxf(in_set, twist)
+				clock += 1.0 / 30.0
+		assert_lt(in_set, 35.0, "%s in his set" % f.id)
+		assert_lt(worst, 61.0, "%s through the delivery" % f.id)

@@ -22,6 +22,10 @@ const BLEND := 0.15
 const W_VEL := 1.0
 const W_FUTURE := 1.4
 const W_FEET := 0.6
+## How much a recording played faster or slower than it was made costs (per log of the rate,
+## squared): a jog is shown by a recorded jog, not by a run slowed down (the user, 2026-12-01:
+## the home run's trot "is not a man running": a run at three quarters of its speed).
+const W_RATE := 2.5
 ## Playback runs faster than recorded for a man going faster than the recording, within
 ## these bounds.
 const RATE := Vector2(0.6, 2.2)
@@ -155,9 +159,13 @@ func search(vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array) ->
 		var o := e * FEATURES
 		# Recordings are time-scaled to his speed: compare their shape, not their pace.
 		var rate := clampf(speed / maxf(entry_speed[e], 0.3), RATE.x, RATE.y)
-		var c := 0.0
+		var off_pace := log(rate)
+		var c := W_RATE * off_pace * off_pace
 		var dv := Vector2(features[o] * rate - vel.x, features[o + 1] * rate - vel.y)
 		c += W_VEL * dv.length_squared()
+		# (Already worse on speed alone: most of the database, which is twice what it was.)
+		if c >= best_cost:
+			continue
 		var d1 := Vector2(features[o + 2] * rate - p1.x, features[o + 3] * rate - p1.y)
 		var d2 := Vector2(features[o + 4] * rate - p2.x, features[o + 5] * rate - p2.y)
 		c += W_FUTURE * (d1.length_squared() + d2.length_squared() * 0.5)

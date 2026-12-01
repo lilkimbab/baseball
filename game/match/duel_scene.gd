@@ -19,13 +19,23 @@ const ACCURACY_SWEET := 0.75
 ## cannot be learned"; the reference games change the meter with the pitcher's state): each
 ## pitch the ring starts between these many target circles wide and closes at its own pace —
 ## a breaking ball's a little slower, a tired or cold arm's quicker, and a little either way
-## besides — so the moment it meets the circle comes anywhere from about 0.6 to 1.2 s after the
-## button goes down. How near that moment he lets go is judged in seconds, the same every pitch
+## besides. Nor does it close at an even pace (the user, 2026-12-01: "the ring closes at one
+## slow, steady speed, too easy to time: quicker and irregular"): it surges and slows on the
+## way in, each pitch its own way (GAUGE_SURGE), so the moment it meets the circle comes
+## anywhere from GAUGE_MEET_MIN to GAUGE_MEET_MAX s after the button goes down and cannot be
+## counted out. How near that moment he lets go is judged in seconds, the same every pitch
 ## (TOLERANCE): only when, not how hard, changes.
 const GAUGE_FROM_MIN := 2.4
 const GAUGE_FROM_MAX := 3.6
-## Circles a second the ring closes at, at an even pace.
-const GAUGE_RATE := 2.4
+## Circles a second the ring closes at on average (it was 2.4, at an even pace).
+const GAUGE_RATE := 3.2
+## How far the ring's pace swings about its average within a pitch (a share of it: at 0.6 it
+## runs from 0.4 to 1.6 times its average), and how many surges it makes on the way in.
+const GAUGE_SURGE := Vector2(0.35, 0.65)
+const GAUGE_SURGES := Vector2(0.7, 1.7)
+## The earliest and latest moment (s after the button) the ring may meet the circle.
+const GAUGE_MEET_MIN := 0.32
+const GAUGE_MEET_MAX := 1.05
 ## The ring closes to this share of the circle before the pitch goes anyway.
 const GAUGE_END := 0.15
 ## Seconds off the moment at which the pitch is no better than a wild one.
@@ -84,6 +94,10 @@ var ring := 0.0
 var gauge_from := 3.4
 var gauge_time := GAUGE_TIME
 var sweet := ACCURACY_SWEET
+## This pitch's surges (see GAUGE_SURGE): how far the pace swings, how many times, from where.
+var gauge_surge := 0.0
+var gauge_surges := 1.0
+var gauge_phase := 0.0
 ## Seconds off the moment at which this pitch is no better than a wild one: TOLERANCE by the
 ## command of the pitch chosen (window_share).
 var tolerance := TOLERANCE
@@ -403,8 +417,47 @@ func _roll_gauge() -> void:
 	var pace := {&"breaking": 0.9, &"offspeed": 0.95}.get(family, 1.0) as float
 	pace *= gauge_pace() * lerpf(0.9, 1.1, r.next_float())
 	gauge_time = (gauge_from - GAUGE_END) / (GAUGE_RATE * pace)
-	sweet = (gauge_from - 1.0) / (gauge_from - GAUGE_END)
+	# Its surges, drawn again (a few times at most) until it meets the circle neither
+	# too soon to react to nor too late.
+	var on_circle := (gauge_from - 1.0) / (gauge_from - GAUGE_END)
+	for attempt: int in 6:
+		gauge_surge = lerpf(GAUGE_SURGE.x, GAUGE_SURGE.y, r.next_float())
+		gauge_surges = lerpf(GAUGE_SURGES.x, GAUGE_SURGES.y, r.next_float())
+		gauge_phase = TAU * r.next_float()
+		sweet = _gauge_time_at(on_circle)
+		var meet := sweet * gauge_time
+		if meet >= GAUGE_MEET_MIN and meet <= GAUGE_MEET_MAX:
+			break
+	sweet = clampf(sweet, GAUGE_MEET_MIN / gauge_time, minf(GAUGE_MEET_MAX / gauge_time, 0.95))
 	tolerance = TOLERANCE * window_share(pitch_command())
+
+
+## How far the ring has closed (0 at the start, 1 at GAUGE_END) at `at` of the gauge's time:
+## its pace is the average times 1 + surge·sin(2π·surges·u + phase), added up and scaled so it
+## closes all the way at the end.
+func gauge_closed(at: float) -> float:
+	var u := clampf(at, 0.0, 1.0)
+	var w := TAU * gauge_surges
+	var whole := 1.0 + gauge_surge * (cos(gauge_phase) - cos(w + gauge_phase)) / w
+	return (u + gauge_surge * (cos(gauge_phase) - cos(w * u + gauge_phase)) / w) / whole
+
+
+## The share of the gauge's time at which the ring has closed `closed` of the way.
+func _gauge_time_at(closed: float) -> float:
+	var lo := 0.0
+	var hi := 1.0
+	for i: int in 30:
+		var mid := (lo + hi) * 0.5
+		if gauge_closed(mid) < closed:
+			lo = mid
+		else:
+			hi = mid
+	return (lo + hi) * 0.5
+
+
+## The ring's size now, in target circles (1 on the circle).
+func ring_size() -> float:
+	return lerpf(gauge_from, GAUGE_END, gauge_closed(ring))
 
 
 ## How forgiving the moment is, by the command of the pitch thrown (the reference games: the

@@ -172,6 +172,13 @@ func _catch_frames(delta: float) -> bool:
 func _hr_frames(delta: float) -> bool:
 	if not _scene.human_bats() and _scene._play_time < 0.0:
 		Engine.time_scale = 6.0
+		# His side in the field: he pitches (else nobody does, and the pitch clock walks batter
+		# after batter and the half never ends).
+		if _scene.human_pitches():
+			if _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.4:
+				_scene.press_pitch_button()
+			elif _scene.state == DuelScene.State.CHARGE and _scene.ring >= _scene.sweet:
+				_scene.release_pitch_button()
 		return false
 	var duel := _scene.duel
 	if _scene.hr_trot_on():

@@ -46,6 +46,11 @@ instance uniform float sweat = 0.3;
 instance uniform float veins = 0.5;
 instance uniform float vein_seed = 0.0;
 instance uniform vec3 hair_tint : source_color = vec3(0.05, 0.045, 0.04);
+// A beard grown (the career's player's choice, PlayerLooks): 0 none (stubble only), 1 a
+// moustache (between the nose and the mouth), 2 a full beard (all of the beard area).
+instance uniform float beard_style = 0.0;
+// How much of the cropped hair on the scalp shows: 1 a crop, less down to a shaved head.
+instance uniform float crop = 1.0;
 // A long-sleeved undershirt: 1 covers the arms to the wrists in its colour.
 instance uniform float sleeve = 0.0;
 instance uniform vec3 sleeve_tint : source_color = vec3(0.08, 0.1, 0.2);
@@ -160,6 +165,26 @@ void fragment() {
 	float dots = mix(step(0.55, hash(floor(cell))), 0.45, clamp(spread - 0.5, 0.0, 1.0));
 	float beard = d.b * stubble;
 	base = mix(base, base * vec3(0.42, 0.45, 0.5), clamp(beard * (0.45 + 0.75 * dots), 0.0, 1.0));
+	// A grown beard: hair in the hair's colour where it grows. The face lies on its side in
+	// the texture (the crown toward smaller U, the chin toward larger): the mouth is at about
+	// (0.908, 0.512) and the nose's tip at (0.876, 0.51), so a moustache is the beard area
+	// between the two, a little wider than the mouth.
+	if (beard_style > 0.5) {
+		// The moustache thins toward the corners of the mouth and down from the nose.
+		float across_lip = abs(UV.y - 0.512);
+		float lip = smoothstep(0.864, 0.884, UV.x) * (1.0 - smoothstep(0.898, 0.908, UV.x)) * (1.0 - smoothstep(0.018, 0.046, across_lip));
+		lip *= 1.0 - 0.45 * smoothstep(0.0, 0.04, across_lip) * smoothstep(0.885, 0.9, UV.x);
+		// (The beard area is fainter on the upper lip than on the chin: a moustache filled up.)
+		float grown = beard_style > 1.5 ? d.b : clamp(d.b * lip * 1.6, 0.0, 1.0);
+		// Its edge is hairs thinning out unevenly, as the hairline is; inside, single hairs
+		// close up, evening out to the hair's colour, the skin showing a little through.
+		vec2 whisker = UV * vec2(3072.0, 3072.0);
+		float small = clamp(length(fwidth(whisker)) - 0.5, 0.0, 1.0);
+		float whiskers = mix(step(0.3, hash(floor(whisker))), 0.8, small);
+		float ragged = grown + (hash(floor(UV * 900.0)) - 0.5) * 0.45 * (1.0 - clamp(length(fwidth(UV * 900.0)) - 0.5, 0.0, 1.0));
+		float cover = smoothstep(0.25, 0.85, ragged) * (0.55 + 0.3 * whiskers);
+		base = mix(base, hair_tint * 1.8 + vec3(0.02), clamp(cover, 0.0, 0.85));
+	}
 	// Creases are a little darker and redder (light goes deeper into the skin there).
 	base *= mix(vec3(0.82, 0.74, 0.72), vec3(1.0), ao);
 	// The veins and tendons under the skin: a little blue-grey where a vein is, and the
@@ -196,7 +221,7 @@ void fragment() {
 	float strands = mix(step(0.2, hash(floor(strand))), 0.95, clamp(length(fwidth(strand)) - 0.5, 0.0, 1.0));
 	// The hairline is not a line: hairs thin out over a few millimetres, unevenly.
 	float edge = scalp + (hash(floor(UV * 1400.0)) - 0.5) * 0.3 * (1.0 - clamp(length(fwidth(UV * 1400.0)) - 0.5, 0.0, 1.0));
-	float hair = smoothstep(0.3, 0.62, edge) * (0.72 + 0.28 * strands);
+	float hair = smoothstep(0.3, 0.62, edge) * (0.72 + 0.28 * strands) * crop;
 	base = mix(base, hair_tint, hair);
 	base = mix(base, sleeve_tint * (0.92 + 0.08 * ao), cloth);
 	ALBEDO = base;

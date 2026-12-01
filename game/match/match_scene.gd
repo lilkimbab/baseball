@@ -26,7 +26,8 @@ const CATCH_GIVE := 0.07
 const CATCH_GIVE_TIME := 0.16
 ## Fielders drifting back slower than this (m/s) under a fly ball backpedal; faster, they turn
 ## and run. Running puppets turn at most TURN_RATE rad/s: a first step, not a snap.
-const BACKPEDAL_BELOW := 4.5
+## (Recorded: the CMU backward walks, which go no faster than this; quicker, he turns and runs.)
+const BACKPEDAL_BELOW := 2.8
 const TURN_RATE := 10.0
 
 
@@ -46,26 +47,57 @@ const QUICK_TURN := 22.0
 ## best fits where he is going — his speed and where the timeline has him in 0.2 and 0.4 s,
 ## in his own heading — played on and blended. False when the local pack has no recordings.
 func _run_matched(p: Puppet, tl: PlayTimeline, key: String, t: float, here: Vector2, step: Vector2) -> bool:
+	var soon := tl.position(key, t + 0.2)
+	var later := tl.position(key, t + 0.4)
+	return locomote(p, step / 0.1, Vector2(soon.x, soon.y) - here, Vector2(later.x, later.y) - here)
+
+
+## Recorded locomotion for anyone on the move (the user, 2026-12-01: "take out the made-up
+## motions and use real ones" — the walk to first after four balls, the home run's trot, the
+## legs under a running catch, the scenes at the end of a game): the CMU frame that best fits a
+## man moving at `vel` (m/s, field) who will have moved `soon` and `later` (m, field) in 0.2 and
+## 0.4 s. False when the local pack has no recordings.
+func locomote(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) -> bool:
+	var frame := locomotion_frame(p, vel, soon, later)
+	if frame.is_empty():
+		return false
+	p.apply_joints(frame, MotionMatcher.shared().clips[_playbacks[p].clip])
+	return true
+
+
+## The frame locomote() shows, without showing it (for the legs under a catch).
+func locomotion_frame(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) -> Dictionary[StringName, Vector3]:
 	var mm := MotionMatcher.shared()
 	if mm == null:
-		return false
+		return {}
 	var pb: MotionMatcher.Playback = _playbacks.get(p)
-	if pb == null or _play_time - float(_playback_used.get(p, -9.0)) > 0.3:
+	if pb == null or _motion_clock - float(_playback_used.get(p, -9.0)) > 0.3:
 		pb = MotionMatcher.Playback.new(mm)
 		_playbacks[p] = pb
-	_playback_used[p] = _play_time
+	_playback_used[p] = _motion_clock
 	var heading := Basis(Vector3.UP, p.rotation.y).inverse()
 	var local := func(field: Vector2) -> Vector2:
 		var w := heading * (Field.to_world(Vector3(field.x, field.y, 0.0)) - Field.to_world(Vector3.ZERO))
 		return Vector2(w.x, w.z)
-	var soon := tl.position(key, t + 0.2)
-	var later := tl.position(key, t + 0.4)
-	var vel: Vector2 = local.call(step / 0.1)
-	var p1: Vector2 = local.call(Vector2(soon.x, soon.y) - here)
-	var p2: Vector2 = local.call(Vector2(later.x, later.y) - here)
-	var frame := pb.step(_frame_time, vel, p1, p2)
-	p.apply_joints(frame, mm.clips[pb.clip])
-	return true
+	return pb.step(_frame_time, local.call(vel), local.call(soon), local.call(later))
+
+
+## A figure moved by a scene to `at` (field) this frame, shown on the move: his speed from
+## where he was the last frame, his path ahead taken as straight on. Below a walk's pace he
+## stands. False when the local pack has no recordings.
+func move_recorded(p: Puppet, at: Vector2) -> bool:
+	var was: Vector2 = _last_at.get(p, at)
+	var since := _motion_clock - float(_last_at_clock.get(p, -9.0))
+	_last_at[p] = at
+	_last_at_clock[p] = _motion_clock
+	var vel := (at - was) / _frame_time if since < 0.2 and _frame_time > 0.0 else Vector2.ZERO
+	return locomote(p, vel, vel * 0.2, vel * 0.4)
+
+
+var _last_at: Dictionary[Puppet, Vector2] = {}
+var _last_at_clock: Dictionary[Puppet, float] = {}
+## Seconds of everything shown, for telling a figure's last recorded frame from a stale one.
+var _motion_clock := 0.0
 
 
 ## A sprint (m/s): running poses are drawn from a jog at 0 to a sprint at this speed.
@@ -1246,6 +1278,7 @@ func result_hold() -> float:
 ## The batter each frame of that scene, after the duel has posed him in his stance (it does
 ## every frame: posed from the game's step instead, he slid to first in his stance).
 func _pose_players() -> void:
+	_motion_clock += _frame_time
 	super._pose_players()
 	if state == State.RESULT and _trot != "" and batter != null and _play_time < 0.0:
 		_pose_trot()
@@ -1290,28 +1323,39 @@ func _pose_trot() -> void:
 		return
 	var t := state_time - (HURT_STILL if hit else 0.0)
 	var first := Vector2(Field.FIRST_BASE.x, Field.FIRST_BASE.y)
-	# He joins the line a few steps up it, on its foul side (the runner's lane).
-	var join := Vector2(3.4, 3.0)
 	var from := Vector2(start.x, start.y)
-	var tau := t - TROT_GO
-	var speed := 0.0
-	var ran := 0.0
-	if tau > 0.0:
-		speed = TROT_SPEED * minf(tau / 0.6, 1.0)
-		ran = TROT_SPEED * (tau * tau / 1.2 if tau < 0.6 else tau - 0.3)
-	var leg := from.distance_to(join)
-	var at := from.move_toward(join, ran) if ran <= leg else join.move_toward(first, ran - leg)
-	var ahead := join if ran <= leg else first
+	var at := _trot_at(from, t)
+	var ahead := _trot_at(from, t + 0.3)
 	batter.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 	# He turns toward first as he straightens up, and with the line as he joins it.
 	if t > 0.12:
-		_trot_yaw = lerp_angle(_trot_yaw, _yaw_toward(at, ahead), clampf(_frame_time * 8.0, 0.0, 1.0))
+		var toward := ahead if ahead.distance_to(at) > 0.2 else first
+		_trot_yaw = lerp_angle(_trot_yaw, _yaw_toward(at, toward), clampf(_frame_time * 8.0, 0.0, 1.0))
 	batter.rotation.y = _trot_yaw
 	batter.look_at_world(Field.to_world(Vector3(first.x, first.y, 1.5)))
-	if tau <= 0.0:
+	# His jog is recorded (MotionMatcher), from the moment he has let the bat go: where he will
+	# be shows the recording he is about to set off.
+	var vel := (_trot_at(from, t + 0.05) - _trot_at(from, t - 0.05)) / 0.1
+	if t > TROT_LET_GO and locomote(batter, vel, _trot_at(from, t + 0.2) - at, _trot_at(from, t + 0.4) - at):
+		return
+	if t - TROT_GO <= 0.0:
 		batter.apply(PuppetClips.standing())
 	else:
-		batter.apply(PuppetClips.run_at(_stride(batter, speed), speed / SPRINT))
+		batter.apply(PuppetClips.run_at(_stride(batter, vel.length()), vel.length() / SPRINT))
+
+
+## Where the batter is `t` s into his walk to first from `from` (field): still until TROT_GO,
+## then up to TROT_SPEED over 0.6 s; he joins the line a few steps up it, on its foul side (the
+## runner's lane), and goes on along it.
+static func _trot_at(from: Vector2, t: float) -> Vector2:
+	var first := Vector2(Field.FIRST_BASE.x, Field.FIRST_BASE.y)
+	var join := Vector2(3.4, 3.0)
+	var tau := t - TROT_GO
+	var ran := 0.0
+	if tau > 0.0:
+		ran = TROT_SPEED * (tau * tau / 1.2 if tau < 0.6 else tau - 0.3)
+	var leg := from.distance_to(join)
+	return from.move_toward(join, ran) if ran <= leg else join.move_toward(first, ran - leg)
 
 
 ## The scene's camera: from the infield grass up the first-base line, on him from the front as
@@ -1454,9 +1498,8 @@ func _set_body(puppet: Puppet, p: Player, kind: Position.Kind) -> bool:
 	if model == null or p == null:
 		return false
 	var changed := model.set_body(p.height_cm / 100.0, SkinnedPuppet.build_for(p.height_cm, p.weight_kg, kind))
-	model.set_hair(1 + absi(hash(p.id)) % 4, hair_color_of(p))
 	model.helmet_flaps = &"both" if p.bats == &"S" else &"left"
-	model.set_face(p.id, (_season().season_year if _season() != null else 2026) - p.born)
+	PlayerLooks.dress(model, p, (_season().season_year if _season() != null else 2026) - p.born)
 	return changed
 
 
@@ -2358,7 +2401,9 @@ func _pose_cast() -> void:
 			r.position = Field.to_world(Vector3(going.x, going.y, 0.0))
 			_turn(r, _yaw_toward(Vector2.ZERO, toward))
 			r.frame_time = _frame_time
-			r.apply(PuppetClips.run_at(_stride(r, RunningPlay.RUNNER_SPEED), 1.0))
+			var speed_now := RunningPlay.RUNNER_SPEED if ran < Field.BASE_DISTANCE * 0.7 else 0.0
+			if not locomote(r, toward * speed_now, toward * speed_now * 0.2, toward * speed_now * 0.4):
+				r.apply(PuppetClips.run_at(_stride(r, RunningPlay.RUNNER_SPEED), 1.0))
 			continue
 		var at := _leads[i] + toward * (SHUFFLE * lead)
 		r.position = Field.to_world(Vector3(at.x, at.y, 0.0))
@@ -2568,6 +2613,7 @@ func refresh(delta: float) -> void:
 	_show_bullpen(delta)
 	if _play_time >= 0.0 and _play != null:
 		_frame_time = delta * _pace
+		_motion_clock += _frame_time
 		_show_aim_props()
 		_show_play(_play_time)
 		_move_camera_play(delta)
@@ -2714,9 +2760,6 @@ func _show_play(t: float) -> void:
 		var start := tl.position(batter_key, _box_left if _box_left >= 0.0 else t)
 		var off := (box - Vector3(start.x, start.y, 0.0)) * (1.0 - smoothstep(_box_left, _box_left + BOX_LEAVING, t) if _box_left >= 0.0 else 1.0)
 		batter.position += Field.to_world(off) - Field.to_world(Vector3.ZERO)
-		# A home run's hitter pumps his fist the last few strides home.
-		if hr_trot_on() and t > tl.duration - 1.6:
-			batter.apply(PuppetClips.fist_pump())
 	_umpire_signals(t)
 
 
@@ -2834,10 +2877,12 @@ func _pose_own(p: Puppet, t: float) -> StringName:
 		var to_ball := Vector2(ball.x, ball.y) - mf.pos
 		if ball.z > 3.0 and speed < BACKPEDAL_BELOW and mf.velocity.dot(to_ball) < -0.5 * speed * to_ball.length():
 			_turn(p, _yaw_toward(mf.pos, Vector2(ball.x, ball.y)))
-			p.apply(PuppetClips.backpedal(-_stride(p, speed)))
+			if not locomote(p, mf.velocity, mf.velocity * 0.2, mf.velocity * 0.4):
+				p.apply(PuppetClips.backpedal(-_stride(p, speed)))
 			return &"backpedal"
 		_turn(p, _yaw_toward(Vector2.ZERO, mf.velocity))
-		p.apply(PuppetClips.run_at(_stride(p, speed), speed / SPRINT))
+		if not locomote(p, mf.velocity, mf.velocity * 0.2, mf.velocity * 0.4):
+			p.apply(PuppetClips.run_at(_stride(p, speed), speed / SPRINT))
 		return &"run"
 	_turn(p, _yaw_toward(mf.pos, Vector2(ball.x, ball.y)), QUICK_TURN)
 	p.apply(PuppetClips.fielder_ready())
@@ -2949,8 +2994,13 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if here.distance_to(Vector2(m.at.x, m.at.y)) > 0.3:
 					_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)), QUICK_TURN)
 				var down := PuppetClips.head_first() if m.head_first else PuppetClips.slide()
-				p.apply(down if t >= m.time - (0.3 if m.head_first else 0.15) else PuppetClips.run_at(_stride(p, speed), 1.0))
-				return &"slide" if t >= m.time - (0.3 if m.head_first else 0.15) else &"run"
+				if t >= m.time - (0.3 if m.head_first else 0.15):
+					p.apply(down)
+					return &"slide"
+				# Running in to it: recorded strides.
+				if not _run_matched(p, tl, key, t, here, step):
+					p.apply(PuppetClips.run_at(_stride(p, speed), 1.0))
+				return &"run"
 			PlayMoves.Kind.MISS:
 				# A dive at a ball that goes by: laid out toward it, the glove short of it.
 				var by := Vector2(m.at.x, m.at.y)
@@ -2980,7 +3030,13 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				# is taken and stays there through the catch (reaching up the ball's path, a
 				# fielder was lifted off his feet after a fly ball still metres over his head; the
 				# ball is then in the glove, shown_ball).
-				var legs := PuppetClips.run_at(_stride(p, speed), speed / SPRINT) if speed > RUN_POSE_SPEED else null
+				# (Recorded legs: the running frame his path calls for, its hips and feet.)
+				var legs: PuppetPose = null
+				if speed > RUN_POSE_SPEED:
+					var soon := tl.position(key, t + 0.2)
+					var later := tl.position(key, t + 0.4)
+					var frame := locomotion_frame(p, step / 0.1, Vector2(soon.x, soon.y) - here, Vector2(later.x, later.y) - here)
+					legs = PuppetPose.from_joints(frame) if not frame.is_empty() else PuppetClips.run_at(_stride(p, speed), speed / SPRINT)
 				var aim := m.at
 				catch(p, aim, t - m.time, legs)
 				# (Which catch it is: he may go from one to another as the ball comes.)
@@ -2993,7 +3049,8 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 		var to_ball := Vector2(ball.x - now.x, ball.y - now.y)
 		if key.begins_with("F:") and ball.z > 3.0 and speed < BACKPEDAL_BELOW and step.dot(to_ball) < -0.5 * step.length() * to_ball.length():
 			_turn(p, _yaw_toward(here, Vector2(ball.x, ball.y)))
-			p.apply(PuppetClips.backpedal(-_stride(p, speed)))
+			if not _run_matched(p, tl, key, t, here, step):
+				p.apply(PuppetClips.backpedal(-_stride(p, speed)))
 			return &"backpedal"
 		_turn(p, _yaw_toward(Vector2.ZERO, step))
 		if _run_matched(p, tl, key, t, here, step):
@@ -3707,6 +3764,7 @@ func _show_rush(t: float) -> void:
 		var at := from.lerp(to, u)
 		var look := Vector2(to.x, to.y) + flat.normalized()
 		var pose := PuppetClips.standing()
+		var moving := false
 		var lift := 0.0
 		if role == &"hero":
 			# Jumping at the plate, arms up.
@@ -3715,6 +3773,7 @@ func _show_rush(t: float) -> void:
 			look = Vector2(9.0, -5.0)
 		elif t < delay or u < 1.0:
 			pose = PuppetClips.run_at((t - delay) * 3.2, 1.0) if t >= delay else PuppetClips.standing()
+			moving = t >= delay
 		elif role == &"mob":
 			# Round him, jumping, hands up and on him.
 			var phase := t * 6.0 + float(i) * 1.3
@@ -3728,7 +3787,8 @@ func _show_rush(t: float) -> void:
 		fig.visible = true
 		fig.position = Field.to_world(Vector3(at.x, at.y, lift))
 		fig.rotation.y = _yaw_toward(Vector2(at.x, at.y), look)
-		fig.apply(pose)
+		if not moving or not move_recorded(fig, Vector2(at.x, at.y)):
+			fig.apply(pose)
 
 
 ## The man the game is about (the career's own player): his first at-bat is introduced on the

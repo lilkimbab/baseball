@@ -14,6 +14,13 @@ var turning := true
 ## (MotionLibrary), round and round — set, the swing slowed for show, the finish held — or the
 ## game's key poses without the motion pack.
 var swinging := false
+## Pitching instead of standing (the creation screen's pitcher): his own recorded delivery,
+## round and round. Swinging or pitching, a left-hander is shown as one (the figure mirrored,
+## as in a game: the recordings are all kept right-handed).
+var pitching := false
+## Looks in place of his own (the creation screen, before the career begins: PlayerLooks).
+var looks: Dictionary = {}
+var _pitch: JointClip
 var _swing: JointClip
 var _launch := 0.0
 var _contact := 0.0
@@ -102,13 +109,20 @@ func _show() -> void:
 	_puppet.show_glove = false
 	_viewport.add_child(_puppet)
 	_puppet.set_body(p.height_cm / 100.0, SkinnedPuppet.build_for(p.height_cm, p.weight_kg, p.primary_position()))
-	_puppet.set_hair(1 + absi(hash(p.id)) % 4, MatchScene.hair_color_of(p))
-	_puppet.set_face(p.id, 2026 - p.born)
+	PlayerLooks.dress(_puppet, p, 2026 - p.born, looks)
 	if team != null:
 		_puppet.set_logo(style.cap_letter, style.cap_ink())
 	_puppet.repaint()
 	_puppet.apply(PuppetClips.standing())
-	if swinging:
+	var lefty := p.batting_side(&"R") == &"L" if swinging else (pitching and p.throws == &"L")
+	_puppet.scale.x = -1.0 if lefty else 1.0
+	if pitching:
+		_puppet.show_glove = true
+		var pitch_form := FormCatalog.pitch_form(p)
+		_pitch = MotionLibrary.find(&"pitch", StringName(pitch_form) if pitch_form != "" else &"default")
+		if _pitch == null:
+			_pitch = MotionLibrary.find(&"pitch")
+	elif swinging:
 		# Both hands round the bat, as a batter in a game holds it (else the fingers stay open
 		# and the bat floats off the palms).
 		_puppet.show_bat = true
@@ -126,6 +140,11 @@ func _show() -> void:
 
 
 func _frame(height: float) -> void:
+	if pitching and _pitch != null:
+		# Wide enough for his stride, from his side and a little in front.
+		_camera.fov = 34.0
+		_camera.look_at_from_position(Vector3(0.0, height * 0.5, 5.4), Vector3(0.0, height * 0.48, 0.0))
+		return
 	if swinging:
 		# A little wider and lower than standing, for the bat's sweep.
 		_camera.fov = 30.0
@@ -146,6 +165,9 @@ func _process(delta: float) -> void:
 	if _puppet == null:
 		return
 	_clock += delta
+	if pitching and _pitch != null:
+		_pitch_pose()
+		return
 	if swinging:
 		_swing_pose()
 		return
@@ -154,6 +176,32 @@ func _process(delta: float) -> void:
 		_angle = 0.28 * sin(_clock * 0.4) - 0.12
 	# The figure faces away from the camera at rest: turned to face it.
 	_puppet.rotation.y = PI + _angle
+
+
+## One turn of the delivery: from his set, at his own speed to a little after the release,
+## the finish held, then back to the set.
+func _pitch_pose() -> void:
+	# Turned side on, a little toward the viewer: the arm comes through in front of him.
+	_puppet.rotation.y = PI * 0.5 + 0.45 * _puppet.scale.x
+	var release := _pitch.event(&"release", _pitch.duration * 0.7)
+	var end := minf(_pitch.duration, release + 0.7)
+	var turn := SET + end + HOLD + BACK
+	var t := fmod(_clock, turn)
+	var at := clampf(t - SET, 0.0, end)
+	var frame := _pitch.sample(at)
+	# Centred on his stride, not on where he starts it.
+	var start_frame := _pitch.sample(0.0)
+	var finish_frame := _pitch.sample(release)
+	var travel: Vector3 = (finish_frame[&"LeftUpperLeg"] + finish_frame[&"RightUpperLeg"] - start_frame[&"LeftUpperLeg"] - start_frame[&"RightUpperLeg"]) * 0.5
+	travel.y = 0.0
+	_puppet.position = -(_puppet.basis * travel) * 0.5
+	if t >= SET + end + HOLD:
+		var k := ease((t - SET - end - HOLD) / BACK, -1.8)
+		var rest := _pitch.sample(0.0)
+		for joint: StringName in frame:
+			if rest.has(joint):
+				frame[joint] = frame[joint].lerp(rest[joint], k)
+	_puppet.apply_joints(frame, _pitch)
 
 
 ## One turn of the swing (s): the stance held (SET), the load and the swing at SLOW of its speed,

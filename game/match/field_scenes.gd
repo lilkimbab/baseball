@@ -170,12 +170,14 @@ func _show_brawl(t: float) -> void:
 		var at := from.lerp(slot, smoothstep(0.0, 1.0, u) if e["role"] == &"core" else u)
 		var face: Vector3 = (e["face"] as Vector3) + heave
 		var pose := PuppetClips.standing()
+		var moving := false
 		var role: StringName = e["role"]
 		var sway := 0.12 * sin(t * 2.4 + i * 1.7)
 		if t < delay:
 			pose = PuppetClips.standing()
 		elif u < 1.0:
 			pose = PuppetClips.run_at((t - delay) * 3.3, 1.0)
+			moving = true
 			face = slot
 		else:
 			at += Vector3(sway, 0.6 * sway, 0.0)
@@ -194,7 +196,7 @@ func _show_brawl(t: float) -> void:
 		fig.visible = true
 		fig.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 		fig.rotation = Vector3(0.0, MatchScene._yaw_toward(Vector2(at.x, at.y), Vector2(face.x, face.y)), 0.0)
-		fig.apply(pose)
+		_apply(fig, pose, moving)
 	# The plate umpire steps between them.
 	var ump_from := Vector3(0.3 if scene.settings.bats_left else -0.3, -2.3, 0.0)
 	var ump_to := Vector3(BRAWL_AT.x + 0.9, BRAWL_AT.y, 0.0) + heave * 0.8
@@ -202,7 +204,7 @@ func _show_brawl(t: float) -> void:
 	var ua := ump_from.lerp(ump_to, k)
 	scene.umpire.position = Field.to_world(ua)
 	scene.umpire.rotation.y = MatchScene._yaw_toward(Vector2(ua.x, ua.y), Vector2(BRAWL_AT.x, BRAWL_AT.y))
-	scene.umpire.apply(PuppetClips.run_at(t * 3.0, 0.7) if k < 1.0 else PuppetClips.hold(1.3, 0.9, 0.3))
+	_apply(scene.umpire, PuppetClips.run_at(t * 3.0, 0.7) if k < 1.0 else PuppetClips.hold(1.3, 0.9, 0.3), k < 1.0)
 
 
 # --- The injury: the stretcher and the ambulance ---
@@ -451,7 +453,7 @@ func _show_medical(t: float) -> void:
 				var spot := from.lerp(slot, u) if t < MEDICS_THERE else slot + (slot - _down).normalized() * 1.0
 				fig.position = Field.to_world(spot)
 				fig.rotation = Vector3(0.0, MatchScene._yaw_toward(Vector2(spot.x, spot.y), Vector2(_down.x, _down.y) if u >= 1.0 else Vector2(slot.x, slot.y)), 0.0)
-				fig.apply(PuppetClips.run_at(t * 3.0, 0.8) if u < 1.0 else (PuppetClips.kneel() if t < MEDICS_THERE else PuppetClips.standing()))
+				_apply(fig, PuppetClips.run_at(t * 3.0, 0.8) if u < 1.0 else (PuppetClips.kneel() if t < MEDICS_THERE else PuppetClips.standing()), u < 1.0 and t < MEDICS_THERE)
 				fig.visible = t < AT_DOORS + 0.5
 			_:
 				# The medics: out of the back with the stretcher, at its corners as they lift and
@@ -469,7 +471,7 @@ func _show_medical(t: float) -> void:
 				var face := _stretcher.position
 				fig.rotation = Vector3(0.0, atan2(-(face.x - spot_world.x), -(face.z - spot_world.z)) if idx == 2 or not walking else bed_yaw + (PI if idx == 1 else 0.0), 0.0)
 				if walking:
-					fig.apply(PuppetClips.walk(t * 2.2 + idx))
+					_apply(fig, PuppetClips.walk(t * 2.2 + idx), true)
 				elif t < LIFTED and t >= MEDICS_THERE:
 					fig.apply(PuppetClips.kneel())
 				else:
@@ -578,6 +580,7 @@ func _show_champion(t: float) -> void:
 		var at := from.lerp(slot, u)
 		var face: Vector3 = e["face"]
 		var pose := PuppetClips.standing()
+		var moving := false
 		var height := 0.0
 		if role == &"pitcher":
 			# Arms up on the mound; the catcher reaches him and they jump together.
@@ -590,6 +593,7 @@ func _show_champion(t: float) -> void:
 				pose = PuppetClips.standing()
 			elif u < 1.0:
 				pose = PuppetClips.run_at((t - delay) * 2.6, 0.6)
+				moving = true
 				face = slot
 			elif toss:
 				# On his back on their hands, up and down three times, across the camera's view
@@ -610,6 +614,7 @@ func _show_champion(t: float) -> void:
 				pose = PuppetClips.standing()
 			elif u < 1.0:
 				pose = PuppetClips.run_at((t - delay) * 3.2, 1.0)
+				moving = true
 				face = slot
 			elif toss:
 				# Hands up under him, rising and falling with each toss.
@@ -626,12 +631,22 @@ func _show_champion(t: float) -> void:
 		fig.position = Field.to_world(Vector3(at.x, at.y, height + Field.ground_height(at.x, at.y)))
 		var yaw := MatchScene._yaw_toward(Vector2(at.x, at.y), Vector2(face.x, face.y)) if Vector2(face.x - at.x, face.y - at.y).length() > 0.05 else fig.rotation.y
 		fig.rotation = Vector3(0.0, yaw, 0.0)
-		fig.apply(pose)
+		_apply(fig, pose, moving)
 	# The umpires walk off.
 	scene.umpire.visible = t < 2.0
 
 
 # --- Shared ---
+
+
+## A figure posed, or on the move with recorded steps (MatchScene.move_recorded: the user,
+## 2026-12-01, "take out the made-up motions"); `pose` when the local pack has none.
+func _apply(fig: Puppet, pose: PuppetPose, moving: bool) -> void:
+	if moving:
+		var at := Field.to_field(fig.position)
+		if scene.move_recorded(fig, Vector2(at.x, at.y)):
+			return
+	fig.apply(pose)
 
 
 ## The scene's figures at `t` seconds (the game's own cast hidden), or all put back (t < 0).
@@ -795,11 +810,13 @@ func _show_farewell(t: float) -> void:
 		var at := from.lerp(slot, u)
 		var face: Vector3 = e["face"]
 		var pose := PuppetClips.standing()
+		var moving := false
 		if role == &"hero":
 			if t < delay:
 				pose = PuppetClips.standing()
 			elif u < 1.0:
 				pose = PuppetClips.run_at((t - delay) * 1.8, 0.35)
+				moving = true
 				face = slot
 			elif toss:
 				# On his back on their hands, up and down three times.
@@ -829,6 +846,7 @@ func _show_farewell(t: float) -> void:
 				pose = PuppetClips.standing()
 			elif u < 1.0:
 				pose = PuppetClips.run_at((t - delay) * 3.0, 0.8)
+				moving = true
 				face = slot
 			elif toss:
 				var k := fmod(t - FAREWELL_TOSS, TOSS_EVERY) / TOSS_EVERY
@@ -842,7 +860,7 @@ func _show_farewell(t: float) -> void:
 		fig.position = Field.to_world(Vector3(at.x, at.y, Field.ground_height(at.x, at.y)))
 		var turn := MatchScene._yaw_toward(Vector2(at.x, at.y), Vector2(face.x, face.y)) if Vector2(face.x - at.x, face.y - at.y).length() > 0.05 else fig.rotation.y
 		fig.rotation = Vector3(0.0, turn, 0.0)
-		fig.apply(pose)
+		_apply(fig, pose, moving)
 	scene.umpire.visible = false
 	if _banner != null:
 		var r := clampf((t - FAREWELL_REVEAL) / 0.8, 0.0, 1.0)

@@ -199,8 +199,8 @@ func _draw_target_gauge() -> void:
 	var good := scene.ring_accuracy()
 	draw_arc(centre, base, 0.0, TAU, 64, Color(GREEN, 0.35), maxf(base * 0.42, 9.0), true)
 	draw_arc(centre, base, 0.0, TAU, 64, Color(GREEN, 0.95), 2.5, true)
-	# This pitch's ring: its own size, closing at its own even pace (DuelScene._roll_gauge).
-	var radius := base * lerpf(scene.gauge_from, DuelScene.GAUGE_END, at)
+	# This pitch's ring: its own size, closing at its own uneven pace (DuelScene._roll_gauge).
+	var radius := base * scene.ring_size()
 	var colour := GOLD if good >= 0.85 else (GREEN if good >= 0.6 else (RED if at > sweet else INK))
 	draw_arc(centre, radius, 0.0, TAU, 64, Color(0.0, 0.0, 0.0, 0.55), 7.0, true)
 	draw_arc(centre, radius, 0.0, TAU, 64, colour, 4.0, true)

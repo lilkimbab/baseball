@@ -753,6 +753,11 @@ func _orient_limb(basis_for: Dictionary[int, Basis], upper: StringName, lower: S
 	var d2 := (to_skeleton * (joints[tip] - joints[lower])).normalized()
 	var bend := d1.cross(d2)
 	var hinge := parent_turn * _hinge_rest[upper]
+	# (A thigh along the hips' own axis — a leg out to the side — leaves that axis undefined:
+	# then as an arm.)
+	if is_leg and (hinge - d1 * hinge.dot(d1)).length() > 0.3:
+		_orient_leg(basis_for, upper, lower, d1, d2, bend, _square_to(hinge, d1))
+		return
 	if _hinge_last.has(upper):
 		hinge = Quaternion(_dir_last[upper], d1) * _hinge_last[upper]
 	hinge = _square_to(hinge, d1)
@@ -765,6 +770,31 @@ func _orient_limb(basis_for: Dictionary[int, Basis], upper: StringName, lower: S
 		if is_leg and absf(angle) > PI * 0.5:
 			angle = 0.0
 		hinge = _square_to(hinge.rotated(d1, angle * weight), d1)
+	_hinge_last[upper] = hinge
+	_dir_last[upper] = d1
+	basis_for[_bone[upper]] = _align(d1, hinge, _aim_rest[upper], _hinge_rest[upper]) * _rest[_bone[upper]].basis
+	basis_for[_bone[lower]] = _align(d2, _square_to(hinge, d2), _aim_rest[lower], _hinge_rest[lower]) * _rest[_bone[lower]].basis
+
+
+## How far (rad) a thigh turns in or out from the way the hips face: the hip's own range and a
+## little of the knee's.
+const LEG_TWIST_MAX := deg_to_rad(60.0)
+
+
+## A leg: the knee faces where the hips face (`hips_hinge`, the knee's axis as the hips hold
+## it), turned in or out by as much as the recorded bend shows, within LEG_TWIST_MAX. A straight
+## leg's bend shows nothing and it simply faces with the hips. (The twist used to carry over
+## from the last frame in which the leg bent, as an arm's does: through a delivery and the walk
+## back it gathered, and a pitcher stood in his set with a knee turned round to the side or
+## behind him — the user, 2026-12-01, "his legs are twisted"; 125° and 167° in two forms.)
+func _orient_leg(basis_for: Dictionary[int, Basis], upper: StringName, lower: StringName, d1: Vector3, d2: Vector3, bend: Vector3, hips_hinge: Vector3) -> void:
+	var hinge := hips_hinge
+	var weight := smoothstep(0.1, 0.35, bend.length())
+	if weight > 0.0:
+		var shown := hips_hinge.signed_angle_to(bend.normalized(), d1)
+		# A knee does not bend backward: a leg that seems to is straight, and tells nothing.
+		if absf(shown) <= PI * 0.5:
+			hinge = _square_to(hips_hinge.rotated(d1, clampf(shown, -LEG_TWIST_MAX, LEG_TWIST_MAX) * weight), d1)
 	_hinge_last[upper] = hinge
 	_dir_last[upper] = d1
 	basis_for[_bone[upper]] = _align(d1, hinge, _aim_rest[upper], _hinge_rest[upper]) * _rest[_bone[upper]].basis
@@ -1360,6 +1390,10 @@ func set_face(seed_text: String, age: int = 27) -> Dictionary[String, float]:
 	_mesh.set_instance_shader_parameter(&"veins", out["veins"])
 	_mesh.set_instance_shader_parameter(&"vein_seed", 100.0 * rng.next_float())
 	_mesh.set_instance_shader_parameter(&"hair_tint", hair_color)
+	# No grown beard and an ordinary crop unless chosen (set_looks: the figure may have been
+	# someone else's a moment ago).
+	_mesh.set_instance_shader_parameter(&"beard_style", 0.0)
+	_mesh.set_instance_shader_parameter(&"crop", 1.0)
 	# How he wears it (an umpire wears his shirt and trousers as they are).
 	var worn := Rng.new(hash(seed_text + ":wear"))
 	long_sleeves = not uniform.official and worn.next_float() < 0.35
@@ -1390,6 +1424,23 @@ func _wear_sleeves() -> void:
 ## The two ends of the complexions (multipliers on the painted skin, which is pale).
 const SKIN_FAIR := Color(0.97, 0.92, 0.88)
 const SKIN_TANNED := Color(0.83, 0.7, 0.6)
+## A dark complexion, past the tanned (only chosen: PlayerLooks).
+const SKIN_DARK := Color(0.6, 0.45, 0.36)
+
+
+## Looks chosen rather than drawn from his id (the career's player, PlayerLooks), after
+## set_face: `skin` 0 fair, 0.5 the middle of the tanned, 1 dark; `beard` 0 none (light
+## stubble), 1 a moustache, 2 a full beard; `crop` how much cropped hair shows on the scalp
+## (1, less for a shaved head).
+func set_looks(skin: float, beard: int, crop: float) -> void:
+	if _mesh == null:
+		return
+	var s := clampf(skin, 0.0, 1.0)
+	var tone := SKIN_FAIR.lerp(SKIN_TANNED, s * 2.0) if s <= 0.5 else SKIN_TANNED.lerp(SKIN_DARK, (s - 0.5) * 2.0)
+	_mesh.set_instance_shader_parameter(&"tone", tone)
+	_mesh.set_instance_shader_parameter(&"stubble", 0.12 if beard == 0 else 0.55)
+	_mesh.set_instance_shader_parameter(&"beard_style", float(beard))
+	_mesh.set_instance_shader_parameter(&"crop", crop)
 
 
 ## Brows and lashes: cut-outs in the player's hair colour; the brows a little fuller (the
