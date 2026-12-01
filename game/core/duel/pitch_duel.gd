@@ -101,6 +101,7 @@ func throw_pitch(choice: PitchDecision, exact: bool = false) -> void:
 	time = 0.0
 	bounced = false
 	result = Result.NONE
+	_catch_point = Vector3.INF
 	phase = Phase.FLIGHT
 
 
@@ -113,6 +114,9 @@ func throw_pitch(choice: PitchDecision, exact: bool = false) -> void:
 const PLAYER_BEST := 0.15
 ## A knuckleball's flutter this pitch: the frequencies and phases across and up (x, y, z, w),
 ## its size, and the push it had before (the seam-shifted wake, none for a knuckleball).
+## Where this pitch crosses the catcher's plane (catch_point), once worked out.
+var _catch_point := Vector3.INF
+var _catch_point_time := -1.0
 var _flutter := Vector4.ZERO
 var _flutter_size := 0.0
 var _flutter_base := Vector3.ZERO
@@ -200,6 +204,37 @@ func _tick_flight(dt: float) -> void:
 		else:
 			result = Result.CALLED_STRIKE if zone.is_strike(pitch) else Result.BALL
 		phase = Phase.DONE
+
+
+## Where the pitch in flight will cross the catcher's plane (CATCH_Y): the ball followed on
+## from where it is with its own flight (spin, drag, a knuckleball's flutter, a bounce),
+## worked out afresh as the ball comes (once for each moment of its flight: followed in steps
+## other than the game's own, the forecast drifts a few centimetres over a whole pitch, and
+## is exact by the time it arrives). The catcher sets his mitt there. (From where it was
+## going with gravity alone his mitt was up to 16 cm off a breaking ball, and the ball then
+## jumped into it: the user, 2026-12-01.)
+func catch_point() -> Vector3:
+	if phase != Phase.FLIGHT:
+		return ball.pos
+	if _catch_point.is_finite() and _catch_point_time == time:
+		return _catch_point
+	_catch_point_time = time
+	var probe := ball.clone()
+	var t := time
+	var step := 1.0 / 240.0
+	var last := probe.pos
+	for i: int in 1200:
+		if probe.pos.y <= CATCH_Y or probe.rolling:
+			break
+		if _flutter != Vector4.ZERO:
+			probe.ssw = _flutter_base + Vector3(sin(_flutter.x * t + _flutter.y), 0.0, sin(_flutter.z * t + _flutter.w)) * _flutter_size
+		last = probe.pos
+		probe.advance(step, field)
+		t += step
+	# On the plane itself, between the last two steps.
+	var k := clampf((last.y - CATCH_Y) / maxf(last.y - probe.pos.y, 1e-6), 0.0, 1.0)
+	_catch_point = last.lerp(probe.pos, k)
+	return _catch_point
 
 
 ## After contact the ball follows the forecast exactly: what the fielders and the camera were

@@ -106,12 +106,22 @@ flowchart LR
 
 **이 PC의 제약**: 그래픽이 Intel Arc 내장이라 NVIDIA 전용 도구는 로컬에서 돌리기 어렵다. 세 가지 길이 있다. 웹 서비스를 쓴다. 무료 클라우드 GPU 노트북(Colab 등)에서 돌린다. CPU로 느리게 돌린다.
 
+**지금 쓰는 방법**(2026-12-01): `tools/mocap/extract_video.py`, MediaPipe 포즈 heavy 모델을 CPU로(`.tools/posevenv`, 모델은 `.tools/models/`). 영상은 `content-local/raw/video/`에 둔다. 30초 영상 하나에 1~2분. 전신이 크게, 옆이나 비스듬한 앞에서, 한 사람이 찍힌 슬로모션 연습 영상이 가장 잘 된다. 카메라가 따라 움직여도 된다(몸이 간 거리는 디딘 발에서 구한다). 장면이 바뀌는 곳과 줌이 심한 곳, 다른 사람이 지나가는 곳은 쓰지 않는다.
+
+```
+python tools/mocap/extract_video.py detect <영상> build/video/x.npz --pick 0.55,0.5
+python tools/mocap/extract_video.py overlay <영상> build/video/x.npz build/video/x.png
+python tools/mocap/extract_video.py build build/video/x.npz content-local/animations/fielding/x.json \
+    --kind field_throw --slow 4 --trim 3.3,10.5 --events catch=5.0,release=8.45 --face 5.0
+./dev tool-win clip_shots build/video/x --clip <x.json의 Windows 경로> --count 12
+```
+
 **영상 소스**
 
 | 소스 | 장점 | 주의 |
 |---|---|---|
 | 직접 촬영 | 깨끗하다. 고정 카메라, 전신, 60fps 이상으로 찍으면 결과가 좋다 | 야구 동작을 할 수 있는 사람이 필요 |
-| 실제 경기 영상(중계, 구단 영상, 슬로 모션) | 실제 선수의 특이 폼을 얻는 유일한 방법 | 영상은 방송사·구단의 저작물이다. 이 PC에서 분석 재료로만 쓰고 영상과 결과물을 공유하지 않는다 |
+| 실제 경기 영상(중계, 구단 영상, 슬로 모션) | 실제 선수의 특이 폼을 얻는 유일한 방법 | 영상은 방송사·구단의 저작물이다. 영상은 이 PC에만 두고 공유하지 않는다 |
 
 중계 기본 화면(중견수 뒤 카메라)은 멀고 가려져서 추출이 잘 안 된다. 투수 옆모습 리플레이, 불펜 영상, 타격 연습 영상처럼 한 사람이 크게 잡힌 장면을 고른다.
 

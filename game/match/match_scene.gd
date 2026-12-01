@@ -13,10 +13,16 @@ const TRANSITION := 2.0
 ## Puppet speed (m/s) above which the run cycle plays.
 const RUN_POSE_SPEED := 0.8
 ## The catcher gives the sign for this long (s) before he sets up; his mitt goes for the
-## ball over the last CATCHER_REACH_TIME s of its flight; a pitch arriving lower than
-## BLOCK_BELOW (m) is blocked; framing draws a caught pitch at most FRAME_PULL (m) inward.
+## ball over CATCHER_REACH_TIME s of its flight and CATCHER_REACH_PER_M s more for each metre
+## the pitch misses his target, and is there CATCHER_SET_BEFORE s before the ball (it got
+## there with the ball, still moving: a pitch half a metre off the target came in with the mitt
+## 10-25 cm short of it, and the ball then jumped into it — the user, 2026-12-01: "sometimes
+## the ball and his hand do not match"); a pitch arriving lower than BLOCK_BELOW (m) is
+## blocked; framing draws a caught pitch at most FRAME_PULL (m) inward.
 const SIGN_TIME := 1.2
 const CATCHER_REACH_TIME := 0.18
+const CATCHER_REACH_PER_M := 0.3
+const CATCHER_SET_BEFORE := 0.04
 const BLOCK_BELOW := 0.18
 const FRAME_PULL := 0.04
 ## After this long (s) into a result the catcher is still, and is left as he is.
@@ -2489,15 +2495,16 @@ func _show_target() -> void:
 	if not ball.is_finite():
 		catcher.apply(pose)
 		return
-	if duel.bounced or ball.z < BLOCK_BELOW:
+	if _in_the_dirt() or ball.z < BLOCK_BELOW:
 		pose = PuppetClips.catcher_block()
 	var coming := (duel.ball.pos.y - PitchDuel.CATCH_Y) / maxf(-duel.ball.vel.y, 1.0) if state == State.LIVE else 0.0
 	# A catcher moves his mitt late, in one short quick move: before that it is still, up as
 	# the target (a mitt drifting to the ball from far off gave the pitch away and looked limp).
-	var reach := 1.0 - smoothstep(0.0, CATCHER_REACH_TIME, coming)
+	var off_target := Vector2(aim.x - ball.x, aim.z - ball.z).length()
+	var reach := 1.0 - smoothstep(CATCHER_SET_BEFORE, CATCHER_SET_BEFORE + CATCHER_REACH_TIME + CATCHER_REACH_PER_M * off_target, coming)
 	reach = reach * reach * (3.0 - 2.0 * reach)
 	var local := catcher.to_local(Field.to_world(ball))
-	if state == State.RESULT and not duel.bounced:
+	if state == State.RESULT and not _in_the_dirt():
 		# The ball's weight in the mitt: it gives a few centimetres toward him and the
 		# shoulders with it, then is held (and framed, _catcher_ball).
 		var give := sin(clampf(state_time / CATCH_GIVE_TIME, 0.0, 1.0) * PI) * CATCH_GIVE
@@ -2505,6 +2512,16 @@ func _show_target() -> void:
 		local += Vector3(0.0, -0.25, 1.0).normalized() * give
 		pose.hips += Vector3(0.0, 0.0, 0.35) * give
 	catch_at(catcher, pose, local, reach)
+
+
+## A pitch that bounced, or reached him along the ground: he blocks it, and it is shown where
+## it is (drawn up into his mitt from the dirt it jumped 16 cm).
+func _in_the_dirt() -> bool:
+	return duel.bounced or (duel.phase != PitchDuel.Phase.FLIGHT and duel.ball.pos.z < IN_THE_DIRT)
+
+
+## The highest (m, the ball's centre) a pitch that reaches the catcher is along the ground.
+const IN_THE_DIRT := 0.08
 
 
 ## Where the catcher means to take the pitch, in field coordinates: where it will cross his
@@ -2515,14 +2532,12 @@ func _catcher_ball() -> Vector3:
 	if hit or duel.result == PitchDuel.Result.HIT_BY_PITCH:
 		return Vector3.INF
 	if state == State.LIVE and duel.phase == PitchDuel.Phase.FLIGHT:
-		var b := duel.ball
-		var left := maxf((b.pos.y - PitchDuel.CATCH_Y) / maxf(-b.vel.y, 1.0), 0.0)
-		var at := b.pos + b.vel * left + Vector3(0.0, 0.0, -4.9 * left * left)
+		var at := duel.catch_point()
 		at.z = maxf(at.z, 0.05)
 		return at
 	if state == State.RESULT:
 		var held := duel.ball.pos
-		if duel.bounced:
+		if _in_the_dirt():
 			return held
 		# Framing: a short pull toward the middle of the zone just after the catch.
 		var middle := Vector3(0.0, held.y, (duel.zone.bottom + duel.zone.top) * 0.5)
@@ -2806,6 +2821,7 @@ func shown_ball(t: float) -> Vector3:
 	# line from where he caught it to where he would let it go, a metre and more from him.)
 	var holder := ""
 	var since := -INF
+	var taken: PlayMoves.Moment = null
 	for key: String in _moves.by_key:
 		if not key.begins_with("F:"):
 			continue
@@ -2813,6 +2829,7 @@ func shown_ball(t: float) -> Vector3:
 			if (m.kind == PlayMoves.Kind.CATCH or m.kind == PlayMoves.Kind.TAG) and m.time <= t and m.time > since:
 				since = m.time
 				holder = key
+				taken = m
 	if holder == "":
 		return flying
 	# The next throw after he took it (from the play's own throws: who is shown throwing it
@@ -2826,7 +2843,11 @@ func shown_ball(t: float) -> Vector3:
 	var p: Puppet = fielders[Position.from_code(holder.substr(2))]
 	var at := Field.to_field(p.global_position)
 	var throws_it := release < INF and Vector2(at.x - from.x, at.y - from.y).length() < 2.5
-	if t < release - THROW_HAND_FROM or (t < release and not throws_it):
+	# (Fielded and thrown in one recorded motion: when his hands come together.)
+	var to_hand := release - THROW_HAND_FROM
+	if _field_throws.has(taken) and _field_throws[taken]["throws"]:
+		to_hand = clampf(float(_field_throws[taken]["hand_from"]), since + CATCH_JOINS, release)
+	if t < to_hand or (t < release and not throws_it):
 		var glove := Field.to_field(p.global_transform * p.glove_pocket())
 		# Into the glove over a moment, from where it was flying (a glove not quite at the
 		# ball took it from a metre off in one frame).
@@ -2962,7 +2983,9 @@ const HIP_JUMP := 0.14
 func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> StringName:
 	var now := tl.position(key, t)
 	var ahead := tl.position(key, t + 0.1)
-	p.position = Field.to_world(Vector3(now.x, now.y, 0.0))
+	# On the ground where he is: up on the mound there (on the field's level, a pitcher fielding
+	# on the mound sank into it to the knees).
+	p.position = Field.to_world(Vector3(now.x, now.y, Field.ground_height(now.x, now.y)))
 	var step := Vector2(ahead.x - now.x, ahead.y - now.y)
 	var speed := step.length() / 0.1
 	p.frame_time = _frame_time
@@ -2977,6 +3000,8 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 		p.rotation.y = 0.0
 		catch_at(p, PuppetClips.catcher(), p.to_local(Field.to_world(_ball_at(tl, t))), smoothstep(-0.3, -0.05, t - RunningPlay.STEAL_LEAD_IN - RunningPlay.PITCH_FLIGHT))
 		return &"steal_catch"
+	if _recorded_fielding(p, tl, key, t):
+		return &"recorded_fielding"
 	if m != null:
 		match m.kind:
 			PlayMoves.Kind.THROW:
@@ -3061,6 +3086,190 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	_turn(p, _yaw_toward(here, Vector2(ball.x, ball.y)), QUICK_TURN)
 	p.apply(PuppetClips.lead_off() if key.begins_with("R:") else PuppetClips.fielder_ready())
 	return &"ready"
+
+
+## Fielding recorded from video (FieldingMotion), in place of the key poses (the user,
+## 2026-12-01: "take all the key poses out and use real motion"): an infielder (or the
+## pitcher) who fields a ground ball and throws it on does both in one recorded motion, timed
+## so the recorded catch falls on the ball's arrival and the recorded release on the play's;
+## a fly ball is taken over the head with both hands and brought down (on the run, his
+## recorded running legs under it). False when there is no such recording or this is not such a moment.
+func _recorded_fielding(p: Puppet, tl: PlayTimeline, key: String, t: float) -> bool:
+	if _moves == null or key == "F:C" or not _moves.by_key.has(key):
+		return false
+	var lib := FieldingMotion.shared()
+	if lib == null:
+		return false
+	var moments: Array = _moves.by_key[key]
+	for i: int in moments.size():
+		var c: PlayMoves.Moment = moments[i]
+		if c.kind != PlayMoves.Kind.CATCH or t < c.time - FIELDING_BEFORE or t > c.time + FIELDING_LONGEST:
+			continue
+		var r: PlayMoves.Moment = moments[i + 1] if i + 1 < moments.size() else null
+		var fit := {}
+		if c.at.z <= FIELD_THROW_LOW and FIELD_THROW_KEYS.has(key) and r != null and r.kind == PlayMoves.Kind.THROW \
+				and r.time - c.time >= FIELD_THROW_GAP.x and r.time - c.time <= FIELD_THROW_GAP.y and not lib.field_throws.is_empty():
+			fit = _fielding_fit(p, tl, key, c, r, lib)
+		elif c.at.z >= FLY_CATCH_HIGH and c.at.z <= FLY_CATCH_TOP and not lib.fly_catches.is_empty():
+			fit = _fielding_fit(p, tl, key, c, r if r != null and r.kind == PlayMoves.Kind.THROW else null, lib)
+		if fit.is_empty() or t < float(fit["start"]) or t > float(fit["end"]):
+			continue
+		_show_fielding(p, tl, key, t, c, r if fit["throws"] else null, fit)
+		return true
+	return false
+
+
+## Who fields ground balls with the recording, the highest (m) a ball may be taken with it,
+## the time from catch to release (s) it can be fitted to; the lowest (m) a fly ball is taken
+## over the head, and the highest (on the run, the running legs go under it);
+## how much of a recording (s) is shown before the catch and after the release (or the catch),
+## and the most (m) the figure is moved over to bring the recorded glove to the ball (the arm
+## reaches the rest).
+const FIELD_THROW_KEYS: Array[String] = ["F:P", "F:1B", "F:2B", "F:3B", "F:SS"]
+const FIELD_THROW_LOW := 0.75
+const FIELD_THROW_GAP := Vector2(0.3, 2.2)
+const FLY_CATCH_HIGH := 1.5
+## (Higher than the recorded glove reaches standing, 1.95 m and the arm: he leaps for it,
+## PuppetClips.overhead_catch.)
+const FLY_CATCH_TOP := 2.2
+const FIELDING_BEFORE := 0.8
+const FIELDING_AFTER := 0.45
+const FIELDING_LONGEST := 2.8
+const FIELDING_SHIFT := 0.9
+
+## The recording fitted to each catch (its PlayMoves.Moment): which one, the headings it is
+## played at square to the ball and to the throw, how far it is moved over, when it is shown
+## and when the ball goes from the glove to the throwing hand.
+var _field_throws: Dictionary[Object, Dictionary] = {}
+
+
+## A recorded frame's arms and trunk over another's legs (a catch made on the run: the
+## running legs of the locomotion recordings under it), the trunk carried to where those
+## legs put the hips.
+static func legs_under(upper: Dictionary[StringName, Vector3], legs: Dictionary[StringName, Vector3]) -> Dictionary[StringName, Vector3]:
+	var out := upper.duplicate()
+	var lift := legs[&"LeftUpperLeg"].lerp(legs[&"RightUpperLeg"], 0.5) - upper[&"LeftUpperLeg"].lerp(upper[&"RightUpperLeg"], 0.5)
+	for joint: StringName in upper:
+		if joint != &"Root":
+			out[joint] = upper[joint] + lift
+	for joint: StringName in LEG_JOINTS:
+		if legs.has(joint):
+			out[joint] = legs[joint]
+	return out
+
+
+const LEG_JOINTS: Array[StringName] = [&"LeftUpperLeg", &"LeftLowerLeg", &"LeftFoot", &"RightUpperLeg", &"RightLowerLeg", &"RightFoot"]
+
+
+func _fielding_fit(p: Puppet, tl: PlayTimeline, key: String, c: PlayMoves.Moment, r: PlayMoves.Moment, lib: FieldingMotion) -> Dictionary:
+	if _field_throws.has(c):
+		return _field_throws[c]
+	if _field_throws.size() > 64:
+		_field_throws.clear()
+	var at := tl.position(key, c.time)
+	var here := Vector2(at.x, at.y)
+	# Square to where the ball comes from (as for a catch), and the throw where it goes.
+	var coming := c.at - _ball_at(tl, c.time - 0.1)
+	var from := Vector2(-coming.x, -coming.y)
+	if from.length() < 0.05:
+		from = Vector2(c.at.x - here.x, c.at.y - here.y)
+	var face := _yaw_toward(Vector2.ZERO, from) if from.length() > 0.05 else p.rotation.y
+	var throws := c.at.z <= FIELD_THROW_LOW
+	var aim := _yaw_toward(here, Vector2(r.at.x, r.at.y)) if r != null else face
+	var f := lib.field_throw_for(wrapf(aim - face, -PI, PI)) if throws else lib.fly_catches[absi(hash(c.time)) % lib.fly_catches.size()]
+	var fit := {"motion": f, "throws": throws, "face": face - f.catch_yaw, "aim": aim - f.throw_yaw if throws else face - f.catch_yaw,
+		"shift": Vector3.ZERO, "key": key, "catch_time": c.time,
+		"start": c.time - minf(f.catch_at, FIELDING_BEFORE),
+		"root": f.clip.sample(f.catch_at).get(&"Root", Vector3.ZERO), "hand_from": INF}
+	if throws:
+		fit["release_time"] = r.time
+		fit["end"] = r.time + minf(f.clip.duration - f.release, FIELDING_AFTER)
+		fit["hand_from"] = c.time + (f.hands_join - f.catch_at) / maxf(f.release - f.catch_at, 0.01) * (r.time - c.time)
+	else:
+		# Over the head and down to the chest; a throw after it is the throw's own (from its
+		# wind-up).
+		fit["end"] = c.time + minf(f.clip.duration - f.catch_at, FIELDING_LONGEST)
+		if r != null:
+			fit["end"] = minf(float(fit["end"]), r.time + float((PlayMoves.WINDOW[PlayMoves.Kind.THROW] as Vector2).x))
+		fit["release_time"] = fit["end"]
+	# Where the recorded glove is at the catch with the figure square to the ball where the
+	# play has him: he is moved over the rest of the way on the ground.
+	var was_at := p.position
+	var was_yaw := p.rotation.y
+	p.position = Field.to_world(Vector3(here.x, here.y, Field.ground_height(here.x, here.y)))
+	p.rotation.y = fit["face"]
+	p.apply_joints(f.clip.sample(f.catch_at), f.clip)
+	var glove := p.global_transform * p.glove_pocket()
+	var ball := Field.to_world(c.at)
+	fit["shift"] = Vector3(ball.x - glove.x, 0.0, ball.z - glove.z).limit_length(FIELDING_SHIFT)
+	p.position = was_at
+	p.rotation.y = was_yaw
+	_field_throws[c] = fit
+	return fit
+
+
+## Shows the recording fitted to catch c (and throw r, or null) at time t.
+func _show_fielding(p: Puppet, tl: PlayTimeline, key: String, t: float, c: PlayMoves.Moment, r: PlayMoves.Moment, fit: Dictionary) -> void:
+	var f: FieldingMotion.FieldThrow = fit["motion"]
+	var clip := f.clip
+	var end: float = fit["end"]
+	# The recording's clock: as recorded up to the catch and after the release, the take-out
+	# and throw between them drawn out or hurried to the play's own time for them.
+	var tau := f.catch_at + (t - c.time)
+	if r != null and t >= r.time:
+		tau = f.release + (t - r.time)
+	elif r != null and t > c.time:
+		tau = lerpf(f.catch_at, f.release, (t - c.time) / (r.time - c.time))
+	# Turned from square to the ball round to the throw over the take-out. (From the heading he
+	# ran in it is turned to at QUICK_TURN: set at once, a fielder spun 90 degrees in a frame as
+	# the recording began.)
+	var turn_by := lerpf(c.time, r.time, 0.85) if r != null else c.time + 1.0
+	_turn(p, lerp_angle(float(fit["face"]), float(fit["aim"]), smoothstep(c.time, turn_by, t)), QUICK_TURN)
+	var frame := clip.sample(tau)
+	# The ground the recording covers (its planted feet stay put), from where he takes the ball.
+	# (A fly ball's recording is shown where the play has him: it hardly moves, and on the run
+	# the running legs carry him.)
+	var travel := Vector3.ZERO
+	if frame.has(&"Root") and fit["throws"]:
+		var size := (p.upper_leg + p.lower_leg) / clip.leg_length
+		travel = Basis(Vector3.UP, p.rotation.y) * ((frame[&"Root"] - (fit["root"] as Vector3)) * size)
+	# Moved over to the ball for the catch; that is given back to where the play has him while
+	# his feet move round to throw (or after the catch), and the ground the recording covers by
+	# the end (both dropped at the end at once, a fielder jumped 0.4-0.7 m).
+	var back_by := r.time if r != null else end
+	var shift: Vector3 = fit["shift"] * smoothstep(float(fit["start"]), c.time - 0.05, t) * (1.0 - smoothstep(c.time + 0.15, back_by, t))
+	travel *= 1.0 - smoothstep(r.time if r != null else c.time + 0.15, end, t)
+	var now := tl.position(key, t)
+	p.position = Field.to_world(Vector3(now.x, now.y, Field.ground_height(now.x, now.y))) + shift + Vector3(travel.x, 0.0, travel.z)
+	p.frame_time = _frame_time
+	# Running in under a fly ball: running legs, the recording's arms and trunk over them (its own
+	# legs stand, and slid over the grass at a run).
+	var ahead := tl.position(key, t + 0.1)
+	var step := Vector2(ahead.x - now.x, ahead.y - now.y)
+	if not fit["throws"] and step.length() / 0.1 > RUN_POSE_SPEED:
+		var here := Vector2(now.x, now.y)
+		var soon := tl.position(key, t + 0.2)
+		var later := tl.position(key, t + 0.4)
+		var legs := locomotion_frame(p, step / 0.1, Vector2(soon.x, soon.y) - here, Vector2(later.x, later.y) - here)
+		if not legs.is_empty():
+			frame = legs_under(frame, legs)
+	p.apply_joints(frame, clip)
+	# The glove's pocket onto the ball as it arrives (as catch_at): the recorded glove hand is
+	# moved, in the recording's own measure, by what is left between them.
+	var reach := smoothstep(-0.3, -0.05, t - c.time) * (1.0 - smoothstep(0.1, 0.25, t - c.time))
+	if reach > 0.0:
+		var size := (p.upper_arm + p.lower_arm) / clip.arm_length
+		var target := p.to_local(Field.to_world(c.at))
+		var moved := Vector3.ZERO
+		for pass_i: int in 2:
+			var miss := (target - p.glove_pocket()) / size
+			moved += miss
+			frame[&"LeftHand"] += miss
+			p.apply_joints(frame, clip)
+		frame[&"LeftHand"] -= moved * (1.0 - reach)
+		if frame.has(&"LeftHandTip"):
+			frame[&"LeftHandTip"] += moved * reach
+		p.apply_joints(frame, clip)
 
 
 ## Poses a fielder catching the ball at `ball` (field coordinates), dt seconds from the
@@ -3364,7 +3573,7 @@ func _show_ball() -> void:
 		return
 	super._show_ball()
 	# Once the catcher has it the ball is in his mitt, wherever he takes it.
-	if state == State.RESULT and _catcher_ball().is_finite() and not duel.bounced:
+	if state == State.RESULT and _catcher_ball().is_finite() and not _in_the_dirt():
 		ball_actor.show_at(Field.to_field(catcher.global_transform * catcher.glove_pocket()))
 
 

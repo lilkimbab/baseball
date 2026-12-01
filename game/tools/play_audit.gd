@@ -252,7 +252,7 @@ func _look() -> void:
 					var hand := Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
 					var gap := hand.distance_to(ball)
 					if gap > THROW_GAP:
-						_note("throw gap", "%s t=%.2f ball %.2f m from the hand: he is at %s, the ball at %s, track %s" % [key, t, gap, Field.to_field(p.global_position), ball, _scene._play.timeline.tracks[key]])
+						_note("throw gap", "%s t=%.2f (moment %.2f) ball %.2f m from the hand, doing %s: he is at %s, the ball at %s, track %s" % [key, t, m.time, gap, str(_scene._doing.get(p, &"")), Field.to_field(p.global_position), ball, _scene._play.timeline.tracks[key]])
 	# People inside each other.
 	var keys := people.keys()
 	for i: int in keys.size():

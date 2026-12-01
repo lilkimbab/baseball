@@ -42,6 +42,14 @@ var _shot_moves := {}
 ## --burst (with --moves): each catch, throw and slide photographed at these moments around it (s).
 const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
+var _pickups := false
+var _catches := false
+const CATCH_SHOTS := 14
+var _pitch_seen := 0
+var _was_flying := false
+const PICKUP_STEP := 0.1
+## Per pickup: the camera's place, set at the first shot and kept for the rest.
+var _pickup_eye: Dictionary[Object, Vector3] = {}
 var _broadcast := false
 ## --hud-compare (with --hud-look): the same moments of the broadcast graphics in every look,
 ## to set them side by side: the controls at the start, a batter's lower third, a pitch's
@@ -68,6 +76,19 @@ func _initialize() -> void:
 	_moves = args.has("moves") or args.has("running")
 	_running_only = args.has("running")
 	_burst = args.has("burst")
+	# --pickups: each ground ball fielded and thrown with the recorded motion (MatchScene
+	# _field_throws), photographed from beside the fielder every PICKUP_STEP s from just before
+	# the catch to just after the release.
+	_pickups = args.has("pickups")
+	# --catches: the catcher taking each pitch, from beside the plate: just before the ball
+	# reaches his mitt and the frame he has it (MatchScene._show_target).
+	_catches = args.has("catches")
+	if _catches:
+		Engine.time_scale = 1.0
+		_close = Camera3D.new()
+		_close.fov = 30.0
+		root.add_child.call_deferred(_close)
+	_moves = _moves or _pickups
 	if _moves:
 		Engine.time_scale = 1.0
 		_close = Camera3D.new()
@@ -94,7 +115,7 @@ func _initialize() -> void:
 	Settings.broadcast = _broadcast
 	if _broadcast:
 		Engine.time_scale = 1.0
-	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual else -1)
+	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual or _catches else -1)
 	_scene.manual_always = _manual
 	_scene.innings = 3
 	_scene.seed_value = int(str(args.get("seed", "20261121")))
@@ -113,6 +134,12 @@ func _process(_delta: float) -> bool:
 		return _broadcast_shots()
 	if _menus:
 		return _menu_shots()
+	if _catches:
+		# (Pitched for by the fielding shots: the catcher is only on the screen when the player
+		# pitches.)
+		_catcher_close()
+		_fielding_shots()
+		return _pitch_seen >= CATCH_SHOTS and _due.is_empty()
 	if _fielding:
 		return _fielding_shots()
 	if _manual:
@@ -202,6 +229,9 @@ func _close_up(playing: bool) -> void:
 		return
 	var tl := _scene._play.timeline
 	var t := _scene._play_time
+	if _pickups:
+		_close_up_pickups(t)
+		return
 	for key: String in _scene._moves.by_key:
 		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
 			for step: float in (BURST if _burst else ([0.0] as Array[float])):
@@ -220,6 +250,56 @@ func _close_up(playing: bool) -> void:
 					_close.make_current()
 					_shoot(tag)
 					return
+
+
+func _catcher_close() -> void:
+	if _close == null or not _close.is_inside_tree() or _scene.duel == null or _scene._play_time >= 0.0:
+		return
+	var flying := _scene.state == DuelScene.State.LIVE and _scene.duel.phase == PitchDuel.Phase.FLIGHT
+	# Beside the plate on the first-base side, at the mitt's height.
+	_close.look_at_from_position(Field.to_world(Vector3(4.2, -0.8, 1.0)), Field.to_world(Vector3(0.0, -1.0, 0.65)))
+	# (Only pitches he takes: one hit is the play's, and he turns to it.)
+	if not flying and _was_flying and not _scene._catcher_ball().is_finite():
+		_due.erase("catch_%d_a" % _pitch_seen)
+		_taken.erase("catch_%d_a" % _pitch_seen)
+	if flying and _scene.duel.ball.pos.y < 2.2 and not _taken.has("catch_%d_a" % _pitch_seen):
+		_close.make_current()
+		_shoot("catch_%d_a" % _pitch_seen)
+	elif _was_flying and not flying and _scene.state == DuelScene.State.RESULT and _scene._catcher_ball().is_finite():
+		_close.make_current()
+		_shoot("catch_%d_b" % _pitch_seen)
+		_pitch_seen += 1
+	elif not flying and _close.current and _scene.state != DuelScene.State.RESULT:
+		_scene.camera.make_current()
+	_was_flying = flying
+
+
+func _close_up_pickups(t: float) -> void:
+	for c: Object in _scene._field_throws:
+		var fit: Dictionary = _scene._field_throws[c]
+		# (Fitted in this play: the scene keeps those of earlier plays.)
+		if not _scene._moves.by_key.get(String(fit["key"]), []).has(c):
+			continue
+		var from: float = fit["catch_time"] - 0.4
+		var to: float = fit["release_time"] + 0.4
+		if t < from or t > to:
+			continue
+		var step := int((t - from) / PICKUP_STEP)
+		var tag := "%d_%s_pickup_%02d" % [_seen, String(fit["key"]).replace(":", ""), step]
+		if _shot_moves.has(tag):
+			return
+		_shot_moves[tag] = true
+		var p: Puppet = _scene.fielders[Position.from_code(String(fit["key"]).substr(2))]
+		if not _pickup_eye.has(c):
+			# Beside him, square to the line from the ball to the throw.
+			var side := Basis(Vector3.UP, float(fit["face"]) + PI * 0.5) * Vector3(0.0, 0.0, -4.5)
+			_pickup_eye[c] = p.global_position + side + Vector3.UP * 1.2
+		_close.look_at_from_position(_pickup_eye[c], p.global_position + Vector3.UP * 0.8)
+		_close.make_current()
+		_shoot(tag)
+		return
+	if _close.current:
+		_scene.camera.make_current()
 
 
 ## Pitches for the player; in the first ball in play holds → (first base), photographs the
