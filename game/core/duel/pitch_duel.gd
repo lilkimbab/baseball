@@ -237,6 +237,12 @@ func catch_point() -> Vector3:
 	return _catch_point
 
 
+## Where the pitch crossed the catcher's plane, once it has (the last forecast of its flight;
+## the ball itself is stopped a step past it, nearer his body than his mitt is held).
+func caught_at() -> Vector3:
+	return _catch_point if _catch_point.is_finite() else ball.pos
+
+
 ## After contact the ball follows the forecast exactly: what the fielders and the camera were
 ## told is what happens.
 func _tick_in_play(dt: float) -> void:

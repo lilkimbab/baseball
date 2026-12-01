@@ -24,6 +24,9 @@ const CATCHER_REACH_TIME := 0.18
 const CATCHER_REACH_PER_M := 0.3
 const CATCHER_SET_BEFORE := 0.04
 const BLOCK_BELOW := 0.18
+## How far in front of himself (m) the catcher holds his mitt in his crouch: his catching plane
+## is 0.25 m ahead of where he is.
+const CATCHER_MITT_AHEAD := 0.32
 const FRAME_PULL := 0.04
 ## After this long (s) into a result the catcher is still, and is left as he is.
 const CATCHER_SETTLED := 0.45
@@ -2391,10 +2394,10 @@ func _pose_cast() -> void:
 	for kind: Position.Kind in _stands:
 		var f := fielders[kind]
 		var p := _stands[kind]
-		var at := p + (Vector2(0.0, 0.5) - p).normalized() * (CREEP * k)
+		var at := p + (Vector2(0.0, 0.5) - p).normalized() * (creep_distance(f) * k)
 		f.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 		f.frame_time = _frame_time
-		f.apply(PuppetClips.creep(k, CREEP))
+		fielder_stance(f, k)
 	for i: int in 3:
 		var r := runner_puppets[i]
 		if not r.visible or i >= _leads.size():
@@ -2419,6 +2422,32 @@ func _pose_cast() -> void:
 		r.apply(PuppetClips.shuffle(step, SHUFFLE, side) if lead > 0.0 else PuppetClips.lead_off())
 
 
+## A fielder's stance, k of the way through his creep in as the pitch comes (0 standing easy,
+## 1 set for the ball): recorded from video (GestureMotion fielder_creep, its "set" the end)
+## when the pack has it, the key poses otherwise. Waiting in a play he is set (k 1).
+static func fielder_stance(f: Puppet, k: float) -> void:
+	var lib := GestureMotion.shared()
+	if lib != null and lib.has(&"fielder_creep"):
+		var clip := lib.clips[&"fielder_creep"]
+		f.apply_joints(clip.sample(clip.event(&"set") * clampf(k, 0.0, 1.0)), clip)
+	elif k >= 1.0:
+		f.apply(PuppetClips.fielder_ready())
+	else:
+		f.apply(PuppetClips.creep(k, CREEP))
+
+
+## How far (m) a fielder creeps in: the ground the recording covers, so his feet stay where
+## they step (moved CREEP over a recording that steps a tenth of it, they slid), else CREEP.
+static func creep_distance(f: Puppet) -> float:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"fielder_creep"):
+		return CREEP
+	var clip := lib.clips[&"fielder_creep"]
+	var from: Vector3 = clip.sample(0.0).get(&"Root", Vector3.ZERO)
+	var to: Vector3 = clip.sample(clip.event(&"set")).get(&"Root", Vector3.ZERO)
+	return Vector2(to.x - from.x, to.z - from.z).length() * (f.upper_leg + f.lower_leg) / clip.leg_length
+
+
 ## Puts everyone where they stand before a pitch.
 func _place_cast() -> void:
 	var bats_left := settings.bats_left
@@ -2430,7 +2459,7 @@ func _place_cast() -> void:
 		var p: Vector2 = at.get(kind, Vector2.ZERO)
 		f.position = Field.to_world(Vector3(p.x, p.y, 0.0))
 		f.rotation.y = _yaw_toward(p, Vector2(0.0, 0.5))
-		f.apply(PuppetClips.fielder_ready())
+		fielder_stance(f, 0.0)
 		f.visible = true
 		_stands[kind] = p
 	_cast_k = 0.0
@@ -2486,9 +2515,7 @@ func _show_target() -> void:
 	# moving to it).
 	catcher.position = Field.to_world(Vector3(0.0, -1.15, 0.0))
 	catcher.frame_time = _frame_time
-	var pose := PuppetClips.catcher()
-	if state == State.PRE_PITCH and not human_pitches() and state_time < SIGN_TIME:
-		pose = PuppetClips.catcher_sign()
+	var pose := catcher_stance(state == State.PRE_PITCH and not human_pitches() and state_time < SIGN_TIME)
 	if state == State.RESULT and state_time > CATCHER_SETTLED:
 		return
 	var ball := _catcher_ball()
@@ -2521,7 +2548,30 @@ func _in_the_dirt() -> bool:
 
 
 ## The highest (m, the ball's centre) a pitch that reaches the catcher is along the ground.
-const IN_THE_DIRT := 0.08
+const IN_THE_DIRT := 0.12
+
+
+## The catcher's crouch: recorded from video (GestureMotion catcher_set, held back and forth)
+## when the pack has it, the key pose otherwise. Putting down the sign, his throwing hand goes
+## down between his thighs where PuppetClips.catcher_sign has it, from his own hips.
+func catcher_stance(sign: bool) -> PuppetPose:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"catcher_set"):
+		return PuppetClips.catcher_sign() if sign else PuppetClips.catcher()
+	var pose := PuppetPose.from_joints(lib.frame(&"catcher_set", _umpire_clock))
+	# Set back so his mitt is held CATCHER_MITT_AHEAD in front of him, near where he takes the
+	# pitch (as recorded it was 0.64 m out: drawn back 0.4 m to the ball, the arm could not fold
+	# that far and he was stood up out of his crouch to make it up).
+	var back := Vector3(0.0, 0.0, maxf(-pose.l_hand.z - CATCHER_MITT_AHEAD, 0.0))
+	pose.hips += back
+	pose.l_hand += back
+	pose.r_hand += back
+	pose.l_foot += back
+	pose.r_foot += back
+	if sign:
+		var key := PuppetClips.catcher_sign()
+		pose.r_hand = pose.hips + (key.r_hand - key.hips)
+	return pose
 
 
 ## Where the catcher means to take the pitch, in field coordinates: where it will cross his
@@ -2539,6 +2589,9 @@ func _catcher_ball() -> Vector3:
 		var held := duel.ball.pos
 		if _in_the_dirt():
 			return held
+		# In his mitt where it crossed his plane (stopped a step past it, the ball was up to 13 cm
+		# nearer his body than his arm folds, and the mitt jumped 12-27 cm off it).
+		held = duel.caught_at()
 		# Framing: a short pull toward the middle of the zone just after the catch.
 		var middle := Vector3(0.0, held.y, (duel.zone.bottom + duel.zone.top) * 0.5)
 		var pull := (middle - held).limit_length(FRAME_PULL) * smoothstep(0.05, 0.3, state_time)
@@ -2629,6 +2682,7 @@ func refresh(delta: float) -> void:
 	if _play_time >= 0.0 and _play != null:
 		_frame_time = delta * _pace
 		_motion_clock += _frame_time
+		_umpire_clock += _frame_time
 		_show_aim_props()
 		_show_play(_play_time)
 		_move_camera_play(delta)
@@ -2640,11 +2694,12 @@ func refresh(delta: float) -> void:
 	# What everyone looks like now, for easing into the next play.
 	for p: Puppet in _cast():
 		p.ease_step(delta)
+	_umpire_clock += delta
 	for u: Puppet in base_umpires:
-		signal_call(u, null)
+		signal_call(u, &"")
 	if _time_called >= 0.0:
 		_time_called += delta
-		signal_call(umpire, PuppetClips.umpire_signal(&"time", _time_called) if _time_called < TIME_SIGNAL else null)
+		signal_call(umpire, &"time" if _time_called < TIME_SIGNAL else &"", _time_called)
 		if _time_called >= TIME_SIGNAL:
 			_time_called = -1.0
 	_redraw_overlays()
@@ -2906,14 +2961,14 @@ func _pose_own(p: Puppet, t: float) -> StringName:
 			p.apply(PuppetClips.run_at(_stride(p, speed), speed / SPRINT))
 		return &"run"
 	_turn(p, _yaw_toward(mf.pos, Vector2(ball.x, ball.y)), QUICK_TURN)
-	p.apply(PuppetClips.fielder_ready())
+	fielder_stance(p, 1.0)
 	return &"ready"
 
 
 ## The umpires' calls during a play: the base umpire nearest a close play signals safe or out,
 ## the plate umpire signals a foul ball, a base umpire circles his hand for a home run.
 func _umpire_signals(t: float) -> void:
-	var calls: Dictionary[Puppet, PuppetPose] = {}
+	var calls: Dictionary[Puppet, Array] = {}
 	for c: PlayCall in _play.calls:
 		if t < c.time or t > c.time + 1.6:
 			continue
@@ -2929,20 +2984,21 @@ func _umpire_signals(t: float) -> void:
 		if nearest >= 0:
 			# At the plate the plate umpire makes the call.
 			var who := umpire if c.base == 4 else base_umpires[nearest]
-			calls[who] = PuppetClips.umpire_signal(&"out" if c.out else &"safe", t - c.time)
+			calls[who] = [&"out" if c.out else &"safe", t - c.time]
 	if _play.result == PaResult.Kind.HOME_RUN and t > 1.0:
-		calls[base_umpires[0]] = PuppetClips.umpire_signal(&"home_run", t - 1.0)
+		calls[base_umpires[0]] = [&"home_run", t - 1.0]
 	if _play.foul:
-		calls[umpire] = PuppetClips.umpire_signal(&"foul", t)
+		calls[umpire] = [&"foul", t]
 	if _play.infield_fly and t < INFIELD_FLY_SIGNAL:
 		# Declared while the ball is up, by all of them.
 		for u: Puppet in base_umpires:
-			calls[u] = PuppetClips.umpire_signal(&"infield_fly", t)
-		calls[umpire] = PuppetClips.umpire_signal(&"infield_fly", t)
+			calls[u] = [&"infield_fly", t]
+		calls[umpire] = [&"infield_fly", t]
 	var everyone: Array[Puppet] = [umpire]
 	everyone.append_array(base_umpires)
 	for u: Puppet in everyone:
-		signal_call(u, calls.get(u) as PuppetPose)
+		var call: Array = calls.get(u, [&"", 0.0])
+		signal_call(u, call[0], call[1])
 
 
 ## Moves a puppet along its track: throwing, catching or sliding at its moments (
@@ -2998,7 +3054,7 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 		return &"steal_pitch"
 	if _running_pitch and key == "F:C" and t < RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT:
 		p.rotation.y = 0.0
-		catch_at(p, PuppetClips.catcher(), p.to_local(Field.to_world(_ball_at(tl, t))), smoothstep(-0.3, -0.05, t - RunningPlay.STEAL_LEAD_IN - RunningPlay.PITCH_FLIGHT))
+		catch_at(p, catcher_stance(false), p.to_local(Field.to_world(_ball_at(tl, t))), smoothstep(-0.3, -0.05, t - RunningPlay.STEAL_LEAD_IN - RunningPlay.PITCH_FLIGHT))
 		return &"steal_catch"
 	if _recorded_fielding(p, tl, key, t):
 		return &"recorded_fielding"
@@ -3019,8 +3075,16 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if here.distance_to(Vector2(m.at.x, m.at.y)) > 0.3:
 					_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)), QUICK_TURN)
 				var down := PuppetClips.head_first() if m.head_first else PuppetClips.slide()
-				if t >= m.time - (0.3 if m.head_first else 0.15):
-					p.apply(down)
+				var from := m.time - (0.3 if m.head_first else 0.15)
+				if t >= from:
+					# Head first: the recorded dive along the ground, reaching for the bag
+					# (GestureMotion slide_head_first), when the pack has it.
+					var lib := GestureMotion.shared()
+					if m.head_first and lib != null and lib.has(&"slide_head_first"):
+						p.frame_time = _frame_time
+						p.apply_joints(lib.frame(&"slide_head_first", t - from), lib.clips[&"slide_head_first"])
+					else:
+						p.apply(down)
 					return &"slide"
 				# Running in to it: recorded strides.
 				if not _run_matched(p, tl, key, t, here, step):
@@ -3084,7 +3148,10 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 		return &"run"
 	var ball := _ball_at(tl, t)
 	_turn(p, _yaw_toward(here, Vector2(ball.x, ball.y)), QUICK_TURN)
-	p.apply(PuppetClips.lead_off() if key.begins_with("R:") else PuppetClips.fielder_ready())
+	if key.begins_with("R:"):
+		p.apply(PuppetClips.lead_off())
+	else:
+		fielder_stance(p, 1.0)
 	return &"ready"
 
 

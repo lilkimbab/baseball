@@ -44,6 +44,7 @@ const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
 var _pickups := false
 var _catches := false
+var _calls := false
 const CATCH_SHOTS := 14
 var _pitch_seen := 0
 var _was_flying := false
@@ -83,6 +84,9 @@ func _initialize() -> void:
 	# --catches: the catcher taking each pitch, from beside the plate: just before the ball
 	# reaches his mitt and the frame he has it (MatchScene._show_target).
 	_catches = args.has("catches")
+	# --calls: each umpire's call in the plays, photographed from in front of him as he makes it.
+	_calls = args.has("calls")
+	_moves = _moves or _calls
 	if _catches:
 		Engine.time_scale = 1.0
 		_close = Camera3D.new()
@@ -232,6 +236,9 @@ func _close_up(playing: bool) -> void:
 	if _pickups:
 		_close_up_pickups(t)
 		return
+	if _calls:
+		_close_up_calls(t)
+		return
 	for key: String in _scene._moves.by_key:
 		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
 			for step: float in (BURST if _burst else ([0.0] as Array[float])):
@@ -250,6 +257,33 @@ func _close_up(playing: bool) -> void:
 					_close.make_current()
 					_shoot(tag)
 					return
+
+
+func _close_up_calls(t: float) -> void:
+	for i: int in _scene._play.calls.size():
+		var c: PlayCall = _scene._play.calls[i]
+		for step: float in [0.0, 0.4, 0.8]:
+			var at := c.time + 0.05 + step
+			var tag := "%d_call%d_%s_%.1f" % [_seen, i, "out" if c.out else "safe", step]
+			if t < at or t > at + 0.3 or _shot_moves.has(tag):
+				continue
+			_shot_moves[tag] = true
+			# The official who makes it: the plate umpire at home, else the nearest on the bases.
+			var u: Puppet = _scene.umpire
+			if c.base != 4:
+				var base := PlaySim.base_xy(c.base)
+				var best := INF
+				for b: Puppet in _scene.base_umpires:
+					var f := Field.to_field(b.position)
+					var d := Vector2(f.x - base.x, f.y - base.y).length()
+					if d < best:
+						best = d
+						u = b
+			var ahead := u.global_basis * Vector3(0.0, 0.0, -1.0)
+			_close.look_at_from_position(u.global_position + ahead * 5.0 + Vector3.UP * 1.3, u.global_position + Vector3.UP * 1.0)
+			_close.make_current()
+			_shoot(tag)
+			return
 
 
 func _catcher_close() -> void:

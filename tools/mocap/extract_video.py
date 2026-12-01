@@ -3,6 +3,7 @@ fielding, throwing, sliding, catching and umpiring motion that no free motion-ca
 has (the user, 2026-12-01: "take all the key poses out and use real motion").
 
     python tools/mocap/extract_video.py detect <video> <out.npz> [--start s] [--end s] [--pick x,y]
+    python tools/mocap/extract_video.py sheet <video> <out.png> [--count 24] [--start s] [--end s]
     python tools/mocap/extract_video.py overlay <video> <in.npz> <out.png> [--count 24]
     python tools/mocap/extract_video.py build <in.npz> <out.json> --slow 4 [--name n] [--kind fielding]
         [--side R] [--mirror] [--events catch=12.3,release=14.0] [--face 12.3] [--trim 11.5,15.2]
@@ -79,6 +80,7 @@ def detect(args):
     image_pts, world_pts, seen, times, change = [], [], [], [], []
     where = pick
     last_grey = None
+    crop = [float(v) for v in args.crop.split(",")]
     for f in range(first, last + 1):
         ok, bgr = cap.read()
         if not ok:
@@ -95,10 +97,11 @@ def detect(args):
             seen.append(seen[-1])
             times.append(f / fps)
             continue
-        result = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), int(f * 1000.0 / fps))
+        view = _to_view(rgb, crop, args.rotate, args.upscale)
+        result = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=view), int(f * 1000.0 / fps))
         best, best_d = None, 1e9
         for i, marks in enumerate(result.pose_landmarks):
-            pts = np.array([[m.x, m.y] for m in marks])
+            pts = _from_view(np.array([[m.x, m.y] for m in marks]), crop, args.rotate)
             centre = (pts[L_HIP] + pts[R_HIP]) * 0.5
             size = np.linalg.norm(pts[L_SHOULDER] - pts[L_ANKLE])
             d = np.linalg.norm(centre - where) if where is not None else -size
@@ -111,14 +114,71 @@ def detect(args):
             seen.append(False)
             continue
         marks = result.pose_landmarks[best]
-        image_pts.append(np.array([[m.x, m.y, m.visibility] for m in marks]))
-        world_pts.append(np.array([[m.x, m.y, m.z] for m in result.pose_world_landmarks[best]]))
+        flat = _from_view(np.array([[m.x, m.y] for m in marks]), crop, args.rotate)
+        image_pts.append(np.column_stack([flat, [m.visibility for m in marks]]))
+        world = np.array([[m.x, m.y, m.z] for m in result.pose_world_landmarks[best]])
+        # Turned back with the picture: the landmarks in metres are in the camera's axes.
+        if args.rotate == 90:
+            world[:, :2] = np.column_stack([world[:, 1], -world[:, 0]])
+        elif args.rotate == -90:
+            world[:, :2] = np.column_stack([-world[:, 1], world[:, 0]])
+        world_pts.append(world)
         seen.append(True)
         where = (image_pts[-1][L_HIP, :2] + image_pts[-1][R_HIP, :2]) * 0.5
     landmarker.close()
     np.savez(args.out, image=np.array(image_pts), world=np.array(world_pts), seen=np.array(seen),
              times=np.array(times), change=np.array(change), fps=fps, size=np.array([cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)]))
     print("extract_video: %d frames, %d with the player, %.2f-%.2f s" % (len(seen), sum(seen), times[0], times[-1]))
+
+
+def _to_view(rgb, crop, rotate, upscale):
+    """The part of the frame the landmarker is shown: cropped (fractions x0,y0,x1,y1), turned a
+    quarter (90 clockwise, -90 the other way: someone lying along the picture stood up, as the
+    landmarker finds people best) and enlarged."""
+    h, w = rgb.shape[:2]
+    view = rgb[int(crop[1] * h):int(crop[3] * h), int(crop[0] * w):int(crop[2] * w)]
+    if rotate == 90:
+        view = cv2.rotate(view, cv2.ROTATE_90_CLOCKWISE)
+    elif rotate == -90:
+        view = cv2.rotate(view, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    if upscale != 1.0:
+        view = cv2.resize(view, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC)
+    return np.ascontiguousarray(view)
+
+
+def _from_view(pts, crop, rotate):
+    """Points on the view (fractions of it) back on the whole frame (fractions of it)."""
+    x, y = pts[:, 0], pts[:, 1]
+    if rotate == 90:
+        x, y = y, 1.0 - x
+    elif rotate == -90:
+        x, y = 1.0 - y, x
+    return np.column_stack([crop[0] + x * (crop[2] - crop[0]), crop[1] + y * (crop[3] - crop[1])])
+
+
+def sheet(args):
+    """Frames spread over a stretch of a video in a grid, each with its time: to find the
+    moments worth extracting before running detect."""
+    cap = cv2.VideoCapture(args.video)
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    a = int(args.start * fps)
+    b = total - 1 if args.end < 0 else int(args.end * fps)
+    tiles = []
+    for i in range(args.count):
+        f = a + (b - a) * i // max(args.count - 1, 1)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+        ok, img = cap.read()
+        if not ok:
+            continue
+        img = cv2.resize(img, (320, int(320 * h / w)))
+        cv2.putText(img, "%.2f" % (f / fps), (5, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+        tiles.append(img)
+    while len(tiles) % 6:
+        tiles.append(np.zeros_like(tiles[0]))
+    cv2.imwrite(args.out, np.vstack([np.hstack(tiles[i:i + 6]) for i in range(0, len(tiles), 6)]))
+    print("extract_video: sheet %s, %.2f fps, %.1f s, %dx%d" % (args.out, fps, total / fps, w, h))
 
 
 def overlay(args):
@@ -214,6 +274,7 @@ def build(args):
     # Arms and legs found with little confidence (blurred in a fast throw, hidden behind the
     # body) are dropped and drawn between the frames either side.
     seen = data["image"][..., 2]
+    raw = _fill(world.copy())
     world = world.copy()
     limbs = [L_ELBOW, R_ELBOW, L_WRIST, R_WRIST, L_PINKY, R_PINKY, L_INDEX, R_INDEX, 21, 22, L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, L_HEEL, R_HEEL, L_TOE, R_TOE]
     hands = {L_ELBOW: [L_WRIST, L_PINKY, L_INDEX, 21], R_ELBOW: [R_WRIST, R_PINKY, R_INDEX, 22], L_WRIST: [L_PINKY, L_INDEX, 21], R_WRIST: [R_PINKY, R_INDEX, 22]}
@@ -223,8 +284,10 @@ def build(args):
         for k in hands.get(j, []):
             world[weak, k] = np.nan
     world = _fill_each(world)
+    # A landmark found with confidence in fewer than two frames is kept as found.
+    world = np.where(np.isnan(world), raw, world)
     # Only the frames that are new pictures (slow motion repeats each one several times).
-    fresh = data["change"] >= REPEAT if "change" in data else np.ones(len(times), bool)
+    fresh = data["change"] >= REPEAT if "change" in data and not args.every_frame else np.ones(len(times), bool)
     fresh[0] = True
     world, times = world[fresh], times[fresh]
     if args.trim:
@@ -282,6 +345,10 @@ def build(args):
     feet = {"L": [L_ANKLE, L_HEEL, L_TOE], "R": [R_ANKLE, R_HEEL, R_TOE]}
     low = {s: pts[:, ids, 1].min(axis=1) for s, ids in feet.items()}
     ground = np.minimum(low["L"], low["R"])
+    if args.ground_all:
+        # Lying (a slide, a dive): whatever of him is lowest is on the ground, a wrist's or knee's
+        # width above it (the landmarks are inside the body).
+        ground = np.minimum(ground, pts[:, :, 1].min(axis=1) - 0.04)
     ground = _smooth(ground, 0.03 / real)
     pts[..., 1] -= ground[:, None]
     for s in feet:
@@ -353,6 +420,15 @@ def main():
     d.add_argument("--end", type=float, default=-1.0)
     d.add_argument("--pick", default="")
     d.add_argument("--num", type=int, default=2)
+    d.add_argument("--crop", default="0,0,1,1")
+    d.add_argument("--rotate", type=int, default=0, choices=[0, 90, -90])
+    d.add_argument("--upscale", type=float, default=1.0)
+    sh = sub.add_parser("sheet")
+    sh.add_argument("video")
+    sh.add_argument("out")
+    sh.add_argument("--count", type=int, default=24)
+    sh.add_argument("--start", type=float, default=0.0)
+    sh.add_argument("--end", type=float, default=-1.0)
     o = sub.add_parser("overlay")
     o.add_argument("video")
     o.add_argument("npz")
@@ -364,6 +440,10 @@ def main():
     b.add_argument("--slow", type=float, default=1.0)
     b.add_argument("--fps", type=float, default=60.0)
     b.add_argument("--confidence", type=float, default=0.3)
+    # Every frame a new picture (footage at its own speed with someone nearly still, whose
+    # frames differ by less than REPEAT).
+    b.add_argument("--every-frame", action="store_true")
+    b.add_argument("--ground-all", action="store_true")
     b.add_argument("--kind", default="fielding")
     b.add_argument("--side", default="R")
     b.add_argument("--source", default="video")
@@ -374,7 +454,7 @@ def main():
     b.add_argument("--body-smooth", type=float, default=0.025)
     b.add_argument("--arm-smooth", type=float, default=0.0)
     args = ap.parse_args()
-    {"detect": detect, "overlay": overlay, "build": build}[args.cmd](args)
+    {"detect": detect, "sheet": sheet, "overlay": overlay, "build": build}[args.cmd](args)
 
 
 main()

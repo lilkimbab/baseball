@@ -130,7 +130,7 @@ var _ai_rng: Rng
 var _pitch_count := 0
 var _pitch_clock := -1.0
 ## Officials in the middle of a signal.
-var _signalling: Dictionary[Puppet, bool] = {}
+var _signalling: Dictionary[Puppet, StringName] = {}
 var _swing_clock := -1.0
 var _swing_lead := 0.11
 var _swing_height := 0.8
@@ -908,21 +908,43 @@ func _update_pointer() -> void:
 
 ## Poses an umpire making a call, or puts him back as he stands when `pose` is null. Only
 ## a change is applied, so the officials cost nothing while they stand still.
-func signal_call(u: Puppet, pose: PuppetPose) -> void:
-	if pose != null:
-		u.frame_time = _frame_time
-		u.apply(pose)
-		_signalling[u] = true
-	elif _signalling.has(u):
-		_signalling.erase(u)
+## An official's signal (&"strike", &"out", &"safe", &"foul", &"time", &"infield_fly",
+## &"home_run"), t seconds into it, or his set stance between them (kind &""). Recorded from
+## video when the pack has it (GestureMotion: umpire_<kind>, the stance umpire_set, held back
+## and forth), the key poses otherwise. A change from one to the other is eased.
+func signal_call(u: Puppet, kind: StringName, t: float = 0.0) -> void:
+	u.frame_time = _frame_time
+	var doing := kind if kind != &"" else &"set"
+	if _signalling.get(u, &"set") != doing:
+		u.ease_from_shown(SIGNAL_EASE)
+		_signalling[u] = doing
+	var lib := GestureMotion.shared()
+	var name := StringName("umpire_" + String(RECORDED_SIGNAL.get(doing, doing)))
+	if lib != null and lib.has(name):
+		# (Each at his own place in the stance: four officials swaying as one looked wound up.)
+		var at := t if kind != &"" else _umpire_clock + float(absi(u.get_instance_id()) % 997) * 0.01
+		u.apply_joints(lib.frame(name, at), lib.clips[name])
+	elif kind == &"":
 		u.apply(PuppetClips.umpire())
+	else:
+		u.apply(PuppetClips.umpire_signal(kind, t))
+	u.ease_step(_frame_time)
+
+
+## Which recording shows each call: a called strike is an out's hammer; time is called with
+## both hands up as a foul is.
+const RECORDED_SIGNAL := {&"strike": &"out", &"time": &"foul"}
+## Seconds a change between an official's stance and a call is eased over.
+const SIGNAL_EASE := 0.25
+## Time on the officials' stance (it plays on through everything).
+var _umpire_clock := 0.0
 
 
 func _pose_players() -> void:
 	# The plate umpire's right fist goes up for a called strike; a ball gets no signal.
 	var strike := state == State.RESULT and duel.result == PitchDuel.Result.CALLED_STRIKE
 	if not _umpire_busy():
-		signal_call(umpire, PuppetClips.umpire_signal(&"strike", state_time) if strike else null)
+		signal_call(umpire, &"strike" if strike else &"", state_time)
 	# The pitcher holds the ball until release and watches the plate; the batter watches the
 	# ball once it is on its way, and the pitcher's hand before that.
 	var ball_out := state == State.LIVE or state == State.RESULT
