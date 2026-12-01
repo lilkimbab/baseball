@@ -43,6 +43,10 @@ func _initialize() -> void:
 	if _args.has("pick") and not _args.has("tab"):
 		ShopScreen.picked = str(_args["pick"])
 		ShopScreen.picked_grade = int(str(_args.get("grade", "0")))
+	# --side player|club: the shop on that side (what is bought for the career's player or for
+	# the league club).
+	if _args.has("side"):
+		ShopScreen.destination = StringName(str(_args["side"]))
 	# --group <game|screen|sound|show>: the settings screen opens on that group.
 	if _args.has("group"):
 		SettingsScreen.group = str(_args["group"])

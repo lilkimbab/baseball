@@ -165,7 +165,47 @@ const MODELS := {"가벼운 배트": "light_bat", "묵직한 배트": "heavy_bat
 	"투수 글러브": "pitcher_glove", "로진백": "rosin"}
 const KIND_COLOURS := {"장비": Color(0.95, 0.55, 0.12), "훈련": Color(0.2, 0.78, 0.42), "구단": Color(1.0, 0.78, 0.25)}
 
-static var kind_filter := ""
+## Which side of the shop is open: what is bought for the 전설의 시작 player (&"player": gear and
+## training) or for the league club (&"club": its funds). The points are one purse for every
+## mode; what each item goes to was not said anywhere (the user, 2026-12-01: "I can't tell
+## whether what I buy applies to the league or to my legend"). Entering from a mode opens its
+## side (open_for); otherwise the side of the mode in progress.
+static var destination: StringName = &""
+
+
+## Opens the shop on one side: from the career screen the player's, from the league the club's.
+static func open_for(side: StringName) -> void:
+	destination = side
+	picked = ""
+	picked_grade = 0
+
+
+## The side shown: the one asked for, else the mode in progress (the player's when both or
+## neither are).
+static func side_shown() -> StringName:
+	if destination != &"":
+		return destination
+	if CareerSession.career == null and LeagueSession.season != null and LeagueSession.season.club != null:
+		return &"club"
+	return &"player"
+
+
+## Who gets what is bought on a side: the career player's name, the league club's name, or ""
+## when that mode is not in progress.
+static func receiver(side: StringName) -> String:
+	if side == &"club":
+		var s := LeagueSession.season
+		if s == null or s.club == null or not s.teams.has(s.my_team):
+			return ""
+		return s.teams[s.my_team].name
+	var c := CareerSession.career
+	if c == null or c.player == null:
+		return ""
+	return c.player.name
+
+
+static func side_of(item: Dictionary) -> StringName:
+	return &"club" if str(item["kind"]) == "구단" else &"player"
 
 
 static func model_of(item: Dictionary) -> String:
@@ -183,9 +223,23 @@ func build() -> void:
 	var left := UiKit.vbox(12)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(left)
-	left.add_child(UiKit.segmented(["", "장비", "훈련", "구단"], ["전체", "장비", "훈련", "구단 자금"], kind_filter, func(id: String) -> void:
-		kind_filter = id
+	var side_now := side_shown()
+	var mine := receiver(&"player")
+	var ours := receiver(&"club")
+	left.add_child(UiKit.segmented(["player", "club"], ["내 선수" + (" · " + mine if mine != "" else ""), "내 구단" + (" · " + ours if ours != "" else "")], String(side_now), func(id: String) -> void:
+		destination = StringName(id)
+		picked = ""
+		picked_grade = 0
+		message = ""
 		refresh()))
+	# What this side is for, and who gets it.
+	var who := mine if side_now == &"player" else ours
+	var note := ""
+	if side_now == &"player":
+		note = "장비와 특별 훈련은 전설의 시작의 %s 선수에게 적용됩니다" % who if who != "" else "장비와 특별 훈련은 전설의 시작 선수에게 적용됩니다. 지금은 진행 중인 전설의 시작이 없습니다"
+	else:
+		note = "구단 운영 자금은 리그 모드의 %s 구단 포인트가 됩니다 (스카우트 레벨 업, 새 후보 보고서)" % who if who != "" else "구단 운영 자금은 리그 모드 구단의 포인트가 됩니다. 지금은 진행 중인 리그가 없습니다"
+	left.add_child(UiKit.label(note + "  ·  포인트는 모든 모드가 함께 씁니다", 16, UiTheme.INK if who != "" else UiTheme.DIM, 600))
 	var p := panel("", "", left, 0.0, "")
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var scroll := UiKit.scroll()
@@ -204,11 +258,15 @@ func build() -> void:
 		(grades[item["base"]] as Array).append(item)
 	for base: String in grades:
 		var family: Array = grades[base]
-		if kind_filter != "" and str(family[0]["kind"]) != kind_filter:
+		if side_of(family[0]) != side_now:
+			continue
+		# Only what his own player can use (a batter's shelf without the pitchers' things).
+		var c := CareerSession.career
+		if side_now == &"player" and c != null and (str(family[0].get("field", "")) == "pitching") != c.is_pitcher():
 			continue
 		grid.add_child(_card(family, base == picked))
 	var side := panel("", "", columns, 560.0, "")
-	if grades.has(picked):
+	if grades.has(picked) and side_of((grades[picked] as Array)[0]) == side_now:
 		var family: Array = grades[picked]
 		_detail(side, family[clampi(picked_grade, 0, family.size() - 1)], family)
 	else:
@@ -288,7 +346,7 @@ func _art_tile(item: Dictionary, height: float, faded: bool, turning: bool = fal
 func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 	var points := UiKit.hbox(8)
 	side.body.add_child(points)
-	points.add_child(UiKit.label("보유 포인트", 18, UiTheme.DIM, 600))
+	points.add_child(UiKit.label("보유 포인트 (모든 모드 공통)", 18, UiTheme.DIM, 600))
 	points.add_child(UiKit.spacer(0.0, 0.0, true))
 	points.add_child(GradeCoin.make("P", 28.0))
 	points.add_child(UiKit.number("%d" % Profile.points, 34, UiTheme.ACCENT))
@@ -318,7 +376,10 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 		side.body.add_child(UiKit.label(why, 18, UiTheme.RED if why.begins_with("포인트") else UiTheme.DIM, 600))
 	if message != "":
 		side.body.add_child(UiKit.label(message, 18, UiTheme.ACCENT, 600))
-	var b := UiKit.button("구매  ·  %d P" % int(chosen["price"]) if int(chosen["grade"]) != SIGNATURE else "받기", func() -> void:
+	# The button says who gets it.
+	var to := receiver(side_of(chosen))
+	var for_whom := ("%s 선수에게  ·  " % to if side_of(chosen) == &"player" else "%s 구단에  ·  " % to) if to != "" else ""
+	var b := UiKit.button(for_whom + ("구매  ·  %d P" % int(chosen["price"]) if int(chosen["grade"]) != SIGNATURE else "받기"), func() -> void:
 		message = buy(str(chosen["id"]))
 		refresh(), "shopping-cart", "gold")
 	b.add_theme_font_size_override("font_size", 26)
@@ -327,7 +388,7 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 	# Gear for the career's player may be paid from his salary instead (CareerMoney).
 	if str(chosen["id"]).begins_with("gear:") and int(chosen["grade"]) != SIGNATURE and CareerSession.career_season != null and CareerSession.career != null:
 		var with_money := problem(chosen, true)
-		var m := UiKit.button("보유 금액으로 구매  ·  %s 원" % FreeAgency.money(money_price(chosen)), func() -> void:
+		var m := UiKit.button("%s 선수의 보유 금액으로  ·  %s 원" % [to, FreeAgency.money(money_price(chosen))], func() -> void:
 			message = buy(str(chosen["id"]), true)
 			refresh(), "coins", "button")
 		m.add_theme_font_size_override("font_size", 20)

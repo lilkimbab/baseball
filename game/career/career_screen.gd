@@ -1185,7 +1185,9 @@ func _build_money(cs: CareerSeason) -> void:
 		right.body.add_child(UiKit.label("보유한 장비가 없습니다.", 15, UiTheme.DIM, 500))
 	for name: String in c.gear:
 		right.body.add_child(UiKit.label("%s  ·  %s" % [name, str(RATING_NAMES.get(c.gear[name], c.gear[name]))], 15, UiTheme.INK, 600))
-	right.body.add_child(UiKit.button("상점으로", func() -> void: go("res://ui/shop_screen.tscn"), "storefront"))
+	right.body.add_child(UiKit.button("상점으로", func() -> void:
+		ShopScreen.open_for(&"player")
+		go("res://ui/shop_screen.tscn"), "storefront"))
 
 
 ## One grade of an investment: its name, price and effect, and the way to take it.

@@ -1260,6 +1260,10 @@ func _build_scout(s: Season, team: Team) -> void:
 		refresh(), "arrows-clockwise")
 	report.disabled = s.club.reported_today or s.club.points < report_price
 	desk.add_child(report)
+	# More club points: the shop's club side (bought with the points every mode shares).
+	desk.add_child(UiKit.button("구단 자금 사기", func() -> void:
+		ShopScreen.open_for(&"club")
+		go(Screen.SHOP), "storefront"))
 	_build_picked(columns, "scout", picked, s, team)
 
 

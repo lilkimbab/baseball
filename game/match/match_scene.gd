@@ -3061,6 +3061,8 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	if m != null:
 		match m.kind:
 			PlayMoves.Kind.THROW:
+				if _recorded_throw(p, here, t, m):
+					return &"throw"
 				_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)), QUICK_TURN)
 				p.apply(PuppetClips.throw_styled(t - m.time, m.style))
 				return &"throw"
@@ -3113,6 +3115,8 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				# The first baseman takes a throw on the bag with a stretch toward it.
 				if key == "F:1B" and Vector2(m.at.x, m.at.y).distance_to(PlaySim.base_xy(1)) < PlaySim.STRETCH_REACH + 0.4 and m.at.z > 0.6:
 					var reach := smoothstep(-0.3, -0.05, t - m.time) * (1.0 - smoothstep(0.1, 0.25, t - m.time))
+					if _recorded_stretch(p, t - m.time, _yaw_toward(Vector2.ZERO, from), _ball_at(tl, t), m.at, reach):
+						return &"stretch"
 					catch_at(p, PuppetClips.first_base_stretch(), p.to_local(Field.to_world(_ball_at(tl, t))), reach)
 					return &"stretch"
 				# On the run his legs keep running under the catch. His glove goes to where the ball
@@ -3184,6 +3188,79 @@ func _recorded_fielding(p: Puppet, tl: PlayTimeline, key: String, t: float) -> b
 		_show_fielding(p, tl, key, t, c, r if fit["throws"] else null, fit)
 		return true
 	return false
+
+
+## The first baseman's stretch for a throw, recorded from video (GestureMotion
+## first_base_stretch: one foot on the bag, the other lunging, the glove low and out), held at
+## its deepest at the catch and turned so the lunge goes toward the throw; the glove is then
+## drawn to the ball as in catch_at. dt is seconds from the catch, facing the heading toward the
+## thrower, ball where the ball is now and taken where it is caught. False when there is no
+## such recording.
+func _recorded_stretch(p: Puppet, dt: float, facing: float, ball: Vector3, taken: Vector3, reach: float) -> bool:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"first_base_stretch"):
+		return false
+	var clip := lib.clips[&"first_base_stretch"]
+	var at := clip.event(&"catch")
+	var deepest := clip.sample(at)
+	var lunge := FieldingMotion.heading(deepest[&"LeftFoot"] - deepest[&"RightFoot"])
+	_turn(p, facing - lunge, QUICK_TURN)
+	p.frame_time = _frame_time
+	var frame := clip.sample(clampf(at + dt, 0.0, at + STRETCH_HOLD))
+	p.apply_joints(frame, clip)
+	if reach > 0.0:
+		var size := (p.upper_arm + p.lower_arm) / clip.arm_length
+		var target := p.to_local(Field.to_world(ball))
+		var moved := Vector3.ZERO
+		for pass_i: int in 2:
+			var miss := (target - p.glove_pocket()) / size
+			moved += miss
+			frame[&"LeftHand"] += miss
+			p.apply_joints(frame, clip)
+		# What the arm cannot make up the body does, over toward the ball on the ground (as
+		# catch_at: recorded low, the stretch's glove fell 0.6 m short of a chest-high throw).
+		# (Toward where it is taken, not the ball in flight: following that, the body swung 0.4 m
+		# in a frame as the ball came past.)
+		var left := Field.to_world(taken) - p.global_transform * p.glove_pocket()
+		var over := Vector3(left.x, 0.0, left.z).limit_length(STRETCH_SHIFT) * reach
+		if over.length() > 0.01:
+			p.position += over
+			for pass_i: int in 2:
+				var miss := (p.to_local(Field.to_world(ball)) - p.glove_pocket()) / size
+				moved += miss
+				frame[&"LeftHand"] += miss
+				p.apply_joints(frame, clip)
+		frame[&"LeftHand"] -= moved * (1.0 - reach)
+		p.apply_joints(frame, clip)
+	return true
+
+
+## How long (s) past its deepest point the recorded stretch goes on before it is held (after it
+## the man in the video came off the bag to throw), and the most (m) the body goes over toward
+## the ball.
+const STRETCH_HOLD := 0.08
+const STRETCH_SHIFT := 0.7
+
+
+## An outfielder's long throw with a crow hop, recorded from video (GestureMotion
+## throw_crow_hop): the hop, the arm back and the throw, its release on the play's, turned so
+## the stride at the release points at the target. Played where he stands (the 1.4 m the
+## recording hops forward would have to be given back after it, a slide back). False when there
+## is no such recording or this is another kind of throw.
+func _recorded_throw(p: Puppet, here: Vector2, t: float, m: PlayMoves.Moment) -> bool:
+	if m.style != &"crow_hop":
+		return false
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"throw_crow_hop"):
+		return false
+	var clip := lib.clips[&"throw_crow_hop"]
+	var release := clip.event(&"release")
+	var at_release := clip.sample(release)
+	var stride := FieldingMotion.heading(at_release[&"LeftFoot"] - at_release[&"RightFoot"])
+	_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)) - stride, QUICK_TURN)
+	p.frame_time = _frame_time
+	p.apply_joints(clip.sample(release + t - m.time), clip)
+	return true
 
 
 ## Who fields ground balls with the recording, the highest (m) a ball may be taken with it,
