@@ -17,6 +17,7 @@ var games := 36
 var rules: CareerRules
 var _clubs: Array[Team] = []
 var _start: GameButton
+var _start_why: Label
 
 
 func setup() -> void:
@@ -161,6 +162,10 @@ func build() -> void:
 			refresh())
 		where.body.add_child(table)
 	choices("프로 시즌 길이", ["36", "72", "144"], ["36경기", "72경기", "144경기"], str(games), func(v: String) -> void: games = int(v), where.body)
+	# What still stands in the way, over the button (it was a tooltip only: the design review,
+	# 2026-12-01).
+	_start_why = UiKit.label("", 16, UiTheme.ORANGE, 600)
+	where.body.add_child(_start_why)
 	_start = UiKit.button("전설의 시작", begin, "play", "primary")
 	_start.add_theme_font_size_override("font_size", 26)
 	where.body.add_child(_start)
@@ -170,8 +175,16 @@ func build() -> void:
 func _update_start() -> void:
 	if _start != null and is_instance_valid(_start):
 		var where := school_id if start_kind == "school" else team_id
-		_start.disabled = where == "" or spec.name.strip_edges() == ""
-		_start.tooltip_text = ("이름을 입력하고 학교를 선택하세요" if start_kind == "school" else "이름을 입력하고 구단을 선택하세요") if _start.disabled else ""
+		var missing := PackedStringArray()
+		if spec.name.strip_edges() == "":
+			missing.append("이름을 입력하세요")
+		if where == "":
+			missing.append("학교를 선택하세요" if start_kind == "school" else "구단을 선택하세요")
+		_start.disabled = not missing.is_empty()
+		_start.tooltip_text = " · ".join(missing)
+		if _start_why != null and is_instance_valid(_start_why):
+			_start_why.text = " · ".join(missing)
+			_start_why.visible = not missing.is_empty()
 
 
 ## Starts the career with the choices made (also used by tests).

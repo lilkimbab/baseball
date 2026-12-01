@@ -59,7 +59,10 @@ const COLD_SPOT_TAKE := 0.7
 ## from the four-seamer he expects (a two-seamer's sink). (Carrying its path on from a point
 ## 0.15-0.2 s out, as at first, left too little of a slider unseen: the batters put the bat on 85%
 ## of their chases.)
-const UNSEEN_UNREAD := Vector2(0.42, 0.30)
+## (0.42-0.30 before the pitches were fitted to the real ones, 2026-12-01: then a slider broke
+## twice as far as a real one and a changeup had no wake; with the real breaks those shares had
+## the league hitting .248 with 21% strikeouts, against .262 and 19.8%.)
+const UNSEEN_UNREAD := Vector2(0.32, 0.23)
 const UNSEEN_READ := 0.05
 const UNSEEN_FASTBALL := 0.3
 const SPIN_READ := Vector2(0.2, 0.55)
@@ -75,7 +78,8 @@ const OFFSPEED_READ := 0.5
 ## lesser ride looked like more of a drop than it had, he swung under it, and the batted balls
 ## went up (17-20 degrees, a third on the ground; 2026-11-29): a change-up or a slider dies under
 ## a fastball's line, and is topped or missed over.
-const FASTBALL_RIDE := 0.45
+## (0.40 since the pitches were fitted to the real ones, 2026-12-01: the four-seamer's 15.8 in.)
+const FASTBALL_RIDE := 0.40
 ## The break he did not see moves the bat off the ball as a person's aiming error does
 ## (SwingModel.error_scale): a few centimetres hardly (he tops it), a pitch that dives out of his
 ## swing in full (he misses over it). Scaled like the rest of his misread, the breaking balls were

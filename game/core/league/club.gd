@@ -213,7 +213,9 @@ func release(player_id: String, team: Team, rules: ClubRules, from_squad: bool =
 	for i: int in team.players.size():
 		if team.players[i].id == player_id:
 			team.players.remove_at(i)
-			traits.erase(player_id)
+			# The trait he wore goes back to the bag (it was lost with him: the design review,
+			# 2026-12-01, asked what a release takes away).
+			unequip(player_id)
 			points += int(rules.points.get("release", 0))
 			return true
 	return false

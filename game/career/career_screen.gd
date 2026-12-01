@@ -16,6 +16,10 @@ const CAREER_TABS: Array[Array] = [["home", "오늘"], ["growth", "성장"], ["m
 
 var message := ""
 var _tab := "home"
+## The pitch picked in the pitch shop; whether one of his own is laid over it, and which.
+var _pitch_pick: StringName = &""
+var _pitch_compare := false
+var _pitch_against: StringName = &""
 
 
 func setup() -> void:
@@ -388,7 +392,7 @@ func _build_numbers(parent: Control, cs: CareerSeason) -> void:
 	var gp := UiKit.hbox(0)
 	p.body.add_child(gp)
 	for field: String in fields:
-		var f := UiKit.figure("%d" % roundi(float(c.gp.get(field, 0.0))), FIELD_NAMES[field], tint, 30)
+		var f := UiKit.figure("%d" % Growth.spendable(c, field), FIELD_NAMES[field], tint, 30)
 		f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gp.add_child(f)
 	p.body.add_child(UiKit.button("성장 탭으로", func() -> void:
@@ -398,6 +402,15 @@ func _build_numbers(parent: Control, cs: CareerSeason) -> void:
 	# His season where he plays now, in big figures.
 	var book: StatBook = cs.season.book if c.first_team else cs.futures_book
 	p.body.add_child(CenteredPanel.section("%s 시즌 기록" % ("고교" if cs.season.school else ("1군" if c.first_team else "2군"))))
+	# Before his first game there: a line saying so, not six tiles of dashes (the design review,
+	# 2026-12-01).
+	var q: PitchingLine = book.pitching.get(c.player.id)
+	var b: BattingLine = book.batting.get(c.player.id)
+	if (c.is_pitcher() and (q == null or q.games == 0)) or (not c.is_pitcher() and (b == null or b.games == 0)):
+		var none := UiKit.label("아직 이 시즌 출전 기록이 없습니다. 첫 경기를 치르면 여기에 쌓입니다.", 16, UiTheme.DIM, 500)
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		p.body.add_child(none)
+		return
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 8)
@@ -447,7 +460,7 @@ func _build_growth(cs: CareerSeason) -> void:
 			p.body.add_child(head)
 			head.add_child(UiKit.icon(FIELD_ICONS[field], 22.0, tint))
 			head.add_child(UiKit.label(FIELD_NAMES[field], 19, Color.WHITE, 700))
-			head.add_child(UiKit.latin("%d GP" % roundi(have), 18, tint, true))
+			head.add_child(UiKit.latin("%d GP" % Growth.spendable(c, field), 18, tint, true))
 		var ratings: PackedStringArray = cs.rules.ratings[field] if cs.rules.ratings.has(field) else PackedStringArray()
 		for rating: String in ratings:
 			var row := UiKit.hbox(10)
@@ -463,14 +476,23 @@ func _build_growth(cs: CareerSeason) -> void:
 			else:
 				row.add_child(StatBar.make(str(RATING_NAMES.get(rating, rating)), value))
 			var top := value >= Growth.TOP
-			var price := Growth.cost(c, rating, cs.rules)
-			var up := UiKit.button("최고" if top else "+ %d" % ceili(price), func() -> void:
+			var price := Growth.price(c, rating, cs.rules)
+			var can := not top and Growth.spendable(c, field) >= price
+			# What the raise makes it, then what it costs: the button's number is a cost, not a
+			# gain (it read "+ 61" beside a 72, as if it added 61: the design review, 2026-12-01).
+			if not top:
+				var next := Growth.after_raise(c, rating)
+				var to := "→ %.1f" % next if rating == "velocity" else "→ %d" % roundi(UiTheme.shown(next))
+				var arrow := UiKit.number(to, 20, UiTheme.GREEN if can else UiTheme.DIM)
+				arrow.custom_minimum_size.x = 76.0
+				row.add_child(arrow)
+			var up := UiKit.button("최고" if top else "%d GP" % price, func() -> void:
 				Growth.raise(c, rating, cs.rules)
-				refresh(), "", "primary" if have >= price and not top else "")
-			up.disabled = top or have < price
-			up.custom_minimum_size = Vector2(96.0, 46.0)
+				refresh(), "", "primary" if can else "")
+			up.disabled = not can
+			up.custom_minimum_size = Vector2(112.0, 46.0)
 			up.add_theme_font_size_override("font_size", 20)
-			up.tooltip_text = "이미 최고치입니다" if top else "성장 포인트 %d 사용" % ceili(price)
+			up.tooltip_text = "이미 최고치입니다" if top else ("성장 포인트 %d 사용" % price if can else "성장 포인트가 %d 부족합니다" % (price - Growth.spendable(c, field)))
 			row.add_child(up)
 		if c.is_pitcher():
 			p.body.add_child(UiKit.rule())
@@ -506,10 +528,11 @@ func _growth_card(parent: Control, cs: CareerSeason) -> void:
 	var tiles := UiKit.hbox(8)
 	p.body.add_child(tiles)
 	var bonus := roundi((CareerMoney.growth_share(cs) - 1.0) * 100.0)
-	var points := 0.0
+	# (A total over fields, which are each spent apart: named so, not as what one button can use.)
+	var points := 0
 	for field: String in c.gp:
-		points += float(c.gp[field])
-	for pair: Array in [["%d" % roundi(points), "보유 GP"], ["+%d%%" % bonus if bonus > 0 else "없음", "트레이닝"]]:
+		points += Growth.spendable(c, field)
+	for pair: Array in [["%d" % points, "GP 합계 (분야별 사용)"], ["+%d%%" % bonus if bonus > 0 else "없음", "트레이닝"]]:
 		var t := UiKit.tile(str(pair[0]), str(pair[1]), 0.0, 24)
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tiles.add_child(t)
@@ -589,7 +612,7 @@ func _build_pitch_shop(cs: CareerSeason) -> void:
 	var head := UiKit.hbox(8)
 	p.body.add_child(head)
 	var gp := float(c.gp.get("pitching", 0.0))
-	var tiles: Array = [["%d GP" % roundi(gp), "보유 투구 포인트"], ["%d / %d" % [c.player.pitching.arsenal.size(), cs.rules.max_pitches], "보유 구종"]]
+	var tiles: Array = [["%d GP" % Growth.spendable(c, "pitching"), "보유 투구 포인트"], ["%d / %d" % [c.player.pitching.arsenal.size(), cs.rules.max_pitches], "보유 구종"]]
 	if not cs.season.school:
 		tiles.append([FreeAgency.money(c.money) + " 원", "보유 금액"])
 	for pair: Array in tiles:
@@ -605,61 +628,206 @@ func _build_pitch_shop(cs: CareerSeason) -> void:
 	if learn.is_empty():
 		p.body.add_child(UiKit.heading("구종을 최대 %d개까지 익혔습니다" % cs.rules.max_pitches, 22, UiTheme.DIM))
 		return
+	# The pitches to learn as cards on the left; the one picked on the right, its flight drawn
+	# beside his own fastball, and the ways to learn it (the design review, 2026-12-01: the
+	# payment buttons repeated on every card were what one saw first).
+	if _pitch_pick == &"" or not learn.has(_pitch_pick):
+		_pitch_pick = learn[0]
+	var split := UiKit.hbox(16)
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p.body.add_child(split)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	p.body.add_child(scroll)
+	split.add_child(scroll)
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = 3
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
 	scroll.add_child(grid)
 	var fastball := c.player.pitching.fastball_speed()
 	for id: StringName in learn:
 		var t: PitchType = catalog.get(id)
-		var well := UiKit.well(12.0)
-		well.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(well)
-		var box := UiKit.vbox(6)
-		well.add_child(box)
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(0.0, 96.0)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.focus_mode = Control.FOCUS_NONE
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(1.0, 1.0, 1.0, 0.11 if state == "hover" else 0.05)
+			if state == "focus":
+				box.bg_color = Color(0, 0, 0, 0)
+			box.set_corner_radius_all(6)
+			if id == _pitch_pick:
+				box.set_border_width_all(3)
+				box.border_color = UiTheme.BRAND
+			card.add_theme_stylebox_override(state, box)
+		card.pressed.connect(func() -> void:
+			_pitch_pick = id
+			# (Weighed against the pitch of his most like it, picked again for this one.)
+			_pitch_against = &""
+			refresh())
+		grid.add_child(card)
+		var inside := UiKit.vbox(4)
+		inside.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inside.offset_left = 12.0
+		inside.offset_right = -12.0
+		inside.offset_top = 10.0
+		card.add_child(inside)
 		var top := UiKit.hbox(8)
-		box.add_child(top)
-		var name := UiKit.heading(t.label if t != null else String(id), 22)
+		inside.add_child(top)
+		var name := UiKit.heading(t.label if t != null else String(id), 20)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(name)
 		if t != null:
 			top.add_child(UiKit.badge(str(FAMILY_NAMES.get(t.family, "")), FAMILY_COLOURS.get(t.family, UiTheme.DIM)))
-			var speed := t.speed_kmh + (fastball - 145.0) * 0.8
-			box.add_child(UiKit.latin("예상 %d km/h  ·  %s rpm" % [roundi(speed), str(roundi(t.spin_rpm))], 16, UiTheme.INK))
-		var note := UiKit.label(str(PITCH_NOTES.get(id, "")), 14, UiTheme.DIM, 500)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		note.custom_minimum_size.y = 40.0
-		box.add_child(note)
-		var buy := UiKit.hbox(8)
-		box.add_child(buy)
-		var label := t.label if t != null else String(id)
-		var with_points := UiKit.button("%d GP" % roundi(cs.rules.new_pitch_gp), func() -> void:
-			if PitchEvolution.learn(c, id, cs.rules, catalog):
-				message = "%s을(를) 익혔습니다." % label
-			refresh(), "", "")
-		with_points.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		with_points.custom_minimum_size.y = 42.0
-		with_points.add_theme_font_size_override("font_size", 18)
-		with_points.disabled = gp < cs.rules.new_pitch_gp
-		with_points.tooltip_text = "투구 포인트가 부족합니다" if with_points.disabled else "투구 포인트로 익힙니다"
-		buy.add_child(with_points)
-		if not cs.season.school:
-			var lesson := UiKit.button("%s 원" % FreeAgency.money(CareerContract.LESSON_PRICE), func() -> void:
-				if CareerContract.lesson(cs, id):
-					message = "%s 레슨을 받아 새 구종을 익혔습니다." % label
-				refresh(), "", "gold")
-			lesson.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lesson.custom_minimum_size.y = 42.0
-			lesson.add_theme_font_size_override("font_size", 18)
-			lesson.disabled = c.money < CareerContract.LESSON_PRICE
-			lesson.tooltip_text = "보유 금액이 부족합니다" if lesson.disabled else "투구 아카데미 레슨을 받습니다"
-			buy.add_child(lesson)
+			inside.add_child(UiKit.latin("예상 %d km/h" % roundi(_learn_speed(t, fastball)), 16, UiTheme.INK))
+		for n: Node in inside.find_children("*", "Control", true, false):
+			(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pitch_detail(split, cs, catalog.get(_pitch_pick), _pitch_pick, gp)
+
+
+## The pitch picked to learn: its flight beside his fastball's, what it does, and the two ways to
+## learn it.
+func _pitch_detail(parent: Control, cs: CareerSeason, t: PitchType, id: StringName, gp: float) -> void:
+	var c := cs.career
+	var catalog := cs.season.catalog
+	var side := UiKit.vbox(10)
+	side.custom_minimum_size.x = 620.0
+	parent.add_child(side)
+	var label := t.label if t != null else String(id)
+	var head := UiKit.hbox(10)
+	side.add_child(head)
+	var name := UiKit.heading(label, 30)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name)
+	if t != null:
+		head.add_child(UiKit.badge(str(FAMILY_NAMES.get(t.family, "")), FAMILY_COLOURS.get(t.family, UiTheme.DIM)))
+		# What this pitch is, first: its speed, which way it bends, its one flight drawn large. A
+		# pitch of his own beside it only when asked, the one he would weigh it against picked
+		# first (the user, 2026-12-01: "not every pitch needs a comparison — a curve on its own
+		# is enough for a first breaking ball; compare when torn between two, and not always
+		# against the four-seamer").
+		var throws_left := c.player.throws == &"L"
+		var speed := _learn_speed(t, c.player.pitching.fastball_speed())
+		var new_type := AiPitcher.own_type(c.player, t, speed, 50.0)
+		var new_flight := PitchPathView.flight(new_type, throws_left)
+		var new_path := PitchPathView.points(new_flight)
+		var new_colour := UiTheme.pitch_color(t.family) if t.family != &"fastball" else UiTheme.GOLD
+		var own := AiPitcher.options_for(c.player, catalog)
+		var other: PitchType = null
+		if _pitch_compare:
+			for o: AiPitcher.Option in own:
+				if o.type.id == _pitch_against:
+					other = o.type
+			if other == null and not own.is_empty():
+				other = _likely_rival(t, own)
+				_pitch_against = other.id if other != null else &""
+		var view := PitchPathView.new()
+		view.custom_minimum_size = Vector2(0.0, 300.0)
+		view.paths = [{"points": new_path, "colour": new_colour, "label": label}]
+		view.marks = [{"movement": new_flight.movement * 100.0, "colour": new_colour, "label": label, "picked": true}]
+		var other_flight: PitchFlight = null
+		if other != null:
+			other_flight = PitchPathView.flight(other, throws_left)
+			view.paths.push_front({"points": PitchPathView.points(other_flight), "colour": Color(0.85, 0.85, 0.88), "label": other.label})
+			view.marks.push_front({"movement": other_flight.movement * 100.0, "colour": Color(0.85, 0.85, 0.88), "label": "내 " + other.label})
+		side.add_child(view)
+		# The pitch itself in three lines: speed and time to the plate, which way the spin moves it.
+		var across := new_flight.movement.x * 100.0 * (-1.0 if throws_left else 1.0)
+		var up := new_flight.movement.y * 100.0
+		var facts := PackedStringArray()
+		facts.append("예상 %d km/h · 플레이트까지 %.2f초" % [roundi(speed), new_flight.flight_time])
+		facts.append("회전이 만드는 움직임: 옆으로 %d cm (%s), %s %d cm" % [absi(roundi(across)), "글러브 쪽" if across > 0.0 else "팔 쪽", "위로" if up >= 0.0 else "아래로", absi(roundi(up))])
+		for line: String in facts:
+			side.add_child(UiKit.label(line, 18, UiTheme.INK, 600))
+		# Beside his own pitch, on asking: the button, then which of his to lay over it.
+		var compare := UiKit.hbox(8)
+		side.add_child(compare)
+		var toggle := UiKit.button("비교 닫기" if _pitch_compare else "내 구종과 비교", func() -> void:
+			_pitch_compare = not _pitch_compare
+			refresh(), "arrows-left-right")
+		toggle.disabled = own.is_empty()
+		compare.add_child(toggle)
+		if _pitch_compare and other != null:
+			var ids: Array = []
+			var words: Array = []
+			for o: AiPitcher.Option in own:
+				ids.append(String(o.type.id))
+				words.append(o.type.label)
+			compare.add_child(UiKit.segmented(ids, words, String(other.id), func(pick: String) -> void:
+				_pitch_against = StringName(pick)
+				refresh()))
+			for line: String in _compare_lines(label, new_flight, speed, other, other_flight, throws_left):
+				var l := UiKit.label(line, 17, Color(0.85, 0.85, 0.88), 600)
+				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				side.add_child(l)
+	var note := UiKit.label(str(PITCH_NOTES.get(id, "")), 15, UiTheme.DIM, 500)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	side.add_child(note)
+	side.add_child(UiKit.spacer(0.0, 0.0, true))
+	var buy := UiKit.hbox(8)
+	side.add_child(buy)
+	var with_points := UiKit.button("투구 포인트로 익히기 · %d GP" % roundi(cs.rules.new_pitch_gp), func() -> void:
+		if PitchEvolution.learn(c, id, cs.rules, catalog):
+			message = "%s을(를) 익혔습니다." % label
+		refresh(), "", "primary")
+	with_points.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	with_points.custom_minimum_size.y = 48.0
+	with_points.add_theme_font_size_override("font_size", 18)
+	with_points.disabled = gp < cs.rules.new_pitch_gp
+	with_points.tooltip_text = "투구 포인트가 부족합니다" if with_points.disabled else "투구 포인트로 익힙니다"
+	buy.add_child(with_points)
+	if not cs.season.school:
+		var lesson := UiKit.button("레슨 · %s 원" % FreeAgency.money(CareerContract.LESSON_PRICE), func() -> void:
+			if CareerContract.lesson(cs, id):
+				message = "%s 레슨을 받아 새 구종을 익혔습니다." % label
+			refresh(), "", "gold")
+		lesson.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lesson.custom_minimum_size.y = 48.0
+		lesson.add_theme_font_size_override("font_size", 18)
+		lesson.disabled = c.money < CareerContract.LESSON_PRICE
+		lesson.tooltip_text = "보유 금액이 부족합니다" if lesson.disabled else "투구 아카데미 레슨을 받습니다"
+		buy.add_child(lesson)
+
+
+## The pitch of his own a new one is most likely weighed against: one of the same kind and role
+## (a sweeper against his slider, a two-seamer against his four-seamer), for a change of pace
+## his fastball, else his first pitch.
+static func _likely_rival(t: PitchType, own: Array[AiPitcher.Option]) -> PitchType:
+	var by_family := {}
+	for o: AiPitcher.Option in own:
+		if not by_family.has(o.type.family):
+			by_family[o.type.family] = o.type
+	if t.family == &"offspeed" and by_family.has(&"fastball"):
+		return by_family[&"fastball"]
+	if by_family.has(t.family):
+		return by_family[t.family]
+	return own[0].type if not own.is_empty() else null
+
+
+## The two pitches side by side in words: the speed and the time it gives a batter waiting on
+## the other, how much more or less it bends each way, and how far apart they look where he
+## decides.
+static func _compare_lines(label: String, f: PitchFlight, speed: float, other: PitchType, of: PitchFlight, throws_left: bool) -> PackedStringArray:
+	var out := PackedStringArray()
+	var side := -1.0 if throws_left else 1.0
+	var dv := speed - other.speed_kmh
+	var dt := f.flight_time - of.flight_time
+	out.append("내 %s보다 %d km/h %s · 같은 타이밍을 기다리는 타자에게 %.2f초 %s 도착" % [other.label, absi(roundi(dv)), "느림" if dv < 0.0 else "빠름", absf(dt), "늦게" if dt > 0.0 else "일찍"])
+	var dx := (f.movement.x - of.movement.x) * 100.0 * side
+	var dy := (f.movement.y - of.movement.y) * 100.0
+	out.append("옆으로 %d cm 더 %s, 위아래로 %d cm 더 %s" % [absi(roundi(dx)), "글러브 쪽" if dx > 0.0 else "팔 쪽", absi(roundi(dy)), "떠오름" if dy > 0.0 else "떨어짐"])
+	if absf(dx) < 8.0 and absf(dy) < 8.0 and absf(dv) < 5.0:
+		out.append("움직임과 구속이 내 %s와 비슷해 역할이 겹칩니다" % other.label)
+	return out
+
+
+## The speed a new pitch would have for him: the pitch's own, moved with his fastball.
+static func _learn_speed(t: PitchType, fastball: float) -> float:
+	return t.speed_kmh + (fastball - 145.0) * 0.8
 
 
 ## His records: each season's line (first team and second), his first-team

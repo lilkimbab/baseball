@@ -1,53 +1,63 @@
 {
   "format": 1,
-  "note": "Reference values for a right-handed, over-the-top delivery. tilt_deg is the direction of the Magnus force seen by the catcher: 0 = up, +90 = toward first base. Left-handers mirror it. Types marked evolved are reached only by the career mode's pitch evolution: a four-seam with more spin and ride, a slider thrown harder, a curve with more spin, a changeup with more fade (A: typical Statcast values for such pitches). Added 2026-11-23 (the user: more of the pitches really thrown): sinker, forkball, knuckle curve, slurve, screwball, knuckleball ('knuckle': the flutter of a ball thrown nearly without spin, m/s², PitchDuel); the circle change is thrown from the start by some as well as reached by evolving a changeup.",
+  "note": "Reference values for a right-handed, over-the-top delivery. tilt_deg is the direction of the Magnus force seen by the catcher: 0 = up, +90 = toward first base. Left-handers mirror it. Types marked evolved are reached only by the career mode's pitch evolution: a four-seam with more spin and ride, a slider thrown harder, a curve with more spin, a changeup with more fade (A: typical Statcast values for such pitches). Added 2026-11-23 (the user: more of the pitches really thrown): sinker, forkball, knuckle curve, slurve, screwball, knuckleball ('knuckle': the flutter of a ball thrown nearly without spin, m/s², PitchDuel); the circle change is thrown from the start by some as well as reached by evolving a changeup. Movement fitted 2026-12-01 (tools/pitch_calibrate.gd) to MLB pitch tracking 2024 right-handers' averages (induced vertical and horizontal break from release to the plate), at these speeds and the real average spin rates; efficiency is the share that gives that movement (below the tracked 'active spin' for breaking balls, whose seams work partly against the spin), the seam-shifted wake makes up the rest for sinkers, changeups, splitters, forkballs and screwballs.",
   "types": [
     {
       "id": "four_seam",
       "label": "포심 패스트볼",
       "family": "fastball",
       "speed_kmh": 145,
-      "spin_rpm": 2300,
-      "efficiency": 0.9,
-      "tilt_deg": -12
+      "spin_rpm": 2280,
+      "efficiency": 0.843,
+      "tilt_deg": -25.6,
+      "tilt_sd": 9.7,
+      "efficiency_sd": 0.11
     },
     {
       "id": "two_seam",
       "label": "투심 패스트볼",
       "family": "fastball",
       "speed_kmh": 142,
-      "spin_rpm": 2150,
-      "efficiency": 0.794,
+      "spin_rpm": 2200,
+      "efficiency": 0.88,
       "tilt_deg": -39.9,
-      "ssw_accel": 0.9,
-      "ssw_deg": -115
+      "ssw_accel": 1.04,
+      "ssw_deg": -146,
+      "tilt_sd": 9.6,
+      "efficiency_sd": 0.11
     },
     {
       "id": "cutter",
       "label": "커터",
       "family": "fastball",
       "speed_kmh": 138,
-      "spin_rpm": 2350,
-      "efficiency": 0.5,
-      "tilt_deg": 25
+      "spin_rpm": 2370,
+      "efficiency": 0.284,
+      "tilt_deg": 13.8,
+      "tilt_sd": 18.6,
+      "efficiency_sd": 0.22
     },
     {
       "id": "slider",
       "label": "슬라이더",
       "family": "breaking",
       "speed_kmh": 132,
-      "spin_rpm": 2400,
-      "efficiency": 0.35,
-      "tilt_deg": 75
+      "spin_rpm": 2410,
+      "efficiency": 0.098,
+      "tilt_deg": 58.2,
+      "tilt_sd": 31.5,
+      "efficiency_sd": 0.41
     },
     {
       "id": "sweeper",
       "label": "스위퍼",
       "family": "breaking",
       "speed_kmh": 128,
-      "spin_rpm": 2600,
-      "efficiency": 0.6,
-      "tilt_deg": 85
+      "spin_rpm": 2550,
+      "efficiency": 0.414,
+      "tilt_deg": 84.2,
+      "tilt_sd": 12.1,
+      "efficiency_sd": 0.14
     },
     {
       "id": "curve",
@@ -55,30 +65,36 @@
       "family": "breaking",
       "speed_kmh": 120,
       "spin_rpm": 2500,
-      "efficiency": 0.75,
-      "tilt_deg": 160
+      "efficiency": 0.379,
+      "tilt_deg": 142,
+      "tilt_sd": 12.2,
+      "efficiency_sd": 0.14
     },
     {
       "id": "changeup",
       "label": "체인지업",
       "family": "offspeed",
       "speed_kmh": 130,
-      "spin_rpm": 1750,
-      "efficiency": 0.699,
+      "spin_rpm": 1790,
+      "efficiency": 0.9,
       "tilt_deg": -46.7,
-      "ssw_accel": 1.0,
-      "ssw_deg": -110
+      "ssw_accel": 1.62,
+      "ssw_deg": -163.2,
+      "tilt_sd": 10.1,
+      "efficiency_sd": 0.12
     },
     {
       "id": "splitter",
       "label": "스플리터",
       "family": "offspeed",
       "speed_kmh": 132,
-      "spin_rpm": 1300,
-      "efficiency": 0.49,
+      "spin_rpm": 1340,
+      "efficiency": 0.83,
       "tilt_deg": -17.7,
-      "ssw_accel": 0.8,
-      "ssw_deg": -160
+      "ssw_accel": 2.93,
+      "ssw_deg": -145.3,
+      "tilt_sd": 12.9,
+      "efficiency_sd": 0.15
     },
     {
       "id": "rising_fastball",
@@ -86,9 +102,11 @@
       "family": "fastball",
       "speed_kmh": 147,
       "spin_rpm": 2550,
-      "efficiency": 0.97,
-      "tilt_deg": -8,
-      "evolved": true
+      "efficiency": 0.978,
+      "tilt_deg": -18.9,
+      "evolved": true,
+      "tilt_sd": 8.5,
+      "efficiency_sd": 0.1
     },
     {
       "id": "hard_slider",
@@ -96,9 +114,11 @@
       "family": "breaking",
       "speed_kmh": 138,
       "spin_rpm": 2450,
-      "efficiency": 0.3,
-      "tilt_deg": 70,
-      "evolved": true
+      "efficiency": 0.093,
+      "tilt_deg": 20.1,
+      "evolved": true,
+      "tilt_sd": 35,
+      "efficiency_sd": 0.51
     },
     {
       "id": "power_curve",
@@ -106,9 +126,11 @@
       "family": "breaking",
       "speed_kmh": 127,
       "spin_rpm": 2750,
-      "efficiency": 0.78,
-      "tilt_deg": 165,
-      "evolved": true
+      "efficiency": 0.542,
+      "tilt_deg": 150.6,
+      "evolved": true,
+      "tilt_sd": 9.8,
+      "efficiency_sd": 0.12
     },
     {
       "id": "circle_change",
@@ -116,31 +138,39 @@
       "family": "offspeed",
       "speed_kmh": 128,
       "spin_rpm": 1800,
-      "efficiency": 0.9,
+      "efficiency": 0.92,
       "tilt_deg": -72,
-      "evolved": true
+      "evolved": true,
+      "ssw_accel": 0.37,
+      "ssw_deg": -178.6,
+      "tilt_sd": 9.9,
+      "efficiency_sd": 0.12
     },
     {
       "id": "sinker",
       "label": "싱커",
       "family": "fastball",
       "speed_kmh": 141,
-      "spin_rpm": 2100,
-      "efficiency": 0.85,
+      "spin_rpm": 2180,
+      "efficiency": 0.86,
       "tilt_deg": -52,
-      "ssw_accel": 1.2,
-      "ssw_deg": -120
+      "ssw_accel": 0.99,
+      "ssw_deg": -162.8,
+      "tilt_sd": 9.7,
+      "efficiency_sd": 0.11
     },
     {
       "id": "forkball",
       "label": "포크볼",
       "family": "offspeed",
       "speed_kmh": 128,
-      "spin_rpm": 900,
-      "efficiency": 0.45,
+      "spin_rpm": 1000,
+      "efficiency": 0.7,
       "tilt_deg": -10,
-      "ssw_accel": 0.9,
-      "ssw_deg": -172
+      "ssw_accel": 2.5,
+      "ssw_deg": -148.8,
+      "tilt_sd": 17.4,
+      "efficiency_sd": 0.21
     },
     {
       "id": "knuckle_curve",
@@ -148,17 +178,21 @@
       "family": "breaking",
       "speed_kmh": 126,
       "spin_rpm": 2550,
-      "efficiency": 0.8,
-      "tilt_deg": 165
+      "efficiency": 0.362,
+      "tilt_deg": 153.8,
+      "tilt_sd": 13,
+      "efficiency_sd": 0.15
     },
     {
       "id": "slurve",
       "label": "슬러브",
       "family": "breaking",
       "speed_kmh": 124,
-      "spin_rpm": 2450,
-      "efficiency": 0.55,
-      "tilt_deg": 118
+      "spin_rpm": 2460,
+      "efficiency": 0.432,
+      "tilt_deg": 111.7,
+      "tilt_sd": 11.7,
+      "efficiency_sd": 0.14
     },
     {
       "id": "screwball",
@@ -166,8 +200,12 @@
       "family": "offspeed",
       "speed_kmh": 122,
       "spin_rpm": 1900,
-      "efficiency": 0.7,
-      "tilt_deg": -128
+      "efficiency": 0.85,
+      "tilt_deg": -128,
+      "ssw_accel": 1.53,
+      "ssw_deg": 3.8,
+      "tilt_sd": 9.6,
+      "efficiency_sd": 0.11
     },
     {
       "id": "knuckleball",
@@ -177,7 +215,7 @@
       "spin_rpm": 250,
       "efficiency": 0.3,
       "tilt_deg": 0,
-      "knuckle": 6.0
+      "knuckle": 6
     }
   ]
 }

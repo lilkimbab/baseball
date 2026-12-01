@@ -90,6 +90,22 @@ static func player_ovr(p: Player, ovr: Overall, catalog: Dictionary[StringName, 
 	return ovr.batter(p, p.primary_position())
 
 
+## A player's overall with the season's rules, or the default ones when no season is going:
+## the same number wherever he is shown (the hub averaged four ratings while his card, opened
+## from it, said 50: the design review, 2026-12-01).
+static func overall_of(p: Player, season: Season = null) -> float:
+	if season != null:
+		return player_ovr(p, season.ovr, season.catalog)
+	if _default_ovr == null:
+		_default_ovr = LeagueEnvIO.load_overall()
+		_default_catalog = PitchCatalogIO.load_default()
+	return player_ovr(p, _default_ovr, _default_catalog)
+
+
+static var _default_ovr: Overall
+static var _default_catalog: Dictionary[StringName, PitchType] = {}
+
+
 ## Total cost of the first team (1군).
 func first_team_cost(team: Team, ovr: Overall, catalog: Dictionary[StringName, PitchType]) -> int:
 	var total := 0

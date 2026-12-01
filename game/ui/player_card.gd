@@ -62,7 +62,7 @@ func show_player(p: Player, season: Season) -> void:
 	close.tooltip_text = "Esc"
 	panel.head.add_child(close)
 
-	var ovr := ClubRules.player_ovr(p, season.ovr, season.catalog) if season != null else 50.0
+	var ovr := ClubRules.overall_of(p, season)
 	var grade := ClubIO.load_default().grade_of(ovr).name
 	var columns := UiKit.hbox(26)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL

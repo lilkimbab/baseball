@@ -114,6 +114,9 @@ func _show() -> void:
 		_puppet.set_logo(style.cap_letter, style.cap_ink())
 	_puppet.repaint()
 	_puppet.apply(PuppetClips.standing())
+	# Facing the viewer from the first frame (turned only in _process, a picture taken as the
+	# stage was made showed his back).
+	_puppet.rotation.y = PI + _angle
 	var lefty := p.batting_side(&"R") == &"L" if swinging else (pitching and p.throws == &"L")
 	_puppet.scale.x = -1.0 if lefty else 1.0
 	if pitching:

@@ -30,6 +30,10 @@ var _games := 144
 var _choice := ""
 ## The player picked in a list (his id), and the trait picked in the bag (its index).
 var _picked := ""
+## The second-team player whose release was pressed once (a second press releases him), and the
+## rest of the phase pressed once.
+var _armed_release := ""
+var _armed_season_end := false
 var _picked_trait := -1
 ## The trait shown beside the badge case (its index in ClubRules.traits).
 var _trait_view := -1
@@ -309,6 +313,9 @@ func _build_season() -> void:
 			_tab = id
 			_picked = ""
 			_picked_trait = -1
+			# (A question asked on one tab is not left open on the next.)
+			_armed_release = ""
+			_armed_season_end = false
 			refresh())
 		for b: Node in tabs.get_children():
 			(b as GameButton).tint = tint
@@ -453,16 +460,47 @@ func _build_today(parent: Control, s: Season) -> void:
 			ManagerMatch.full_control_next = false
 			play_on_screen(), "strategy"))
 		actions.add_child(UiKit.button("빠른 결과", quick_result, "fast-forward"))
+		# Today's lineup a press away, before playing it (the design review, 2026-12-01).
+		actions.add_child(UiKit.button("라인업 확인", func() -> void:
+			_tab = "lineup"
+			_picked = ""
+			refresh(), "list-numbers"))
 	elif s.phase != Season.Phase.OVER:
 		actions.add_child(UiKit.button("다음 날", next_day, "caret-right", "primary", 200.0))
 	if s.phase != Season.Phase.OVER:
 		actions.add_child(UiKit.button("다음 경기까지", to_next_game, "skip-forward"))
-		actions.add_child(UiKit.button("정규 시즌 끝까지" if s.phase == Season.Phase.REGULAR else "포스트시즌 끝까지", to_phase_end, "fast-forward"))
+		# The rest of a phase at once, asked twice: the first press says how many games go by
+		# (it was one press beside 다음 경기까지: the design review, 2026-12-01).
+		var to_end := "정규 시즌 끝까지" if s.phase == Season.Phase.REGULAR else "포스트시즌 끝까지"
+		var left := _games_left(s)
+		actions.add_child(UiKit.button(("%s 진행 확인" % to_end) if _armed_season_end else to_end, func() -> void:
+			if not _armed_season_end:
+				_armed_season_end = true
+				refresh()
+				return
+			_armed_season_end = false
+			to_phase_end(), "fast-forward", "danger" if _armed_season_end else ""))
+		if _armed_season_end:
+			actions.add_child(UiKit.button("취소", func() -> void:
+				_armed_season_end = false
+				refresh(), "x"))
+			var what := "남은 우리 경기 %d경기를 모두 빠른 결과로 넘깁니다" % left if s.phase == Season.Phase.REGULAR else "남은 포스트시즌을 모두 빠른 결과로 넘깁니다"
+			p.body.add_child(_centered(what + ". 되돌릴 수 없습니다. 한 번 더 누르면 진행합니다.", UiTheme.RED))
 	if message != "":
 		p.body.add_child(_centered(message, UiTheme.ACCENT))
 	# Injuries since he last looked, and who was called up in their place.
 	for line: String in s.news:
 		p.body.add_child(_centered(line, UiTheme.ORANGE))
+
+
+## The club's regular-season games still to play.
+func _games_left(s: Season) -> int:
+	var n := 0
+	for sched: Schedule in s.schedules:
+		for game: ScheduledGame in sched.games:
+			if not game.played and game.involves(s.my_team) and game.day >= s.day:
+				n += 1
+	return n
 
 
 ## The club's next game not played yet (regular season; the postseason's are made a day at a
@@ -1366,20 +1404,41 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 			actions.add_child(UiKit.button("훈련: %s" % str(FOCUS_NAMES.get(focus, "없음")), func() -> void:
 				_cycle_training(s, p)
 				refresh(), "barbell"))
-			actions.add_child(UiKit.button("말소", func() -> void:
+			# What it costs is on the button before it is pressed (the design review, 2026-12-01).
+			var down := UiKit.button("말소 (%d일 뒤 재등록)" % Team.RECALL_DAYS, func() -> void:
 				team.unregister(p.id, s.day)
 				message = "%s 선수를 말소했습니다. %d일 뒤 다시 등록할 수 있습니다." % [p.name, Team.RECALL_DAYS]
 				_picked = ""
-				refresh(), "arrow-right"))
+				refresh(), "arrow-right")
+			down.tooltip_text = "2군으로 내립니다. %d일이 지나야 1군에 다시 등록할 수 있습니다" % Team.RECALL_DAYS
+			actions.add_child(down)
 		"farm":
 			actions.add_child(UiKit.button("1군 등록", func() -> void:
 				message = register(p)
 				refresh(), "plus", "primary"))
-			actions.add_child(UiKit.button("방출", func() -> void:
+			# A release cannot be undone: the first press says what it does, the second does it
+			# (it was done at once, beside 1군 등록: the design review, 2026-12-01).
+			var armed := _armed_release == p.id
+			if armed:
+				var worn := s.club.traits.has(p.id)
+				var warn := UiKit.label("%s 선수를 방출하면 되돌릴 수 없습니다. 구단 포인트 +%d%s" % [p.name, int(s.club_rules.points.get("release", 0)), " · 장착한 특성은 가방으로 돌아갑니다" if worn else ""], 16, UiTheme.RED, 600)
+				warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				side.body.add_child(warn)
+				side.body.move_child(warn, actions.get_index())
+			actions.add_child(UiKit.button("정말 방출" if armed else "방출", func() -> void:
+				if _armed_release != p.id:
+					_armed_release = p.id
+					refresh()
+					return
+				_armed_release = ""
 				s.club.release(p.id, team, s.club_rules)
 				message = "%s 선수를 방출했습니다." % p.name
 				_picked = ""
-				refresh(), "trash"))
+				refresh(), "trash", "danger" if armed else ""))
+			if armed:
+				actions.add_child(UiKit.button("취소", func() -> void:
+					_armed_release = ""
+					refresh(), "x"))
 		"scout":
 			var sign := UiKit.button("영입", func() -> void:
 				var signed := s.club.sign(s.club.candidates.find(p), team, s.club_rules)
@@ -1680,7 +1739,7 @@ static func find_player(s: Season, id: String) -> Player:
 ## staff — five starters, two set-up men, the closer, the rest of the bullpen. A card dragged
 ## onto another: a bench player onto a position takes it, two fielders swap positions, two
 ## order slots swap; a pitcher onto a starter's or a reliever's place takes it. The computer's
-## choices are marked 추천, and 추천대로 sets them all.
+## choices are marked 추천; 타순 추천 sets the order and positions, 투수진 추천 the staff.
 func _build_lineup(s: Season, team: Team) -> void:
 	var manager := AiManager.new(s.env, s.catalog, s.ovr)
 	var plan := LineupPlan.current(team, manager, s.rules)
@@ -1698,13 +1757,22 @@ func _build_lineup(s: Season, team: Team) -> void:
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.clip_text = true
 	top.add_child(note)
-	top.add_child(UiKit.button("추천대로", func() -> void:
+	# The order and the staff are taken apart: one button for both put back a closer chosen by
+	# hand when only the order was wanted (the design review, 2026-12-01).
+	var order_button := UiKit.button("타순 추천", func() -> void:
 		team.batting_plan = []
 		team.batting_plan = LineupPlan.current(team, AiManager.new(s.env, s.catalog, s.ovr), s.rules)
+		message = "추천 타순과 수비 위치로 맞췄습니다. 투수진은 그대로입니다."
+		refresh(), "sparkle", "primary")
+	order_button.tooltip_text = "선발 타자 아홉 명, 타순, 수비 위치만 바꿉니다"
+	top.add_child(order_button)
+	var staff_button := UiKit.button("투수진 추천", func() -> void:
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = _recommended_bullpen(s, team)
-		message = "추천 라인업과 투수진으로 맞췄습니다."
-		refresh(), "sparkle", "primary"))
+		message = "추천 선발 로테이션과 불펜(필승조·마무리)으로 맞췄습니다. 타순은 그대로입니다."
+		refresh(), "sparkle")
+	staff_button.tooltip_text = "선발 로테이션과 필승조·마무리만 바꿉니다"
+	top.add_child(staff_button)
 	top.add_child(UiKit.button("매 경기 자동", func() -> void:
 		team.batting_plan = []
 		team.rotation_plan = PackedStringArray()

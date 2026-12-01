@@ -29,5 +29,7 @@ static func load_file(path: String) -> Dictionary[StringName, PitchType]:
 		t.ssw_accel = entry.get("ssw_accel", 0.0)
 		t.ssw_deg = entry.get("ssw_deg", 0.0)
 		t.knuckle = float(entry.get("knuckle", 0.0))
+		t.tilt_sd = float(entry.get("tilt_sd", 0.0))
+		t.efficiency_sd = float(entry.get("efficiency_sd", 0.0))
 		out[t.id] = t
 	return out

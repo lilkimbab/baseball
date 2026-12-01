@@ -102,7 +102,7 @@ func _build_star(parent: Control) -> void:
 	words.add_child(UiKit.heading(player.name, 46))
 	words.add_child(UiKit.label("%s  ·  %s  ·  No.%d" % [team.name, Position.name_of(player.primary_position()), player.number], 17, UiTheme.DIM, 500))
 	row.add_child(words)
-	var ovr := ClubRules.player_ovr(player, season.ovr, season.catalog) if season != null else (player.batting.contact() + player.batting.power() + player.batting.eye + player.fielding.overall()) / 4.0
+	var ovr := ClubRules.overall_of(player, season)
 	row.add_child(UiKit.figure(UiTheme.shown_text(ovr), "OVR", UiTheme.rating_color(ovr), 52))
 	var card := UiKit.button("선수 카드", func() -> void: PlayerCard.open_for(self, player, season), "identification-card")
 	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER

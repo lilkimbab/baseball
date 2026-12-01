@@ -372,8 +372,10 @@ func pitch_zone(rect: Rect2, dot: float, ink: Color = Color(1, 1, 1, 0.5), font_
 
 ## Whether the pitch locations box is shown: between pitches and in flight, not in a play, a
 ## cut-away or under the Tab cards.
+## The pitch tracker: from the at-bat's first pitch on (before it an empty zone stood open
+## beside the batter: the design review, 2026-12-01).
 func track_visible() -> bool:
-	return scene.duel != null and not scene.bottom_bar.detail and scene._play_time < 0.0 and not scene.trot_showing() and not scene.cutaway_showing()
+	return scene.duel != null and not scene.pa_pitches.is_empty() and not scene.bottom_bar.detail and scene._play_time < 0.0 and not scene.trot_showing() and not scene.cutaway_showing()
 
 
 ## The pitch's kinds as dots with names, for under a zone.

@@ -61,7 +61,13 @@ class Memory:
 		return types.size() == 2 and types[0] == type and types[1] == type and cells[0] == cell and cells[1] == cell
 
 
-## His pitches as PitchTypes: the catalogue's shape at his own speed and movement.
+## His pitches as PitchTypes: the catalogue's shape at his own speed and movement, bent his own
+## way. Each pitcher's slider (say) differs from the next man's as real ones do (the user,
+## 2026-12-01: "the pitches all look alike"): its spin direction and active share drawn once
+## from his id within the type's spread (PitchType.tilt_sd, efficiency_sd), the same every game.
+## The seam-shifted wake and a knuckleball's flutter come with the type (they were left out here,
+## so in a game sinkers, changeups and splitters lost the run the wake gives them and the
+## knuckleball did not knuckle).
 static func options_for(pitcher: Player, catalog: Dictionary[StringName, PitchType]) -> Array[Option]:
 	var out: Array[Option] = []
 	if pitcher == null or pitcher.pitching == null:
@@ -69,15 +75,7 @@ static func options_for(pitcher: Player, catalog: Dictionary[StringName, PitchTy
 	for a: ArsenalPitch in pitcher.pitching.arsenal:
 		if not catalog.has(a.type):
 			continue
-		var base := catalog[a.type]
-		var t := PitchType.new()
-		t.id = base.id
-		t.label = base.label
-		t.family = base.family
-		t.speed_kmh = a.velo_avg
-		t.spin_rpm = base.spin_rpm * lerpf(0.85, 1.15, RatingScale.norm(a.movement))
-		t.efficiency = base.efficiency
-		t.tilt_deg = base.tilt_deg
+		var t := own_type(pitcher, catalog[a.type], a.velo_avg, a.movement)
 		var o := Option.new()
 		o.type = t
 		o.usage = a.usage
@@ -85,6 +83,31 @@ static func options_for(pitcher: Player, catalog: Dictionary[StringName, PitchTy
 		o.by_count = a.by_count
 		out.append(o)
 	return out
+
+
+## A pitch type as this pitcher throws it: at `speed_kmh`, its spin by his movement rating, its
+## shape bent his own way (own_shape), with the type's wake and flutter.
+static func own_type(pitcher: Player, base: PitchType, speed_kmh: float, movement: float) -> PitchType:
+	var t := PitchType.new()
+	t.id = base.id
+	t.label = base.label
+	t.family = base.family
+	t.speed_kmh = speed_kmh
+	t.spin_rpm = base.spin_rpm * lerpf(0.85, 1.15, RatingScale.norm(movement))
+	var own := own_shape(pitcher.id, base)
+	t.efficiency = clampf(base.efficiency * (1.0 + own.y * base.efficiency_sd), 0.03, 1.0)
+	t.tilt_deg = base.tilt_deg + own.x * base.tilt_sd
+	t.ssw_accel = base.ssw_accel
+	t.ssw_deg = base.ssw_deg
+	t.knuckle = base.knuckle
+	return t
+
+
+## A pitcher's own way with a pitch type: two draws (across the break, along it) in standard
+## deviations, held within two, the same for him every time.
+static func own_shape(pitcher_id: String, type: PitchType) -> Vector2:
+	var rng := Rng.new(hash(pitcher_id + ":" + String(type.id)))
+	return Vector2(clampf(rng.next_normal(), -2.0, 2.0), clampf(rng.next_normal(), -2.0, 2.0))
 
 
 ## The pitch for this count. `weak` lists the batter's weak cells (0..8, row by row from the

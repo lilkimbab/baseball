@@ -121,6 +121,25 @@ static func cost(c: CareerPlayer, rating: String, rules: CareerRules) -> float:
 	return maxf(price, 1.0)
 
 
+## What a raise is charged: the cost rounded up to whole points, as the growth screen shows it
+## beside the points he has rounded down (shown rounded both ways, 60.6 against 60.8 read "61"
+## and "61" while the button stayed off: the design review, 2026-12-01).
+static func price(c: CareerPlayer, rating: String, rules: CareerRules) -> int:
+	return ceili(cost(c, rating, rules) - 1e-6)
+
+
+## Points he can spend in a field, as shown: whole points, rounded down.
+static func spendable(c: CareerPlayer, field: String) -> int:
+	return floori(float(c.gp.get(field, 0.0)) + 1e-6)
+
+
+## What one more raise makes the rating (km/h for velocity), worked out on a copy of him.
+static func after_raise(c: CareerPlayer, rating: String) -> float:
+	var copy := c.player.with_form(1.0)
+	_step(copy, rating)
+	return copy.pitching.fastball_speed() if rating == "velocity" else value(copy, rating)
+
+
 ## Spends the field's points on one point of the rating. False if he has too few points, the
 ## rating is not his (a hitter's pitching) or it is at the top.
 static func raise(c: CareerPlayer, rating: String, rules: CareerRules) -> bool:
@@ -129,18 +148,24 @@ static func raise(c: CareerPlayer, rating: String, rules: CareerRules) -> bool:
 		return false
 	if value(c.player, rating) >= TOP:
 		return false
-	var price := cost(c, rating, rules)
-	if float(c.gp.get(field, 0.0)) < price:
+	var charge := price(c, rating, rules)
+	if spendable(c, field) < charge:
 		return false
-	c.gp[field] = float(c.gp[field]) - price
+	c.gp[field] = float(c.gp[field]) - charge
+	_step(c.player, rating)
+	return true
+
+
+## One raise of a rating on a player.
+static func _step(player: Player, rating: String) -> void:
 	if rating == "stamina":
-		c.player.pitching.stamina = minf(c.player.pitching.stamina + 1.0, TOP)
+		player.pitching.stamina = minf(player.pitching.stamina + 1.0, TOP)
 	elif rating == "velocity":
-		Training.grow(c.player, PackedStringArray(["velocity"]), 2.5, TOP)
+		Training.grow(player, PackedStringArray(["velocity"]), 2.5, TOP)
 		# (No faster than VELOCITY_TOP.)
-		var over := c.player.pitching.fastball_speed() - VELOCITY_TOP
+		var over := player.pitching.fastball_speed() - VELOCITY_TOP
 		if over > 0.0:
-			for a: ArsenalPitch in c.player.pitching.arsenal:
+			for a: ArsenalPitch in player.pitching.arsenal:
 				a.velo_avg -= over
 				a.velo_max -= over
 	else:
@@ -151,5 +176,4 @@ static func raise(c: CareerPlayer, rating: String, rules: CareerRules) -> bool:
 			keys.append("baserunning")
 		elif rating == "control":
 			keys.append("command")
-		Training.grow(c.player, keys, 1.0, TOP)
-	return true
+		Training.grow(player, keys, 1.0, TOP)

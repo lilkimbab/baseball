@@ -27,6 +27,10 @@ static func grow(p: Player, ratings: PackedStringArray, step: float, cap: float 
 				p.fielding.hands = minf(p.fielding.hands + step, maxf(cap, RatingScale.NATURAL))
 			"arm":
 				p.fielding.arm = minf(p.fielding.arm + step, maxf(cap, RatingScale.NATURAL))
+			# (Missing, a career's 송구 정확도 took its points and stayed where it was: found by the
+			# growth screen's preview, 2026-12-01.)
+			"accuracy":
+				p.fielding.accuracy = minf(p.fielding.accuracy + step, maxf(cap, RatingScale.NATURAL))
 			"control":
 				if p.pitching != null:
 					p.pitching.control = minf(p.pitching.control + step, maxf(cap, RatingScale.NATURAL))

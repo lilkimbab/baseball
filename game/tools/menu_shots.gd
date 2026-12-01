@@ -299,6 +299,13 @@ func _next() -> void:
 		career.set("_tab", str(_args["career-tab"]))
 		if career.is_node_ready():
 			career.refresh()
+	# --learn <pitch id> [--compare]: the pitch shop with that pitch picked (and laid over the
+	# pitch of his own most like it).
+	if career != null and _args.has("learn"):
+		career.set("_pitch_pick", StringName(str(_args["learn"])))
+		career.set("_pitch_compare", _args.has("compare"))
+		if career.is_node_ready():
+			career.refresh()
 	var league := _scene as LeagueScreen
 	if league != null and _args.has("history") and not _args.has("ended") and not _args.has("post"):
 		league.set("_setup_mode", "history")

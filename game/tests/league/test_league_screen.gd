@@ -269,7 +269,7 @@ func test_cards_dragged_on_the_diamond_and_the_staff() -> void:
 	var manager := AiManager.new(s.env, s.catalog, s.ovr)
 	manager.use_bullpen_plan(team)
 	assert_eq(manager.role_overall[str(team.bullpen_plan["closer"])], 10000.0)
-	# 추천대로 brings the computer's choices back.
+	# 투수진 추천 brings the computer's staff back.
 	team.bullpen_plan = screen._recommended_bullpen(s, team)
 	assert_eq(str(team.bullpen_plan["closer"]), str(rec["closer"]))
 

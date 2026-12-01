@@ -640,6 +640,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_menu_key(key.keycode)
 		get_viewport().set_input_as_handled()
 		return
+	# After the game Tab turns between the summary and the hitters' lines (PostGame.detail).
+	if key != null and key.pressed and not key.echo and key.keycode == KEY_TAB and game != null and game.over:
+		post_game.detail = not post_game.detail
+		post_game.queue_redraw()
+		get_viewport().set_input_as_handled()
+		return
 	if pause_menu.visible or menu.visible:
 		return
 	if key != null and not key.echo and choice_key(key.keycode, key.pressed):
@@ -2766,10 +2772,13 @@ func _build_pip(layer: Node) -> void:
 	layer.add_child(pip_rect)
 
 
-## While a pitch is being set up and thrown: the lead runner taking his lead, or with the
-## bases empty the pitcher from the side.
+## While a pitch is being set up and thrown with a runner on: the lead runner taking his lead.
+## With the bases empty there is none (it showed the pitcher from the side, the man the main
+## camera already has, and its coming up is now the sign that a runner may go: the design
+## review, 2026-12-01; not drawing it then also saves the GPU a second view).
 func _update_pip() -> void:
-	var showing := _play_time < 0.0 and not game.over and (state == State.PRE_PITCH or state == State.WINDUP or state == State.LIVE) and not pregame_showing() and not cutaway_showing()
+	var runner := not (game.base_empty(1) and game.base_empty(2) and game.base_empty(3))
+	var showing := runner and _play_time < 0.0 and not game.over and (state == State.PRE_PITCH or state == State.WINDUP or state == State.LIVE) and not pregame_showing() and not cutaway_showing()
 	pip_rect.visible = showing
 	# Drawn every other frame: half the cost, and a small view does not need more.
 	_pip_frame += 1

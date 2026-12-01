@@ -20,3 +20,9 @@ var ssw_deg := 0.0
 ## A knuckleball's flutter (m/s²): thrown with almost no spin, the ball is pushed this hard one
 ## way and another as the seams turn into the air, never the same twice (PitchDuel).
 var knuckle := 0.0
+## How far one pitcher's pitch of this kind differs from another's (MLB pitch tracking, 2024:
+## about 3 inches either way across the break and 2 along it, whatever the pitch): the spread of
+## the spin direction (degrees) and of the active share (a fraction of it), one standard
+## deviation each. AiPitcher.options_for draws each pitcher's own from his id.
+var tilt_sd := 0.0
+var efficiency_sd := 0.0

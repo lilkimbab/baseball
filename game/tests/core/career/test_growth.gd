@@ -110,3 +110,38 @@ func test_game_goals_by_type_and_role() -> void:
 	line.runs = 3
 	assert_false(starter.achieved(null, line))
 	assert_eq(GameGoal.for_player(_career("CL", "control"), _r()).label(), "실점 없이 마치기")
+
+
+func test_every_rating_on_the_growth_screen_goes_up_when_bought() -> void:
+	# 송구 정확도 once took its points and stayed where it was (Training.grow had no case for it).
+	var rules := _r()
+	for position: String in ["2B", "SP"]:
+		var c := _career(position, "contact" if position == "2B" else "power_arm")
+		var fields: Array[String] = ["batting", "running", "fielding"]
+		if c.is_pitcher():
+			fields = ["pitching"]
+		for field: String in fields:
+			for rating: String in rules.ratings.get(field, PackedStringArray()):
+				c.gp[field] = 1e6
+				var before := c.player.pitching.fastball_speed() if rating == "velocity" else Growth.value(c.player, rating)
+				if before >= Growth.TOP:
+					continue
+				var preview := Growth.after_raise(c, rating)
+				assert_true(Growth.raise(c, rating, rules), rating)
+				var after := c.player.pitching.fastball_speed() if rating == "velocity" else Growth.value(c.player, rating)
+				assert_gt(after, before, "%s goes up" % rating)
+				assert_almost_eq(after, preview, 1e-4, "%s: the screen's preview is what a raise does" % rating)
+
+
+func test_a_raise_costs_whole_points_and_needs_them_as_shown() -> void:
+	var c := _career("2B", "contact")
+	var rules := _r()
+	var price := Growth.price(c, "contact", rules)
+	assert_eq(float(price), ceilf(Growth.cost(c, "contact", rules) - 1e-6))
+	c.gp["batting"] = float(price) - 0.4
+	assert_eq(Growth.spendable(c, "batting"), price - 1, "shown rounded down")
+	assert_false(Growth.raise(c, "contact", rules), "a point short as shown is short")
+	c.gp["batting"] = float(price) + 0.3
+	assert_true(Growth.raise(c, "contact", rules))
+	assert_almost_eq(float(c.gp["batting"]), 0.3, 1e-6, "the whole price is taken")
+

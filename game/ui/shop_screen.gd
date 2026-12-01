@@ -146,12 +146,41 @@ func buy(id: String, with_money: bool = false) -> String:
 			var g: Dictionary = item["gear"]
 			var had := owned_grade(str(item["base_name"]))
 			var already := GEAR_AMOUNT[had] * int(g.get("amount", 1)) if had >= 0 else 0
+			# The better grade replaces the one he had (both were listed among his gear).
+			for grade: int in SIGNATURE + 1:
+				c.gear.erase(str(item["base_name"]) + ("" if grade == 0 else " " + GRADES[grade]))
 			c.gear[str(item["name"])] = str(g.get("rating", ""))
 			Training.grow(c.player, PackedStringArray([str(g.get("rating", ""))]), float(int(item["amount"]) - already))
 			CareerSession.autosave()
 			Achievements.check_career(CareerSession.career_season)
 		return "%s 구매 완료" % item["name"]
 	return "없는 상품입니다"
+
+
+## What buying a piece of gear does to the career player's rating, as shown: [before, after]
+## (the grade he has subtracted, as buy() does, and held at the ceiling: at 99 a better grade
+## adds nothing). Empty when there is no career player or the item is not gear.
+static func gear_gain(item: Dictionary) -> Array:
+	var c := CareerSession.career
+	if c == null or not str(item["id"]).begins_with("gear:"):
+		return []
+	var g: Dictionary = item["gear"]
+	var rating := str(g.get("rating", ""))
+	var had := owned_grade(str(item["base_name"]))
+	var already := GEAR_AMOUNT[had] * int(g.get("amount", 1)) if had >= 0 else 0
+	var copy := c.player.with_form(1.0)
+	Training.grow(copy, PackedStringArray([rating]), float(int(item["amount"]) - already))
+	return [UiTheme.shown(Growth.value(c.player, rating)), UiTheme.shown(Growth.value(copy, rating))]
+
+
+## The grade a product opens at: for gear he has, the next one up (the one he would buy; it
+## opened at the standard grade he already had: the design review, 2026-12-01).
+static func opening_grade(family: Array) -> int:
+	var first: Dictionary = family[0]
+	if str(first["kind"]) != "장비":
+		return 0
+	var had := owned_grade(str(first["base_name"]))
+	return clampi(had + 1, 0, mini(SIGNATURE - 1, family.size() - 1)) if had < SIGNATURE - 1 else had
 
 
 ## A piece of gear's price in won (10,000 won), bought with the career player's own money.
@@ -202,6 +231,11 @@ static func receiver(side: StringName) -> String:
 	if c == null or c.player == null:
 		return ""
 	return c.player.name
+
+
+## (The two sides are different lists: a place on one is not kept for the other.)
+func scroll_key() -> String:
+	return String(side_shown())
 
 
 static func side_of(item: Dictionary) -> StringName:
@@ -256,9 +290,16 @@ func build() -> void:
 		if not grades.has(item["base"]):
 			grades[item["base"]] = []
 		(grades[item["base"]] as Array).append(item)
+	if side_now == &"club" and grades.has("club"):
+		# One product in four grades: a table of what is spent and what the club gets, not a
+		# shelf with one card on it (the design review, 2026-12-01).
+		grid.columns = 1
+		_club_rows(grid, grades["club"])
+		if picked == "":
+			picked = "club"
 	for base: String in grades:
 		var family: Array = grades[base]
-		if side_of(family[0]) != side_now:
+		if side_of(family[0]) != side_now or side_now == &"club":
 			continue
 		# Only what his own player can use (a batter's shelf without the pitchers' things).
 		var c := CareerSession.career
@@ -271,6 +312,66 @@ func build() -> void:
 		_detail(side, family[clampi(picked_grade, 0, family.size() - 1)], family)
 	else:
 		_detail(side, {}, [])
+
+
+## The club's funds as rows, a grade each: the shared points it costs and the balance after it,
+## the club points it gives and the club's after it; under them what those points buy in the
+## league (a new scouting report, the next scouting level).
+func _club_rows(parent: Control, family: Array) -> void:
+	var s := LeagueSession.season
+	var club_points := s.club.points if s != null and s.club != null else -1
+	for item: Dictionary in family:
+		var grade := int(item["grade"])
+		var on := picked == "club" and picked_grade == grade
+		var row := Button.new()
+		row.custom_minimum_size = Vector2(0.0, 74.0)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.focus_mode = Control.FOCUS_NONE
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(1.0, 1.0, 1.0, 0.11 if state == "hover" else 0.05)
+			if state == "focus":
+				box.bg_color = Color(0, 0, 0, 0)
+			box.set_corner_radius_all(6)
+			if on:
+				box.set_border_width_all(3)
+				box.border_color = UiTheme.BRAND
+			row.add_theme_stylebox_override(state, box)
+		row.pressed.connect(func() -> void:
+			picked = "club"
+			picked_grade = grade
+			message = ""
+			refresh())
+		var line := UiKit.hbox(14)
+		line.set_anchors_preset(Control.PRESET_FULL_RECT)
+		line.offset_left = 16.0
+		line.offset_right = -16.0
+		line.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(line)
+		var name := UiKit.latin(GRADE_LATIN[grade], 20, ProductStage.GRADE_RINGS[grade], true)
+		name.custom_minimum_size.x = 150.0
+		line.add_child(name)
+		var price := int(item["price"])
+		var cost := "업적 보상"
+		if grade != SIGNATURE:
+			cost = "%d P → %d P" % [Profile.points, Profile.points - price] if Profile.points >= price else "%d P (%d P 부족)" % [price, price - Profile.points]
+		var spend := UiKit.label(("공통 포인트  " + cost) if grade != SIGNATURE else cost, 18, UiTheme.INK if grade == SIGNATURE or Profile.points >= int(item["price"]) else UiTheme.RED, 600)
+		spend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(spend)
+		var gets := "구단 포인트 +%d" % int(item["funds"])
+		if club_points >= 0:
+			gets += "  (%d → %d)" % [club_points, club_points + int(item["funds"])]
+		line.add_child(UiKit.label(gets, 18, UiTheme.GREEN, 700))
+		for c: Node in line.find_children("*", "Control", true, false):
+			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(row)
+	if s != null and s.club != null:
+		var report := int(s.club_rules.points.get("scout_report", 60))
+		var level := s.club.scout_upgrade_price(s.club_rules)
+		var uses := "리그에서 쓰는 곳: 새 후보 보고서 %d · 스카우트 레벨 업 %s  ·  지금 구단 포인트 %d" % [report, str(level) if level > 0 else "최고 레벨", club_points]
+		var note := UiKit.label(uses, 16, UiTheme.DIM, 500)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		parent.add_child(note)
 
 
 ## One product as a card on the shelf: its model (in the best grade he has, else standard), its
@@ -293,7 +394,7 @@ func _card(family: Array, on: bool) -> Button:
 		card.add_theme_stylebox_override(state, box)
 	card.pressed.connect(func() -> void:
 		picked = str(first["base"])
-		picked_grade = 0
+		picked_grade = opening_grade(family)
 		message = ""
 		refresh())
 	var box := UiKit.vbox(3)
@@ -371,6 +472,20 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 	head.add_child(UiKit.latin(str({"장비": "GEAR", "훈련": "TRAINING", "구단": "CLUB"}[chosen["kind"]]), 18, UiTheme.DIM, true))
 	side.body.add_child(UiKit.heading(str(chosen["name"]), 34))
 	side.body.add_child(UiKit.label(str(chosen["effect"]), 24, UiTheme.GREEN, 700))
+	# What it does for him: the grade he has to this one, and his rating before and after.
+	var gain := gear_gain(chosen)
+	if not gain.is_empty() and int(chosen["grade"]) != SIGNATURE:
+		var had := owned_grade(str(chosen["base_name"]))
+		var rating_name := str(chosen["effect"]).get_slice(" +", 0)
+		var line := ""
+		if had >= int(chosen["grade"]):
+			line = ""
+		elif roundi(gain[1]) <= roundi(gain[0]):
+			line = "%s %d · 이미 최고치라 오르지 않습니다" % [rating_name, roundi(gain[0])]
+		else:
+			line = "%s%s %d → %d" % [("%s → %s · " % [GRADES[had], GRADES[int(chosen["grade"])]]) if had >= 0 else "", rating_name, roundi(gain[0]), roundi(gain[1])]
+		if line != "":
+			side.body.add_child(UiKit.label("이번 구매: " + line, 19, UiTheme.INK, 600))
 	side.body.add_child(UiKit.spacer(0.0, 0.0, true))
 	if why != "":
 		side.body.add_child(UiKit.label(why, 18, UiTheme.RED if why.begins_with("포인트") else UiTheme.DIM, 600))
@@ -416,12 +531,23 @@ func _guide(side: GlassPanel) -> void:
 		row.add_child(UiKit.label("완료" if met else "%d/%d" % [have, int(g[3])], 16, UiTheme.GREEN if met else UiTheme.DIM, 600))
 		row.add_child(UiKit.number("+%d" % int(g[4]), 18, UiTheme.ACCENT))
 	side.body.add_child(UiKit.rule())
-	side.body.add_child(UiKit.caption("가진 것"))
+	# His gear (this save's player), apart from the profile's purchases over every save (they
+	# were one list, so gear bought for another save's player showed as his: the design review,
+	# 2026-12-01).
+	var c := CareerSession.career
+	if side_shown() == &"player" and c != null:
+		side.body.add_child(UiKit.caption("%s 선수의 장비" % receiver(&"player")))
+		if c.gear.is_empty():
+			side.body.add_child(UiKit.label("아직 없습니다. 왼쪽에서 골라 보세요", 16, UiTheme.DIM, 500))
+		for name: String in c.gear:
+			side.body.add_child(UiKit.label(name, 17, UiTheme.INK, 600))
+		side.body.add_child(UiKit.rule())
+	side.body.add_child(UiKit.caption("구매 이력 (모든 저장)"))
 	var any := false
 	for item: Dictionary in items():
 		var n := int(Profile.owned.get(str(item["id"]), 0))
 		if n > 0:
 			any = true
-			side.body.add_child(UiKit.label("%s  ×%d" % [str(item["name"]), n], 17, UiTheme.INK, 600))
+			side.body.add_child(UiKit.label("%s  ×%d" % [str(item["name"]), n], 17, UiTheme.DIM, 500))
 	if not any:
-		side.body.add_child(UiKit.label("아직 없습니다. 왼쪽에서 골라 보세요", 16, UiTheme.DIM, 500))
+		side.body.add_child(UiKit.label("아직 없습니다", 16, UiTheme.DIM, 500))

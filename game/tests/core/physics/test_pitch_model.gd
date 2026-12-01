@@ -5,15 +5,19 @@ extends PhysicsTest
 ## share lowered).
 
 ## id -> [flight time s, plate speed km/h, horizontal movement cm, vertical movement cm]
+## Refitted 2026-12-01 to how the real pitches move (tools/pitch_calibrate.gd: MLB pitch
+## tracking 2024, right-handers' average induced vertical and horizontal break from release to
+## the plate). The curve had dropped 47 cm from its spin against a real 26, the slider moved
+## 29 cm sideways against 12 (near a sweeper), the splitter ran 8 cm against 27.
 const EXPECTED := {
-	&"four_seam": [0.428, 131.2, -9.4, 45.5],
-	&"two_seam": [0.437, 128.7, -34.3, 28.5],
-	&"cutter": [0.450, 124.9, 15.9, 30.2],
-	&"slider": [0.471, 119.5, 29.0, 6.5],
-	&"sweeper": [0.486, 115.9, 44.2, 3.4],
-	&"curve": [0.519, 108.8, 19.7, -47.1],
-	&"changeup": [0.477, 118.3, -35.9, 20.5],
-	&"splitter": [0.469, 120.4, -8.4, 13.2],
+	&"four_seam": [0.428, 131.2, -19.0, 40.1],
+	&"two_seam": [0.437, 128.7, -34.3, 26.6],
+	&"cutter": [0.450, 124.9, 7.6, 21.3],
+	&"slider": [0.470, 119.6, 11.7, 4.3],
+	&"sweeper": [0.485, 115.9, 35.3, 3.1],
+	&"curve": [0.518, 108.8, 24.1, -25.6],
+	&"changeup": [0.476, 118.4, -36.1, 12.2],
+	&"splitter": [0.469, 120.6, -27.2, 6.4],
 }
 
 var catalog: Dictionary[StringName, PitchType]
@@ -119,10 +123,58 @@ func test_the_seam_shifted_wake_adds_what_spin_does_not_explain() -> void:
 	assert_lt(plenty.movement.y, little.movement.y - 0.01, "and more sink")
 	# Without it the spin alone moves the ball less than the measured totals.
 	var none := PitchModel.throw_type(cfg, change, RELEASE, PLATE_TARGET, false, 0.0)
-	assert_gt(none.movement.x, -0.30, "the spin alone runs it less than the total")
+	var total := PitchModel.throw_type(cfg, change, RELEASE, PLATE_TARGET)
+	assert_gt(none.movement.x, total.movement.x + 0.03, "the spin alone runs it less than the total")
+	assert_gt(none.movement.y, total.movement.y + 0.05, "and sinks it less")
 	# A four-seamer has none, whatever the pitcher.
 	var four := catalog[&"four_seam"]
 	assert_almost_eq(PitchModel.throw_type(cfg, four, RELEASE, PLATE_TARGET, false, 1.5).movement.x, PitchModel.throw_type(cfg, four, RELEASE, PLATE_TARGET, false, 0.5).movement.x, 1e-6)
 	# A left-hander's runs the other way.
 	var lefty := PitchModel.throw_type(cfg, change, Vector3(-RELEASE.x, RELEASE.y, RELEASE.z), PLATE_TARGET, true, 1.0)
 	assert_gt(lefty.movement.x, 0.25)
+
+
+func test_every_pitch_moves_as_the_real_ones_do_on_average() -> void:
+	# MLB pitch tracking 2024, right-handers (inches, release to plate): [IVB, HB toward first
+	# base]. The game's pitches at their own speeds land within an inch of these.
+	var real := {&"four_seam": [15.8, -7.5], &"sinker": [7.2, -14.9], &"cutter": [8.4, 3.0], &"slider": [1.7, 4.6],
+		&"sweeper": [1.2, 13.9], &"curve": [-10.1, 9.5], &"changeup": [4.8, -14.2], &"splitter": [2.5, -10.7]}
+	for id: StringName in real:
+		var m := PitchModel.throw_type(cfg, catalog[id], RELEASE, PLATE_TARGET).movement / 0.0254
+		assert_almost_eq(m.y, float(real[id][0]), 1.0, "%s induced vertical break (in)" % id)
+		assert_almost_eq(m.x, float(real[id][1]), 1.0, "%s horizontal break (in)" % id)
+
+
+func test_pitchers_bend_the_same_pitch_their_own_ways() -> void:
+	# Two pitchers' sliders differ as real ones do (a few inches), the same man's never.
+	var slider := catalog[&"slider"]
+	var shapes: Array[Vector2] = []
+	for id: String in ["p001", "p002", "p003", "p004", "p005", "p006"]:
+		var own := AiPitcher.own_shape(id, slider)
+		assert_eq(own, AiPitcher.own_shape(id, slider), "the same every time")
+		assert_between(own.x, -2.0, 2.0)
+		shapes.append(own)
+	var spread := 0.0
+	for s: Vector2 in shapes:
+		spread = maxf(spread, s.distance_to(shapes[0]))
+	assert_gt(spread, 0.5, "different men, different shapes")
+	assert_gt(slider.tilt_sd, 10.0, "a slider's direction varies a lot (gyro to sweepy)")
+	assert_lt(catalog[&"four_seam"].tilt_sd, 15.0, "a four-seamer's less")
+
+
+func test_a_pitchers_own_pitches_keep_the_wake_and_the_flutter() -> void:
+	# They were left out of AiPitcher.options_for: in a game sinkers and changeups lost the run
+	# the wake gives them and the knuckleball did not knuckle.
+	var p := Player.new()
+	p.id = "p900"
+	p.pitching = PitchingRatings.new()
+	for id: StringName in [&"sinker", &"changeup", &"knuckleball"]:
+		var a := ArsenalPitch.new()
+		a.type = id
+		p.pitching.arsenal.append(a)
+	var options := AiPitcher.options_for(p, catalog)
+	assert_eq(options.size(), 3)
+	assert_almost_eq(options[0].type.ssw_accel, catalog[&"sinker"].ssw_accel, 1e-6, "the sinker's wake")
+	assert_almost_eq(options[1].type.ssw_deg, catalog[&"changeup"].ssw_deg, 1e-6, "the changeup's wake")
+	assert_gt(options[2].type.knuckle, 0.0, "the knuckleball's flutter")
+

@@ -295,6 +295,16 @@ func _fit() -> void:
 
 ## Rebuilds the screen's content.
 func refresh() -> void:
+	# Where each list was scrolled, to put it back after the rebuild (every refresh built the lists
+	# anew at the top: picking the last product on a shelf or a man at the foot of the farm list
+	# threw the view back up: the design review, 2026-12-01). Kept only while the screen shows
+	# the same tab, with the same lists.
+	var kept: Array[Vector2i] = []
+	var layout := scroll_key()
+	if layout == _scroll_layout:
+		for scroll: Node in content.find_children("*", "ScrollContainer", true, false):
+			kept.append(Vector2i((scroll as ScrollContainer).scroll_horizontal, (scroll as ScrollContainer).scroll_vertical))
+	_scroll_layout = layout
 	for child: Node in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -306,6 +316,33 @@ func refresh() -> void:
 		_points_label.text = _points_text()
 	build()
 	_show_toasts()
+	if not kept.is_empty():
+		_restore_scroll.call_deferred(kept)
+
+
+## The tab the lists' places were kept for.
+var _scroll_layout := ""
+
+
+## What the screen is showing, for keeping its lists' places: its tab, when it has one. A
+## screen with other views overrides it.
+func scroll_key() -> String:
+	return str(get("_tab"))
+
+
+## Puts the rebuilt lists back where they were, once they have their size (a frame on: before it
+## a list has no length to scroll).
+func _restore_scroll(kept: Array[Vector2i]) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	var scrolls := content.find_children("*", "ScrollContainer", true, false)
+	if scrolls.size() != kept.size():
+		return
+	for i: int in scrolls.size():
+		var scroll := scrolls[i] as ScrollContainer
+		scroll.scroll_horizontal = kept[i].x
+		scroll.scroll_vertical = kept[i].y
 
 
 ## Achievements unlocked since the last screen (Achievements.toasts): a card for each at the
