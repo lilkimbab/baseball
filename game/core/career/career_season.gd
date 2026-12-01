@@ -263,9 +263,9 @@ func _check_all_star() -> void:
 	var me := career.player.id
 	# The fans' vote announced (AllStarVote), whether he is in it or not.
 	var board := AllStar.board(season, d, all_star_selected, career)
-	var said := "아쉽게도 이번 올스타에는 뽑히지 못했습니다"
+	var said := "올스타 미선정"
 	if all_star_selected.has(me):
-		said = "올스타 선정! 감독 추천으로 합류합니다"
+		said = "올스타 선정! 감독 추천 합류"
 		for line: String in board:
 			var f := line.split("|")
 			if f.size() >= 6 and f[5] == "1":
@@ -533,7 +533,7 @@ func _milestones(before: Array, g: ScheduledGame) -> void:
 		career.milestones.append([str(m[0]), season.season_year, season.day + 1, vs_name])
 		CareerLegacy.note(career, season.season_year, "milestone", str(m[1]), "vs %s" % vs_name, career.team_id)
 		cue(&"milestone", "%d년 %d일차 · vs %s" % [season.season_year, season.day + 1, vs_name], str(m[1]), PackedStringArray(["기념구"]))
-		log.append("%s 달성! 기념구를 챙겼습니다" % str(m[1]))
+		log.append("%s 달성! 기념구 획득" % str(m[1]))
 
 
 ## A game's line into his last RECENT.
@@ -675,7 +675,7 @@ func call_up() -> void:
 	if first:
 		events_seen.append("first_call_up")
 		CareerLegacy.note(career, season.season_year, "debut", "첫 1군 등록", "%s · %d일차" % [team.name, season.day + 1], team.id)
-	cue(&"call_up", "%d년 %s" % [season.season_year, team.name], "첫 1군 등록" if first else "1군 등록", PackedStringArray(["%d일 · 퓨처스에서 올라왔습니다" % (season.day + 1)]))
+	cue(&"call_up", "%d년 %s" % [season.season_year, team.name], "첫 1군 등록" if first else "1군 등록", PackedStringArray(["%d일 · 퓨처스에서 콜업" % (season.day + 1)]))
 
 
 func overmatched() -> bool:

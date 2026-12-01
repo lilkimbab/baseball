@@ -76,6 +76,14 @@ func _init() -> void:
 		rim.light_energy = spec[2]
 		rim.omni_range = 3.0
 		_viewport.add_child(rim)
+	# A soft light from the camera's side: black leather and black plastic kept their outline
+	# against the dark showcase only where a rim caught them (the design review, 2026-12-01).
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(-0.35, 0.55, 1.1)
+	fill.light_color = Color(0.92, 0.94, 1.0)
+	fill.light_energy = 0.9
+	fill.omni_range = 3.0
+	_viewport.add_child(fill)
 	# The turntable: a glossy dark disc with a ring of light round its foot.
 	var disc := CylinderMesh.new()
 	disc.top_radius = 0.25
@@ -140,6 +148,9 @@ func _show() -> void:
 	if item != null:
 		_pivot.add_child(item)
 		_fit(item)
+	# A shelf's still picture of a glove from three-quarters, its pocket and lacing showing.
+	if still:
+		_pivot.rotation.y = deg_to_rad(-35.0) if _pending.ends_with("glove") or _pending == "mitt" else 0.0
 	if still:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -217,6 +228,16 @@ func _build(kind: String) -> Node3D:
 			return _rosin()
 		"training":
 			return _dumbbells()
+		# Each field's training as its own drill (the four were the same dumbbells: the design
+		# review): a batting tee, a base and cones, a fungo bat and balls, a pitcher's plate.
+		"training_batting":
+			return _tee()
+		"training_running":
+			return _base_drill()
+		"training_fielding":
+			return _fungo()
+		"training_pitching":
+			return _bullpen()
 		"coins":
 			return _coins()
 	return null
@@ -297,6 +318,113 @@ func _rosin() -> Node3D:
 
 
 ## Training: a pair of dumbbells in chrome and black.
+## Drill pieces: a baseball (its cover), and plain shapes in a material.
+func _ball(at: Vector3) -> MeshInstance3D:
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.0366
+	sphere.height = 0.0732
+	var cover := StandardMaterial3D.new()
+	cover.albedo_texture = load(BallActor.COVER) as Texture2D
+	cover.roughness = 0.6
+	var node := MeshInstance3D.new()
+	node.mesh = sphere
+	node.material_override = cover
+	node.position = at
+	return node
+
+
+static func _matte(colour: Color, roughness: float = 0.7) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colour
+	m.roughness = roughness
+	return m
+
+
+func _shape(mesh: Mesh, material: Material, at: Vector3, turn: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.position = at
+	node.rotation_degrees = turn
+	return node
+
+
+## Batting: a tee on its rubber plate with a ball on top; more balls by it at the better grades.
+func _tee() -> Node3D:
+	var root := Node3D.new()
+	var rubber := _matte(Color(0.08, 0.08, 0.09), 0.85)
+	var plate := BoxMesh.new()
+	plate.size = Vector3(0.3, 0.03, 0.3)
+	root.add_child(_shape(plate, rubber, Vector3(0.0, 0.015, 0.0)))
+	var stem := CylinderMesh.new()
+	stem.top_radius = 0.018
+	stem.bottom_radius = 0.022
+	stem.height = 0.6
+	root.add_child(_shape(stem, rubber, Vector3(0.0, 0.33, 0.0)))
+	var cup := CylinderMesh.new()
+	cup.top_radius = 0.032
+	cup.bottom_radius = 0.02
+	cup.height = 0.04
+	root.add_child(_shape(cup, rubber, Vector3(0.0, 0.645, 0.0)))
+	root.add_child(_ball(Vector3(0.0, 0.69, 0.0)))
+	for i: int in mini(_grade, 2) * 2:
+		root.add_child(_ball(Vector3(0.1 + 0.06 * (i % 2), 0.037, 0.1 - 0.07 * (i >> 1))))
+	return root
+
+
+## Running: a base and the cones of an agility drill, more cones at the better grades.
+func _base_drill() -> Node3D:
+	var root := Node3D.new()
+	var bag := BoxMesh.new()
+	bag.size = Vector3(0.38, 0.08, 0.38)
+	root.add_child(_shape(bag, _matte(Color(0.95, 0.95, 0.93), 0.8), Vector3(0.0, 0.04, 0.0), Vector3(0.0, 20.0, 0.0)))
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.004
+	cone.bottom_radius = 0.06
+	cone.height = 0.16
+	var orange := _matte(Color(1.0, 0.42, 0.08), 0.55)
+	for i: int in 2 + _grade:
+		var a := -0.9 + i * 0.55
+		root.add_child(_shape(cone, orange, Vector3(0.34 * cos(a), 0.08, 0.34 * sin(a) + 0.05)))
+	return root
+
+
+## Fielding: a fungo bat (long and thin) leaning, and balls on the ground.
+func _fungo() -> Node3D:
+	var root := Node3D.new()
+	var bat := MeshInstance3D.new()
+	bat.mesh = BatWood.mesh()
+	var wood := BatWood.material().duplicate() as ShaderMaterial
+	if _grade >= 2:
+		wood.set_shader_parameter("barrel", Color(0.03, 0.03, 0.035))
+		wood.set_shader_parameter("barrel_from", 0.4)
+		wood.set_shader_parameter("gloss", 0.8)
+	bat.material_override = wood
+	bat.scale = Vector3(0.7, 1.12, 0.7)
+	bat.rotation_degrees = Vector3(0.0, 0.0, -32.0)
+	root.add_child(bat)
+	for i: int in 3 + _grade:
+		root.add_child(_ball(Vector3(0.12 + 0.07 * (i % 3), 0.037, 0.08 - 0.07 * (i / 3))))
+	return root
+
+
+## Pitching: a pitcher's plate on a patch of mound clay with a ball on it.
+func _bullpen() -> Node3D:
+	var root := Node3D.new()
+	var clay := CylinderMesh.new()
+	clay.top_radius = 0.3
+	clay.bottom_radius = 0.33
+	clay.height = 0.05
+	root.add_child(_shape(clay, _matte(Color(0.55, 0.33, 0.2), 0.95), Vector3(0.0, 0.025, 0.0)))
+	var rubber := BoxMesh.new()
+	rubber.size = Vector3(0.46, 0.025, 0.115)
+	root.add_child(_shape(rubber, _matte(Color(0.97, 0.97, 0.96), 0.5), Vector3(0.0, 0.0625, 0.0)))
+	root.add_child(_ball(Vector3(0.05, 0.112, 0.0)))
+	if _grade >= 1:
+		root.add_child(_ball(Vector3(-0.12, 0.087, 0.12)))
+	return root
+
+
 func _dumbbells() -> Node3D:
 	var root := Node3D.new()
 	var chrome := StandardMaterial3D.new()

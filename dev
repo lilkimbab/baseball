@@ -321,7 +321,8 @@ case "$cmd" in
     mkdir -p "$(dirname "$ROOT/$out")"
     # Tools are quiet (they run while nobody listens): the sound is mixed but not played.
     quiet_window_on
-    "$GODOT_WIN_CONSOLE" --path "$(win_game_path)" --resolution "${RES:-1280x720}" --position 30000,30000 --audio-driver Dummy \
+    # RENDER=mobile draws with the Mobile renderer (the engine comparison, docs/05).
+    "$GODOT_WIN_CONSOLE" --path "$(win_game_path)" --resolution "${RES:-1280x720}" --position 30000,30000 --audio-driver Dummy ${RENDER:+--rendering-method "$RENDER"} \
       --script "res://tools/$tool.gd" -- --out "$(wslpath -w "$ROOT/$(dirname "$out")")\\$(basename "$out")" "$@" 2>&1 \
       | grep -E "^[a-z_]+:|ERROR|SCRIPT|^   at: |GDScript backtrace|^ +\[[0-9]+\]" || true
     ;;

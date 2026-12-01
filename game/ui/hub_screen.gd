@@ -137,7 +137,7 @@ func _build_next(parent: Control) -> void:
 		else:
 			away = null
 			home = s.teams[s.my_team]
-			line += " · 오늘은 경기가 없습니다"
+			line += " · 오늘 경기 없음"
 	var p := GlassPanel.make(title_text, "", 0.0, colour, caption)
 	parent.add_child(p)
 	var row := UiKit.hbox(18)

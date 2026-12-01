@@ -67,12 +67,12 @@ func build() -> void:
 		var p := panel("전설의 시작", "user-circle", row, 0.0, "CAREER")
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if cs != null:
-			p.body.add_child(UiKit.heading("%s 선수는 은퇴했습니다" % cs.career.player.name, 26, UiTheme.ACCENT))
+			p.body.add_child(UiKit.heading("%s 은퇴" % cs.career.player.name, 26, UiTheme.ACCENT))
 			for line: String in Array(cs.log).slice(maxi(cs.log.size() - 3, 0)):
 				p.body.add_child(UiKit.label(line, 17, UiTheme.INK, 500))
 			p.body.add_child(UiKit.button("은퇴 결산 보기", func() -> void: go(CareerSession.RETIRE), "trophy"))
 		else:
-			p.body.add_child(UiKit.label("진행 중인 커리어가 없습니다.", 20, UiTheme.DIM, 500))
+			p.body.add_child(UiKit.label("진행 중인 커리어 없음", 20, UiTheme.DIM, 500))
 		p.body.add_child(UiKit.button("선수 생성", func() -> void: go(CareerSession.CREATE), "plus", "primary", 320.0))
 		_build_hall(row)
 		return
@@ -165,7 +165,7 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 	var s := cs.season
 	var p := panel("오늘의 일정", "calendar-blank", parent, 0.0, "DAY %d" % (s.day + 1))
 	if cs.all_star_today:
-		p.body.add_child(UiKit.heading("올스타전에 선발되었습니다", 24, UiTheme.ACCENT))
+		p.body.add_child(UiKit.heading("올스타 선정!", 24, UiTheme.ACCENT))
 		var row := UiKit.hbox(10)
 		p.body.add_child(row)
 		row.add_child(UiKit.button("올스타전 출전", func() -> void:
@@ -197,17 +197,17 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 		actions.add_child(UiKit.button("빠른 진행", quick, "fast-forward"))
 	elif s.phase != Season.Phase.OVER:
 		var hurt := s.injuries.is_out(c.player.id)
-		var why := "오늘은 경기가 없습니다."
+		var why := "오늘 경기 없음"
 		if hurt:
 			why = "부상자 명단 (%s) · 복귀까지 %d일" % [s.injuries.cause_of(c.player.id), s.injuries.days_left(c.player.id)]
 		elif cs.club_game() != null:
-			why = "오늘 경기가 종료되었습니다."
+			why = "오늘 경기 종료"
 		p.body.add_child(UiKit.label(why, 19, UiTheme.ACCENT if hurt else UiTheme.DIM, 500))
 		actions.add_child(UiKit.button("다음 날", next_day, "caret-right", "primary", 200.0))
 	elif s.school:
 		# The school season is over: the draft decides where he goes.
-		p.body.add_child(UiKit.heading("고교 시즌이 끝났습니다", 24, UiTheme.ACCENT))
-		p.body.add_child(UiKit.label("이제 신인 드래프트입니다. 구단은 고를 수 없고, 지명한 구단에 입단합니다.", 18, UiTheme.INK, 500))
+		p.body.add_child(UiKit.heading("고교 시즌 종료", 24, UiTheme.ACCENT))
+		p.body.add_child(UiKit.label("다음: 신인 드래프트  ·  지명한 구단에 입단", 18, UiTheme.INK, 500))
 		var draft := UiKit.button("드래프트 날", func() -> void: go(CareerSession.DRAFT, {"title": "신인 드래프트"}), "list-numbers", "primary", 280.0)
 		draft.add_theme_font_size_override("font_size", 24)
 		actions.add_child(draft)
@@ -233,17 +233,17 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 			if s.season_year + 1 - cs.career.player.born >= 33:
 				var tour := UiKit.button("은퇴 투어 발표", func() -> void:
 					CareerLegacy.announce(cs)
-					message = "다음 시즌이 마지막 시즌입니다. 원정 구장마다 상대 구단이 작별 선물을 준비합니다."
+					message = "은퇴 투어 발표  ·  다음 시즌이 마지막  ·  원정 구장마다 작별 선물"
 					CareerSession.next_season()
 					refresh(), "flag-pennant")
-				tour.tooltip_text = "다음 시즌을 마지막으로 은퇴합니다"
+				tour.tooltip_text = "다음 시즌 후 은퇴"
 				actions.add_child(tour)
 		# He may hang up his spikes in any winter (a second press: no going back).
 		if not cs.career.final_season:
 			var retire := UiKit.button("은퇴", func() -> void: pass, "flag-pennant", "danger")
 			retire.pressed.connect(func() -> void:
 				if retire.text == "은퇴":
-					retire.text = "정말 은퇴합니다 (되돌릴 수 없음)"
+					retire.text = "은퇴 확정 (되돌릴 수 없음)"
 					return
 				go(CareerSession.FAREWELL, {"title": "은퇴식"}))
 			actions.add_child(retire)
@@ -311,7 +311,7 @@ func _build_report(parent: Control, cs: CareerSeason) -> void:
 	# (Before his first game there is nothing to fill it: as tall as its line then.)
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL if r != null or not cs.log.is_empty() else Control.SIZE_SHRINK_BEGIN
 	if r == null:
-		p.body.add_child(UiKit.label("아직 치른 경기가 없습니다.", 18, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("경기 기록 없음", 18, UiTheme.DIM, 500))
 	else:
 		var top := UiKit.hbox(20)
 		p.body.add_child(top)
@@ -334,9 +334,9 @@ func _build_report(parent: Control, cs: CareerSeason) -> void:
 				earned.append("%s +%d" % [FIELD_NAMES[field], roundi(r.gp[field])])
 		p.body.add_child(UiKit.label("획득 성장 포인트: " + (", ".join(earned) if not earned.is_empty() else "없음"), 17, UiTheme.INK, 500))
 		if r.called_up:
-			p.body.add_child(UiKit.heading("1군에 등록되었습니다!", 22, UiTheme.ACCENT))
+			p.body.add_child(UiKit.heading("1군 등록!", 22, UiTheme.ACCENT))
 		if r.sent_down:
-			p.body.add_child(UiKit.heading("2군으로 내려갔습니다.", 22, UiTheme.RED))
+			p.body.add_child(UiKit.heading("2군행", 22, UiTheme.RED))
 		for change: String in r.evolved:
 			p.body.add_child(UiKit.label("구종 진화: " + change, 17, UiTheme.ACCENT, 600))
 	if not cs.log.is_empty():
@@ -407,7 +407,7 @@ func _build_numbers(parent: Control, cs: CareerSeason) -> void:
 	var q: PitchingLine = book.pitching.get(c.player.id)
 	var b: BattingLine = book.batting.get(c.player.id)
 	if (c.is_pitcher() and (q == null or q.games == 0)) or (not c.is_pitcher() and (b == null or b.games == 0)):
-		var none := UiKit.label("아직 이 시즌 출전 기록이 없습니다. 첫 경기를 치르면 여기에 쌓입니다.", 16, UiTheme.DIM, 500)
+		var none := UiKit.label("출전 기록 없음  ·  첫 경기 후 표시", 16, UiTheme.DIM, 500)
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		p.body.add_child(none)
 		return
@@ -492,7 +492,7 @@ func _build_growth(cs: CareerSeason) -> void:
 			up.disabled = not can
 			up.custom_minimum_size = Vector2(112.0, 46.0)
 			up.add_theme_font_size_override("font_size", 20)
-			up.tooltip_text = "이미 최고치입니다" if top else ("성장 포인트 %d 사용" % price if can else "성장 포인트가 %d 부족합니다" % (price - Growth.spendable(c, field)))
+			up.tooltip_text = "최고치" if top else ("성장 포인트 %d 사용" % price if can else "성장 포인트 %d 부족" % (price - Growth.spendable(c, field)))
 			row.add_child(up)
 		if c.is_pitcher():
 			p.body.add_child(UiKit.rule())
@@ -536,7 +536,7 @@ func _growth_card(parent: Control, cs: CareerSeason) -> void:
 		var t := UiKit.tile(str(pair[0]), str(pair[1]), 0.0, 24)
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tiles.add_child(t)
-	var tip := UiKit.label("높이 올라갈수록 비용이 커집니다. 최고치는 99입니다.", 15, UiTheme.DIM, 500)
+	var tip := UiKit.label("능력치가 높을수록 비용 증가  ·  최고 99", 15, UiTheme.DIM, 500)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	p.body.add_child(tip)
 
@@ -580,24 +580,24 @@ const FAMILY_NAMES := {&"fastball": "패스트볼", &"breaking": "브레이킹",
 const FAMILY_COLOURS := {&"fastball": Color(0.93, 0.36, 0.32), &"breaking": Color(0.35, 0.62, 1.0), &"offspeed": Color(0.4, 0.8, 0.5)}
 ## A line on each pitch for the shop.
 const PITCH_NOTES := {
-	&"four_seam": "가장 빠르고 곧은 직구입니다.",
-	&"two_seam": "팔 쪽으로 휘며 가라앉는 빠른 공. 땅볼을 끌어냅니다.",
-	&"cutter": "빠르게 오다 끝에서 짧게 꺾입니다. 배트 중심을 피합니다.",
-	&"slider": "가장 많이 쓰는 옆으로 휘는 변화구. 헛스윙을 부릅니다.",
-	&"sweeper": "옆으로 크게 쓸고 나가는 슬라이더입니다.",
-	&"curve": "크게 떨어지는 느린 변화구. 타이밍을 빼앗습니다.",
-	&"changeup": "직구처럼 던지지만 느리게 가라앉습니다.",
-	&"splitter": "직구처럼 오다 홈 앞에서 뚝 떨어집니다.",
-	&"rising_fastball": "회전이 많아 떠오르는 듯한 직구입니다.",
-	&"hard_slider": "빠르고 짧게 꺾이는 고속 슬라이더입니다.",
-	&"power_curve": "빠르고 날카롭게 떨어지는 커브입니다.",
-	&"circle_change": "팔 쪽으로 휘며 떨어지는 체인지업입니다.",
-	&"sinker": "무겁게 가라앉는 빠른 공. 땅볼이 늘어납니다.",
-	&"forkball": "회전이 거의 없이 크게 떨어지는 공입니다.",
-	&"knuckle_curve": "손끝으로 채어 던지는 날카로운 커브입니다.",
-	&"slurve": "슬라이더와 커브의 중간, 옆으로 크게 떨어집니다.",
-	&"screwball": "팔 쪽으로 휘며 떨어지는 보기 드문 공입니다.",
-	&"knuckleball": "회전 없이 흔들리며 들어옵니다. 예측이 어렵습니다.",
+	&"four_seam": "가장 빠르고 곧은 직구",
+	&"two_seam": "팔 쪽으로 휘며 가라앉는 빠른 공 · 땅볼 유도",
+	&"cutter": "빠르게 오다 끝에서 짧게 꺾이는 공 · 빗맞은 타구 유도",
+	&"slider": "가장 흔한 옆으로 휘는 변화구 · 헛스윙 유도",
+	&"sweeper": "옆으로 크게 쓸고 나가는 슬라이더",
+	&"curve": "크게 떨어지는 느린 변화구 · 타이밍 뺏기",
+	&"changeup": "직구 폼으로 던지는 느리게 가라앉는 공",
+	&"splitter": "직구처럼 오다 홈 앞에서 뚝 떨어지는 공",
+	&"rising_fastball": "회전이 많아 떠오르는 듯한 직구",
+	&"hard_slider": "빠르고 짧게 꺾이는 고속 슬라이더",
+	&"power_curve": "빠르고 날카롭게 떨어지는 커브",
+	&"circle_change": "팔 쪽으로 휘며 떨어지는 체인지업",
+	&"sinker": "무겁게 가라앉는 빠른 공 · 땅볼 유도",
+	&"forkball": "회전 없이 크게 떨어지는 공",
+	&"knuckle_curve": "손끝으로 채어 던지는 날카로운 커브",
+	&"slurve": "슬라이더와 커브의 중간 · 옆으로 크게 떨어짐",
+	&"screwball": "팔 쪽으로 휘며 떨어지는 보기 드문 공",
+	&"knuckleball": "회전 없이 흔들리며 들어오는 공 · 예측 불가",
 }
 
 
@@ -619,14 +619,14 @@ func _build_pitch_shop(cs: CareerSeason) -> void:
 		var t := UiKit.tile(str(pair[0]), str(pair[1]), 0.0, 24)
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(t)
-	var about := UiKit.label("새 구종은 처음엔 조금 약하고, 많이 던질수록 좋아집니다.", 15, UiTheme.DIM, 500)
+	var about := UiKit.label("새 구종은 처음엔 약함 · 던질수록 성장", 15, UiTheme.DIM, 500)
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	p.body.add_child(about)
 	if message != "":
 		p.body.add_child(UiKit.label(message, 16, UiTheme.ACCENT, 700))
 	var learn := PitchEvolution.learnable(c, cs.rules)
 	if learn.is_empty():
-		p.body.add_child(UiKit.heading("구종을 최대 %d개까지 익혔습니다" % cs.rules.max_pitches, 22, UiTheme.DIM))
+		p.body.add_child(UiKit.heading("보유 구종 최대 (%d개)" % cs.rules.max_pitches, 22, UiTheme.DIM))
 		return
 	# The pitches to learn as cards on the left; the one picked on the right, its flight drawn
 	# beside his own fastball, and the ways to learn it (the design review, 2026-12-01: the
@@ -650,20 +650,18 @@ func _build_pitch_shop(cs: CareerSeason) -> void:
 	var fastball := c.player.pitching.fastball_speed()
 	for id: StringName in learn:
 		var t: PitchType = catalog.get(id)
+		var grade := cs.rules.pitch_grade(id)
+		var tier := clampi(grade.y, 1, 3)
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(0.0, 96.0)
+		card.custom_minimum_size = Vector2(0.0, 112.0)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.focus_mode = Control.FOCUS_NONE
 		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-			var box := StyleBoxFlat.new()
-			box.bg_color = Color(1.0, 1.0, 1.0, 0.11 if state == "hover" else 0.05)
-			if state == "focus":
-				box.bg_color = Color(0, 0, 0, 0)
-			box.set_corner_radius_all(6)
-			if id == _pitch_pick:
-				box.set_border_width_all(3)
-				box.border_color = UiTheme.BRAND
-			card.add_theme_stylebox_override(state, box)
+			card.add_theme_stylebox_override(state, _pitch_card_box(tier, state, id == _pitch_pick))
+		# The harder the pitch, the finer its card (the user, 2026-12-02): a sheen across the
+		# skilled and master cards, and the master's in gold.
+		if tier >= 2:
+			card.add_child(_pitch_card_sheen(tier))
 		card.pressed.connect(func() -> void:
 			_pitch_pick = id
 			# (Weighed against the pitch of his most like it, picked again for this one.)
@@ -678,12 +676,23 @@ func _build_pitch_shop(cs: CareerSeason) -> void:
 		card.add_child(inside)
 		var top := UiKit.hbox(8)
 		inside.add_child(top)
-		var name := UiKit.heading(t.label if t != null else String(id), 20)
+		var name := UiKit.heading(t.label if t != null else String(id), 20, UiTheme.INK if tier < 3 else PITCH_TIER_COLOURS[3].lightened(0.3))
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(name)
+		if tier >= 2:
+			top.add_child(UiKit.latin(PITCH_TIER_LATIN[tier], 13, PITCH_TIER_COLOURS[tier], true))
 		if t != null:
 			top.add_child(UiKit.badge(str(FAMILY_NAMES.get(t.family, "")), FAMILY_COLOURS.get(t.family, UiTheme.DIM)))
 			inside.add_child(UiKit.latin("예상 %d km/h" % roundi(_learn_speed(t, fastball)), 16, UiTheme.INK))
+		# Its worth and how hard it is, and so its price (the user, 2026-12-02).
+		var row := UiKit.hbox(10)
+		inside.add_child(row)
+		row.add_child(UiKit.label("가치 " + _pips(grade.x), 14, UiTheme.GOLD, 600))
+		row.add_child(UiKit.label("난도 " + _pips(grade.y), 14, PITCH_TIER_COLOURS[tier] if tier >= 2 else UiTheme.DIM, 600))
+		var cost := UiKit.latin("%d GP" % roundi(cs.rules.pitch_gp(id)), 15, UiTheme.INK if gp >= cs.rules.pitch_gp(id) else UiTheme.DIM, true)
+		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(cost)
 		for n: Node in inside.find_children("*", "Control", true, false):
 			(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pitch_detail(split, cs, catalog.get(_pitch_pick), _pitch_pick, gp)
@@ -700,9 +709,11 @@ func _pitch_detail(parent: Control, cs: CareerSeason, t: PitchType, id: StringNa
 	var label := t.label if t != null else String(id)
 	var head := UiKit.hbox(10)
 	side.add_child(head)
-	var name := UiKit.heading(label, 30)
+	var tier := clampi(cs.rules.pitch_grade(id).y, 1, 3)
+	var name := UiKit.heading(label, 30, UiTheme.INK if tier < 3 else PITCH_TIER_COLOURS[3].lightened(0.3))
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(name)
+	head.add_child(UiKit.latin(PITCH_TIER_LATIN[tier], 16, PITCH_TIER_COLOURS[tier], true))
 	if t != null:
 		head.add_child(UiKit.badge(str(FAMILY_NAMES.get(t.family, "")), FAMILY_COLOURS.get(t.family, UiTheme.DIM)))
 		# What this pitch is, first: its speed, which way it bends, its one flight drawn large. A
@@ -735,12 +746,13 @@ func _pitch_detail(parent: Control, cs: CareerSeason, t: PitchType, id: StringNa
 			view.paths.push_front({"points": PitchPathView.points(other_flight), "colour": Color(0.85, 0.85, 0.88), "label": other.label})
 			view.marks.push_front({"movement": other_flight.movement * 100.0, "colour": Color(0.85, 0.85, 0.88), "label": "내 " + other.label})
 		side.add_child(view)
-		# The pitch itself in three lines: speed and time to the plate, which way the spin moves it.
-		var across := new_flight.movement.x * 100.0 * (-1.0 if throws_left else 1.0)
-		var up := new_flight.movement.y * 100.0
+		# The pitch itself in words, not numbers (the user, 2026-12-02: "no need for figures —
+		# just say it"): its speed, which way and how much it bends, how it drops beside a
+		# fastball (the way a batter sees it).
+		var fastball_flight := PitchPathView.flight(catalog.get(&"four_seam", t), throws_left)
 		var facts := PackedStringArray()
-		facts.append("예상 %d km/h · 플레이트까지 %.2f초" % [roundi(speed), new_flight.flight_time])
-		facts.append("회전이 만드는 움직임: 옆으로 %d cm (%s), %s %d cm" % [absi(roundi(across)), "글러브 쪽" if across > 0.0 else "팔 쪽", "위로" if up >= 0.0 else "아래로", absi(roundi(up))])
+		facts.append("예상 구속 %d km/h" % roundi(speed))
+		facts.append(_movement_words(new_flight, fastball_flight, throws_left, id == &"four_seam"))
 		for line: String in facts:
 			side.add_child(UiKit.label(line, 18, UiTheme.INK, 600))
 		# Beside his own pitch, on asking: the button, then which of his to lay over it.
@@ -770,26 +782,28 @@ func _pitch_detail(parent: Control, cs: CareerSeason, t: PitchType, id: StringNa
 	side.add_child(UiKit.spacer(0.0, 0.0, true))
 	var buy := UiKit.hbox(8)
 	side.add_child(buy)
-	var with_points := UiKit.button("투구 포인트로 익히기 · %d GP" % roundi(cs.rules.new_pitch_gp), func() -> void:
+	var price := cs.rules.pitch_gp(id)
+	var with_points := UiKit.button("투구 포인트로 익히기 · %d GP" % roundi(price), func() -> void:
 		if PitchEvolution.learn(c, id, cs.rules, catalog):
-			message = "%s을(를) 익혔습니다." % label
+			message = "%s 습득" % label
 		refresh(), "", "primary")
 	with_points.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	with_points.custom_minimum_size.y = 48.0
 	with_points.add_theme_font_size_override("font_size", 18)
-	with_points.disabled = gp < cs.rules.new_pitch_gp
-	with_points.tooltip_text = "투구 포인트가 부족합니다" if with_points.disabled else "투구 포인트로 익힙니다"
+	with_points.disabled = gp < price
+	with_points.tooltip_text = "투구 포인트 부족" if with_points.disabled else ""
 	buy.add_child(with_points)
 	if not cs.season.school:
-		var lesson := UiKit.button("레슨 · %s 원" % FreeAgency.money(CareerContract.LESSON_PRICE), func() -> void:
+		var fee := CareerContract.lesson_price(cs.rules, id)
+		var lesson := UiKit.button("레슨 · %s 원" % FreeAgency.money(fee), func() -> void:
 			if CareerContract.lesson(cs, id):
-				message = "%s 레슨을 받아 새 구종을 익혔습니다." % label
+				message = "%s 습득 (레슨)" % label
 			refresh(), "", "gold")
 		lesson.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lesson.custom_minimum_size.y = 48.0
 		lesson.add_theme_font_size_override("font_size", 18)
-		lesson.disabled = c.money < CareerContract.LESSON_PRICE
-		lesson.tooltip_text = "보유 금액이 부족합니다" if lesson.disabled else "투구 아카데미 레슨을 받습니다"
+		lesson.disabled = c.money < fee
+		lesson.tooltip_text = "보유 금액 부족" if lesson.disabled else ""
 		buy.add_child(lesson)
 
 
@@ -808,21 +822,127 @@ static func _likely_rival(t: PitchType, own: Array[AiPitcher.Option]) -> PitchTy
 	return own[0].type if not own.is_empty() else null
 
 
-## The two pitches side by side in words: the speed and the time it gives a batter waiting on
-## the other, how much more or less it bends each way, and how far apart they look where he
-## decides.
+## How much, in words: under 5 cm alike, a little to 15, much to 35 (a two-seamer's run), then very much.
+static func _how_much(cm: float) -> String:
+	var a := absf(cm)
+	if a < 5.0:
+		return ""
+	if a < 15.0:
+		return "조금"
+	if a < 35.0:
+		return "크게"
+	return "아주 크게"
+
+
+## Which way the spin bends a pitch and how far it drops beside a fastball, in words.
+static func _movement_words(f: PitchFlight, fastball: PitchFlight, throws_left: bool, is_fastball: bool) -> String:
+	var across := f.movement.x * 100.0 * (-1.0 if throws_left else 1.0)
+	var sideways := _how_much(across)
+	var words := "좌우 변화 거의 없음" if sideways == "" else "%s으로 %s 휨" % ["글러브 쪽" if across > 0.0 else "팔 쪽", sideways]
+	if is_fastball:
+		return words + "  ·  " + ("떠오르듯 덜 떨어짐" if f.movement.y * 100.0 > 30.0 else "곧게 들어옴")
+	var drop := (f.movement.y - fastball.movement.y) * 100.0
+	var down := _how_much(drop)
+	if down == "":
+		return words + "  ·  직구와 비슷한 낙차"
+	return words + "  ·  직구보다 %s %s" % [down, "떨어짐" if drop < 0.0 else "덜 떨어짐"]
+
+
+## The two pitches side by side in words, no figures: faster or slower, which way it bends more,
+## more or less drop, and whether the two do the same job.
 static func _compare_lines(label: String, f: PitchFlight, speed: float, other: PitchType, of: PitchFlight, throws_left: bool) -> PackedStringArray:
 	var out := PackedStringArray()
 	var side := -1.0 if throws_left else 1.0
 	var dv := speed - other.speed_kmh
-	var dt := f.flight_time - of.flight_time
-	out.append("내 %s보다 %d km/h %s · 같은 타이밍을 기다리는 타자에게 %.2f초 %s 도착" % [other.label, absi(roundi(dv)), "느림" if dv < 0.0 else "빠름", absf(dt), "늦게" if dt > 0.0 else "일찍"])
+	var pace := "구속 비슷"
+	if absf(dv) >= 3.0:
+		pace = "%s %s" % ["조금" if absf(dv) < 8.0 else ("" if absf(dv) < 15.0 else "훨씬"), "느림" if dv < 0.0 else "빠름"]
+	out.append("내 %s 대비  %s" % [other.label, pace.strip_edges()])
 	var dx := (f.movement.x - of.movement.x) * 100.0 * side
 	var dy := (f.movement.y - of.movement.y) * 100.0
-	out.append("옆으로 %d cm 더 %s, 위아래로 %d cm 더 %s" % [absi(roundi(dx)), "글러브 쪽" if dx > 0.0 else "팔 쪽", absi(roundi(dy)), "떠오름" if dy > 0.0 else "떨어짐"])
+	var parts := PackedStringArray()
+	var more := {"조금": "조금 더", "크게": "더", "아주 크게": "훨씬 더"}
+	if _how_much(dx) == "":
+		parts.append("좌우 변화 비슷")
+	else:
+		parts.append("%s으로 %s 휨" % ["글러브 쪽" if dx > 0.0 else "팔 쪽", more[_how_much(dx)]])
+	if _how_much(dy) == "":
+		parts.append("낙차 비슷")
+	else:
+		parts.append("%s %s" % [more[_how_much(dy)], "떨어짐" if dy < 0.0 else "떠오름"])
+	out.append("  ·  ".join(parts))
 	if absf(dx) < 8.0 and absf(dy) < 8.0 and absf(dv) < 5.0:
-		out.append("움직임과 구속이 내 %s와 비슷해 역할이 겹칩니다" % other.label)
+		out.append("역할 겹침")
 	return out
+
+
+## A pitch's card by how hard it is to learn (1-3): plain, skilled (steel blue) and master
+## (gold), the colours of the shop's grades (ProductStage.GRADE_RINGS: standard, pro, elite).
+const PITCH_TIER_COLOURS: Array[Color] = [Color(0.78, 0.8, 0.86), Color(0.78, 0.8, 0.86), Color(0.35, 0.62, 1.0), Color(1.0, 0.74, 0.26)]
+const PITCH_TIER_LATIN: Array[String] = ["", "BASIC", "ADVANCED", "MASTER"]
+
+
+## The card's frame: the plain one a faint panel; the skilled and master ones tinted, a thin
+## line round them and a band of their colour across the top, the master's glowing. Picked,
+## the club colour round it.
+static func _pitch_card_box(tier: int, state: String, picked: bool) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.set_corner_radius_all(6)
+	var hover := state == "hover" or state == "hover_pressed"
+	var colour: Color = PITCH_TIER_COLOURS[tier]
+	match tier:
+		3:
+			box.bg_color = Color(0.2, 0.15, 0.06, 0.78 if hover else 0.66)
+		2:
+			box.bg_color = Color(0.09, 0.14, 0.25, 0.74 if hover else 0.62)
+		_:
+			box.bg_color = Color(1.0, 1.0, 1.0, 0.11 if hover else 0.05)
+	if tier >= 2:
+		box.set_border_width_all(1)
+		box.border_width_top = 3
+		box.border_color = Color(colour, 0.75 if tier == 3 else 0.6)
+	if tier == 3:
+		box.shadow_color = Color(colour, 0.22 if hover else 0.14)
+		box.shadow_size = 8
+	if picked:
+		box.set_border_width_all(3)
+		box.border_color = UiTheme.BRAND
+	if state == "focus":
+		box.bg_color = Color(0, 0, 0, 0)
+		box.shadow_size = 0
+		if not picked:
+			box.set_border_width_all(0)
+	return box
+
+
+## A light sweeping down across a card from its top left corner.
+static func _pitch_card_sheen(tier: int) -> TextureRect:
+	var g := Gradient.new()
+	var colour: Color = PITCH_TIER_COLOURS[tier]
+	var strength := 0.16 if tier == 3 else 0.09
+	g.offsets = PackedFloat32Array([0.0, 0.42, 0.5, 0.58, 1.0])
+	g.colors = PackedColorArray([Color(colour, strength * 0.5), Color(colour, 0.0), Color(1.0, 1.0, 1.0, strength), Color(colour, 0.0), Color(colour, 0.0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill_from = Vector2(0.0, 0.0)
+	tex.fill_to = Vector2(1.0, 1.0)
+	tex.width = 128
+	tex.height = 64
+	var sheen := TextureRect.new()
+	sheen.texture = tex
+	sheen.stretch_mode = TextureRect.STRETCH_SCALE
+	sheen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sheen.offset_left = 1.0
+	sheen.offset_right = -1.0
+	sheen.offset_top = 3.0
+	sheen.offset_bottom = -1.0
+	sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return sheen
+
+
+## A grade of 1-3 as filled and empty dots.
+static func _pips(n: int) -> String:
+	return "●".repeat(clampi(n, 0, 3)) + "○".repeat(3 - clampi(n, 0, 3))
 
 
 ## The speed a new pitch would have for him: the pitch's own, moved with his fastball.
@@ -871,7 +991,7 @@ func _build_records(cs: CareerSeason) -> void:
 	var right := panel("경기별 기록", "list-numbers", columns, 620.0, "GAME LOG")
 	var log: Array = cs.season.game_logs.get(c.player.id, [])
 	if log.is_empty():
-		right.body.add_child(UiKit.label("이번 시즌 경기 기록이 아직 없습니다.", 16, UiTheme.DIM, 500))
+		right.body.add_child(UiKit.label("이번 시즌 경기 기록 없음", 16, UiTheme.DIM, 500))
 	var games := DataTable.new()
 	games.row_height = 32.0
 	games.set_columns([["일", 60.0, 1], ["상대", 180.0, 0], ["", 40.0, 1], ["구분", 60.0, 1], ["기록", 260.0, 0]])
@@ -894,7 +1014,7 @@ func _build_hall(parent: Control) -> void:
 	var p := panel("명예의 전당", "trophy", parent, 620.0, "HALL OF FAME")
 	var list := HallOfFame.load_list()
 	if list.is_empty():
-		p.body.add_child(UiKit.label("아직 헌액된 선수가 없습니다.", 18, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("헌액 선수 없음", 18, UiTheme.DIM, 500))
 	for entry: Variant in list:
 		var e: Dictionary = entry
 		p.body.add_child(UiKit.heading("%s · %s" % [str(e.get("name", "")), str(e.get("club", ""))], 22))
@@ -982,7 +1102,7 @@ func next_day() -> void:
 	cs.next_day()
 	# A starter's days between his turns go by on their own (the user, 2026-11-23).
 	var skipped := cs.skip_rest_days()
-	message = "선발 로테이션: 등판하지 않는 %d일을 진행했습니다." % skipped if skipped > 0 else ""
+	message = "선발 로테이션  ·  비등판 %d일 진행" % skipped if skipped > 0 else ""
 	refresh()
 
 
@@ -999,7 +1119,7 @@ func to_end() -> void:
 			CareerSession.last_report = cs.quick()
 		cs.next_day()
 		guard += 1
-	message = "시즌이 종료되었습니다."
+	message = "시즌 종료"
 	refresh()
 
 
@@ -1057,7 +1177,7 @@ func _build_fa_hub(parent: Control, cs: CareerSeason) -> void:
 	var retire := UiKit.button("은퇴", func() -> void: pass, "flag-pennant", "danger")
 	retire.pressed.connect(func() -> void:
 		if retire.text == "은퇴":
-			retire.text = "정말 은퇴합니다 (되돌릴 수 없음)"
+			retire.text = "은퇴 확정 (되돌릴 수 없음)"
 			return
 		go(CareerSession.FAREWELL, {"title": "은퇴식"}))
 	foot.add_child(retire)
@@ -1066,7 +1186,7 @@ func _build_fa_hub(parent: Control, cs: CareerSeason) -> void:
 ## His club's offer before free agency: the deal large, what it means, take it or wait.
 func _build_extension(body: Control, cs: CareerSeason) -> void:
 	var team: Team = cs.season.teams[cs.career.team_id]
-	body.add_child(UiKit.label("%s에서 FA 자격 취득 1년 전, 다년계약을 먼저 제안했습니다. 수락하면 계약 기간 동안 연봉이 고정되고, FA는 계약이 끝난 뒤 신청할 수 있습니다." % team.name, 16, UiTheme.INK, 500))
+	body.add_child(UiKit.label("%s 다년계약 제안 (FA 1년 전)  ·  계약 기간 연봉 고정  ·  FA는 계약 종료 후" % team.name, 16, UiTheme.INK, 500))
 	var offer := {"club": team.id, "years": int(cs.extension[0]), "bonus": int(cs.extension[1]), "annual": int(cs.extension[2]), "option": [], "role": "", "status": "", "asks": 0, "rank": cs.season.standings[0].rank_of(team.id)}
 	var card := _fa_card(cs, offer, -1)
 	card.custom_minimum_size.x = 620.0
@@ -1076,7 +1196,7 @@ func _build_extension(body: Control, cs: CareerSeason) -> void:
 	body.add_child(row)
 	var take := UiKit.button("계약 수락", func() -> void:
 		CareerFA.accept_extension(cs)
-		message = "다년계약에 서명했습니다."
+		message = "다년계약 서명 완료"
 		refresh(), "handshake", "gold")
 	take.add_theme_font_size_override("font_size", 20)
 	row.add_child(take)
@@ -1089,25 +1209,25 @@ func _build_extension(body: Control, cs: CareerSeason) -> void:
 func _build_fa_choice(body: Control, cs: CareerSeason) -> void:
 	var c := cs.career
 	if cs.fa_grade != "C":
-		body.add_child(UiKit.label("%s등급 FA를 영입하는 구단은 원소속 구단에 보상선수와 보상금을 내야 하므로, 영입을 주저하는 구단이 있을 수 있습니다." % cs.fa_grade, 15, UiTheme.DIM, 500))
+		body.add_child(UiKit.label("%s등급 FA  ·  영입 구단이 보상선수 · 보상금 부담  ·  관심 구단이 줄 수 있음" % cs.fa_grade, 15, UiTheme.DIM, 500))
 	var row := UiKit.hbox(14)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(row)
-	row.add_child(_choice_card("handshake", "FA 신청", "여러 구단의 제안을 비교하고 재협상할 수 있습니다.", "FA 신청", "primary", func() -> void:
+	row.add_child(_choice_card("handshake", "FA 신청", "여러 구단 제안 비교 · 재협상", "FA 신청", "primary", func() -> void:
 		CareerFA.declare(cs, Rng.new(hash("fa:%s:%d" % [c.player.id, cs.season.season_year])))
 		refresh(), false))
-	row.add_child(_choice_card("house", "잔류", "연봉 %s 원에 1년 재계약. 자격은 내년에도 유지됩니다." % FreeAgency.money(c.salary), "1년 재계약", "button", func() -> void:
+	row.add_child(_choice_card("house", "잔류", "연봉 %s 원 1년 재계약 · FA 자격 유지" % FreeAgency.money(c.salary), "1년 재계약", "button", func() -> void:
 		CareerFA.stay(cs)
 		refresh(), false))
-	row.add_child(_choice_card("user", "에이전트", "수수료 %d%%. 더 좋은 조건을 끌어냅니다." % roundi(CareerFA.AGENT_FEE * 100.0), "에이전트 선임 완료" if cs.agent else "에이전트 선임", "button", func() -> void:
+	row.add_child(_choice_card("user", "에이전트", "수수료 %d%% · 더 좋은 조건" % roundi(CareerFA.AGENT_FEE * 100.0), "에이전트 선임 완료" if cs.agent else "에이전트 선임", "button", func() -> void:
 		CareerFA.hire_agent(cs)
-		message = "에이전트를 선임했습니다."
+		message = "에이전트 선임 완료"
 		refresh(), cs.agent))
 	# What the papers say: the clubs interested (his own one besides).
 	var keen := CareerFA.interested(cs)
 	body.add_child(CenteredPanel.section("관심을 보이는 구단 %d곳" % keen.size()))
 	if keen.is_empty():
-		body.add_child(UiKit.label("아직 다른 구단의 관심은 확인되지 않았습니다. 원소속 구단의 제안은 받을 수 있습니다.", 15, UiTheme.DIM, 500))
+		body.add_child(UiKit.label("다른 구단 관심 없음  ·  원소속 구단 제안 가능", 15, UiTheme.DIM, 500))
 	var clubs := UiKit.hbox(10)
 	body.add_child(clubs)
 	for id: String in keen:
@@ -1156,7 +1276,7 @@ func _build_fa_offers(body: Control, cs: CareerSeason) -> void:
 	if not cs.agent:
 		var agent := UiKit.button("에이전트 선임 (수수료 %d%%)" % roundi(CareerFA.AGENT_FEE * 100.0), func() -> void:
 			CareerFA.hire_agent(cs)
-			message = "에이전트를 선임했습니다. 구단별 협상 여지를 알려 주고 더 좋은 조건을 이끌어 냅니다."
+			message = "에이전트 선임 완료  ·  구단별 협상 여지 표시"
 			refresh(), "user")
 		top.add_child(agent)
 	var scroll := UiKit.scroll()
@@ -1177,7 +1297,7 @@ func _build_fa_offers(body: Control, cs: CareerSeason) -> void:
 		grid.add_child(card)
 	# Every club walked away: a year with his own club at this winter's salary.
 	if cs.fa_offers.all(func(o: Dictionary) -> bool: return str(o["status"]) == "withdrawn"):
-		body.add_child(UiKit.label("모든 구단과의 협상이 결렬됐습니다.", 17, UiTheme.RED, 700))
+		body.add_child(UiKit.label("모든 구단 협상 결렬", 17, UiTheme.RED, 700))
 		body.add_child(UiKit.button("원소속 구단과 1년 계약 (연봉 %s 원)" % FreeAgency.money(cs.career.salary), func() -> void:
 			CareerFA.stay(cs)
 			refresh(), "house"))
@@ -1277,9 +1397,9 @@ func _fa_card(cs: CareerSeason, o: Dictionary, index: int) -> PanelContainer:
 # --- His contract and his money (CareerFA, CareerMoney) ---
 
 
-const INVEST_KINDS: Array = [["training", "트레이닝", "barbell", "성장 포인트가 늘어납니다"],
-	["conditioning", "컨디셔닝", "shield", "부상 기간과 노쇠가 줄어듭니다"],
-	["donations", "사회 공헌", "gift", "인기도가 올라 올스타·FA에 유리합니다"]]
+const INVEST_KINDS: Array = [["training", "트레이닝", "barbell", "성장 포인트 증가"],
+	["conditioning", "컨디셔닝", "shield", "부상 기간 · 노쇠 감소"],
+	["donations", "사회 공헌", "gift", "인기도 상승 · 올스타 · FA 유리"]]
 
 
 func _build_money(cs: CareerSeason) -> void:
@@ -1327,7 +1447,7 @@ func _build_money(cs: CareerSeason) -> void:
 	# What his money buys.
 	var middle := panel("개인 투자", "coins", columns, 0.0, "INVEST")
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.body.add_child(UiKit.label("연봉이 오를수록 더 좋은 지원을 받습니다. 모두 시즌 단위입니다.", 16, UiTheme.INK, 500))
+	middle.body.add_child(UiKit.label("연봉이 높을수록 상위 등급  ·  시즌 단위", 16, UiTheme.INK, 500))
 	var goal := CareerMoney.next_goal(cs)
 	if goal != "":
 		middle.body.add_child(UiKit.label("다음 목표: %s" % goal, 15, UiTheme.ACCENT, 700))
@@ -1348,9 +1468,9 @@ func _build_money(cs: CareerSeason) -> void:
 		middle.body.add_child(UiKit.label(message, 16, UiTheme.ACCENT, 600))
 	# Gear: the shop takes his money too.
 	var right := panel("장비", "shopping-cart", stack, 440.0, "GEAR")
-	right.body.add_child(UiKit.label("상점 장비는 보유 금액으로도 살 수 있습니다 (1P = %s 원)." % FreeAgency.money(CareerMoney.SHOP_RATE), 15, UiTheme.INK, 500))
+	right.body.add_child(UiKit.label("상점 장비: 보유 금액 구매 가능 (1P = %s 원)" % FreeAgency.money(CareerMoney.SHOP_RATE), 15, UiTheme.INK, 500))
 	if c.gear.is_empty():
-		right.body.add_child(UiKit.label("보유한 장비가 없습니다.", 15, UiTheme.DIM, 500))
+		right.body.add_child(UiKit.label("보유 장비 없음", 15, UiTheme.DIM, 500))
 	for name: String in c.gear:
 		right.body.add_child(UiKit.label("%s  ·  %s" % [name, str(RATING_NAMES.get(c.gear[name], c.gear[name]))], 15, UiTheme.INK, 600))
 	right.body.add_child(UiKit.button("상점으로", func() -> void:

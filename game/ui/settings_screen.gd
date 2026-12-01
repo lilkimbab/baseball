@@ -34,7 +34,7 @@ func build() -> void:
 		b.add_theme_font_size_override("font_size", 22)
 		side.body.add_child(b)
 	side.body.add_child(UiKit.rule())
-	side.body.add_child(UiKit.label("바꾸는 즉시 저장됩니다", 15, UiTheme.DIM, 500))
+	side.body.add_child(UiKit.label("변경 즉시 저장", 15, UiTheme.DIM, 500))
 	# (Both panels as tall as what is in them: no half-empty plates, the user, 2026-11-23.)
 	side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var names := {"game": "게임", "screen": "화면", "sound": "소리", "show": "경기 화면 표시"}
@@ -47,14 +47,14 @@ func build() -> void:
 			var levels: Array = []
 			for id: String in Difficulty.IDS:
 				levels.append(id)
-			_pick(main, "난이도", "어려울수록 보상이 큽니다", levels, Difficulty.NAMES, Settings.difficulty, func(v: String) -> void: Settings.difficulty = v)
+			_pick(main, "난이도", "어려울수록 보상 증가", levels, Difficulty.NAMES, Settings.difficulty, func(v: String) -> void: Settings.difficulty = v)
 			_pick(main, "기본 이닝", "친선 경기 기본값", ["3", "6", "9"], ["3이닝", "6이닝", "9이닝"], str(Settings.innings), func(v: String) -> void: Settings.innings = int(v))
 			_switch(main, "피치 클락", "투구 사이 제한 시간 (KBO 2025)", Settings.pitch_clock, func(on: bool) -> void: Settings.pitch_clock = on)
-			_switch(main, "선수 교체 보조", "교체는 코치에게 맡깁니다", Settings.auto_changes, func(on: bool) -> void: Settings.auto_changes = on)
+			_switch(main, "선수 교체 보조", "교체를 코치에게 위임", Settings.auto_changes, func(on: bool) -> void: Settings.auto_changes = on)
 			_pick(main, "감독 지휘 중 직접 플레이 횟수", "결정적인 순간에 직접 나서는 횟수", ["0", "3", "5", "-1"], ["0", "3", "5", "무제한"], str(Settings.interventions), func(v: String) -> void: Settings.interventions = int(v))
-			_pick(main, "수비 방식", "수동은 WASD로 야수를 움직이고 Space로 몸을 날립니다", ["0", "1"], ["자동", "수동"], "1" if Settings.manual_fielding else "0", func(v: String) -> void: Settings.manual_fielding = v == "1")
+			_pick(main, "수비 방식", "수동: WASD 이동 · Space 다이빙", ["0", "1"], ["자동", "수동"], "1" if Settings.manual_fielding else "0", func(v: String) -> void: Settings.manual_fielding = v == "1")
 			_pick(main, "직접 수비 시점", "직접 수비할 때의 카메라", ["eyes", "shoulder"], ["선수 눈(1인칭)", "어깨 뒤"], Settings.fielding_view, func(v: String) -> void: Settings.fielding_view = v)
-			_switch(main, "전설의 시작 투수: 전 타자 상대", "끄면 중요한 장면만 직접 던집니다", Settings.pitch_all, func(on: bool) -> void: Settings.pitch_all = on)
+			_switch(main, "전설의 시작 투수: 전 타자 상대", "끄면 중요한 장면만 직접 투구", Settings.pitch_all, func(on: bool) -> void: Settings.pitch_all = on)
 		"screen":
 			_switch(main, "전체 화면", "끄면 창 모드", Settings.fullscreen, func(on: bool) -> void: Settings.fullscreen = on)
 			var res_ids: Array = []
@@ -63,10 +63,10 @@ func build() -> void:
 				res_ids.append(str(i))
 				res_names.append("%d×%d" % [Settings.RESOLUTIONS[i].x, Settings.RESOLUTIONS[i].y])
 			_pick(main, "해상도", "창 모드의 크기", res_ids, res_names, str(Settings.resolution), func(v: String) -> void: Settings.resolution = int(v))
-			_pick(main, "품질", "낮을수록 빠릅니다", ["0", "1", "2"], ["낮음", "보통", "높음"], str(Settings.quality), func(v: String) -> void: Settings.quality = int(v))
-			_pick(main, "업스케일링 (FSR 2)", "프레임을 올립니다", ["0", "1", "2", "3"], ["끄기", "품질", "균형", "원본 크기"], str(Settings.upscale), func(v: String) -> void: Settings.upscale = int(v))
+			_pick(main, "품질", "낮을수록 빠름", ["0", "1", "2"], ["낮음", "보통", "높음"], str(Settings.quality), func(v: String) -> void: Settings.quality = int(v))
+			_pick(main, "업스케일링 (FSR 2)", "프레임 향상", ["0", "1", "2", "3"], ["끄기", "품질", "균형", "원본 크기"], str(Settings.upscale), func(v: String) -> void: Settings.upscale = int(v))
 			_pick(main, "프레임 제한", "노트북은 60 권장", ["30", "60", "0"], ["30", "60", "없음"], str(Settings.fps_limit), func(v: String) -> void: Settings.fps_limit = int(v))
-			_pick(main, "글꼴", "메뉴와 경기 화면의 글꼴(바꾸면 화면을 다시 불러옵니다)", ["nexon_lv2", "paperlogy", "football", "nanum_neo", "score", "dos_gothic", "dos_saemmul", "sam3"], ["넥슨 Lv.2", "페이퍼로지", "풋볼고딕", "나눔스퀘어", "에스코어", "도스고딕", "도스샘물", "삼국지3"], Settings.menu_font, func(v: String) -> void:
+			_pick(main, "글꼴", "메뉴 · 경기 화면 글꼴 (변경 시 화면 새로고침)", ["nexon_lv2", "paperlogy", "football", "nanum_neo", "score", "dos_gothic", "dos_saemmul", "sam3"], ["넥슨 Lv.2", "페이퍼로지", "풋볼고딕", "나눔스퀘어", "에스코어", "도스고딕", "도스샘물", "삼국지3"], Settings.menu_font, func(v: String) -> void:
 				Settings.menu_font = v
 				UiTheme.set_menu_family(v)
 				# Everything on screen was drawn in the old face.
@@ -101,6 +101,40 @@ func build() -> void:
 			_switch(main, "투구 도착 지점", "던진 공이 홈 플레이트를 지난 자리", Settings.pitch_marker, func(on: bool) -> void: Settings.pitch_marker = on)
 			_switch(main, "명장면 슬로모션", "아슬아슬한 플레이 다시 보기", Settings.highlights, func(on: bool) -> void: Settings.highlights = on)
 			_switch(main, "중계 연출", "경기 전 소개·이닝 교대·다시 보기", Settings.broadcast, func(on: bool) -> void: Settings.broadcast = on)
+	_previews(columns)
+
+
+## What the settings that change the picture look like, from a real game (the design review,
+## 2026-12-01: the fielding camera and the markers are shown, not only named): the fielding
+## camera as chosen, the same play from the other one beside it; the fly ball's landing spot
+## and the pitch's crossing marker.
+func _previews(columns: Control) -> void:
+	var shots: Array = []
+	match group:
+		"game":
+			var eyes := Settings.fielding_view == "eyes"
+			shots = [["fielding_eyes" if eyes else "fielding_shoulder", "%s  ·  현재" % ("선수 눈" if eyes else "어깨 뒤")],
+				["fielding_shoulder" if eyes else "fielding_eyes", "%s" % ("어깨 뒤" if eyes else "선수 눈")]]
+		"show":
+			shots = [["landing_spot", "낙하 지점 원  ·  %s" % ("켜짐" if Settings.landing_spot else "꺼짐")],
+				["pitch_marker", "투구 도착 지점 고리  ·  %s" % ("켜짐" if Settings.pitch_marker else "꺼짐")]]
+	if shots.is_empty():
+		return
+	var p := panel("미리보기", "eye", columns, 520.0, "PREVIEW")
+	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	for shot: Array in shots:
+		var texture := load("res://ui/previews/%s.jpg" % shot[0]) as Texture2D
+		if texture == null:
+			continue
+		var image := TextureRect.new()
+		image.texture = texture
+		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		image.custom_minimum_size = Vector2(480.0, 480.0 * texture.get_height() / texture.get_width())
+		p.body.add_child(image)
+		var words := UiKit.label(str(shot[1]), 15, UiTheme.INK, 600)
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		p.body.add_child(words)
 
 
 ## One setting: its name and a line about it on the left, the control on the right.

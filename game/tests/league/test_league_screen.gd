@@ -95,7 +95,7 @@ func test_the_club_panel_registers_within_the_rules_and_equips_traits() -> void:
 	var s := LeagueSession.season
 	var team: Team = s.teams[s.my_team]
 	var prospect := team.second_team()[0]
-	assert_string_contains(screen.register(prospect), "등록할 수 없다", "the first team is full")
+	assert_string_contains(screen.register(prospect), "등록 불가", "the first team is full")
 	var regular := team.first_team()[28]
 	team.unregister(regular.id, s.day)
 	var said := screen.register(prospect)

@@ -76,7 +76,7 @@ func _start(kind: String) -> void:
 			break
 	var heading := {"draft": "2027 KBO 신인 드래프트", "contract": "2028 FA 계약", "award": "2027 KBO 시상식", "champion": "2027 한국시리즈", "trade": "2027년 트레이드", "call_up": "2027년 %s" % club.name, "milestone": "2027년 34일차 · vs %s" % other.name}
 	var big := {"draft": "%s 1라운드 3순위" % club.name, "contract": "%s 입단" % club.name, "award": "홈런왕", "champion": "%s 우승!" % club.name, "trade": "%s 이적" % club.name, "call_up": "첫 1군 등록", "milestone": "데뷔 첫 홈런"}
-	var more := {"draft": ["계약금 2억 5,000만원", "서울고 출신"], "contract": ["4년 · 연봉 12억"], "award": ["타점왕", "상금 3,000만원"], "champion": ["2027년 통합 챔피언"], "trade": ["%s → %s" % [other.name, club.name]], "call_up": ["37일 · 퓨처스에서 올라왔습니다"], "milestone": ["기념구"]}
+	var more := {"draft": ["계약금 2억 5,000만원", "서울고 출신"], "contract": ["4년 · 연봉 12억"], "award": ["타점왕", "상금 3,000만원"], "champion": ["2027년 통합 챔피언"], "trade": ["%s → %s" % [other.name, club.name]], "call_up": ["37일 · 퓨처스에서 콜업"], "milestone": ["기념구"]}
 	_shown = Ceremony.play(root.get_child(0), Ceremony.KINDS[StringName(kind)], man, club, heading[kind], big[kind], PackedStringArray(more[kind]), Callable(), other if kind == "trade" else null)
 
 

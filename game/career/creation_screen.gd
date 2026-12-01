@@ -130,7 +130,7 @@ func build() -> void:
 	var where := panel("출발", "graduation-cap", columns, 540.0, "START")
 	choices("시작", ["school", "pro"], ["고교 3학년", "바로 프로 입단"], start_kind, func(v: String) -> void: start_kind = v, where.body)
 	if start_kind == "school":
-		where.body.add_child(UiKit.label("고교리그(주말리그와 왕중왕전)를 뛰고 신인 드래프트에서 지명한 구단에 입단합니다. 구단은 고를 수 없습니다.", 15, UiTheme.DIM, 500))
+		where.body.add_child(UiKit.label("고교리그 (주말리그 · 왕중왕전) → 신인 드래프트 → 지명 구단 입단  ·  구단 선택 불가", 15, UiTheme.DIM, 500))
 		var regions: Array = SchoolLeague.data().get("leagues", [])
 		choices("권역", regions, regions, region, func(v: String) -> void:
 			region = v
@@ -149,7 +149,7 @@ func build() -> void:
 			refresh())
 		where.body.add_child(schools)
 	else:
-		where.body.add_child(UiKit.label("드래프트 없이 고른 구단의 2군(퓨처스리그)에서 시작합니다.", 15, UiTheme.DIM, 500))
+		where.body.add_child(UiKit.label("드래프트 없이 선택한 구단의 2군 (퓨처스리그)에서 시작", 15, UiTheme.DIM, 500))
 		var table := DataTable.new()
 		table.row_height = 36.0
 		table.set_columns([["구단", 380.0, 0]])

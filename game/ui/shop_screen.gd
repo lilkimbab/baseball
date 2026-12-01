@@ -90,30 +90,30 @@ func problem(item: Dictionary, with_money: bool = false) -> String:
 		var key := "club" if id.begins_with("club") else "gear:" + str(item["base_name"])
 		if not Achievements.has_item(key):
 			var source := Achievements.source_of(key)
-			return "업적 '%s' 달성 보상 (%s)" % [source.name, source.about] if source != null else "업적 보상"
+			return "업적 '%s' 달성 시 획득 · %s" % [source.name, source.about] if source != null else "업적 보상"
 		if id.begins_with("club") and int(Profile.owned.get(id, 0)) > 0:
-			return "이미 받았습니다"
+			return "수령 완료"
 	if id.begins_with("club"):
 		if LeagueSession.season == null or LeagueSession.season.club == null:
-			return "리그 모드를 진행 중일 때 구매할 수 있습니다"
-		return "포인트가 부족합니다" if Profile.points < int(item["price"]) else ""
+			return "리그 진행 중에만 구매 가능"
+		return "포인트 부족" if Profile.points < int(item["price"]) else ""
 	var c := CareerSession.career
 	if CareerSession.career_season == null or c == null:
-		return "전설의 시작을 진행 중일 때 구매할 수 있습니다"
+		return "전설의 시작 진행 중에만 구매 가능"
 	var pitching := str(item.get("field", "")) == "pitching"
 	if pitching != c.is_pitcher():
-		return "투수 전용 상품입니다" if pitching else "타자 전용 상품입니다"
+		return "투수 전용" if pitching else "타자 전용"
 	if id.begins_with("gear:") and owned_grade(str(item["base_name"])) >= int(item["grade"]):
-		return "이미 보유한 장비입니다" if owned_grade(str(item["base_name"])) == int(item["grade"]) else "더 좋은 등급을 보유하고 있습니다"
+		return "보유 중" if owned_grade(str(item["base_name"])) == int(item["grade"]) else "상위 등급 보유 중"
 	if with_money:
 		if not id.begins_with("gear:"):
-			return "보유 금액으로는 장비만 구매할 수 있습니다"
+			return "보유 금액 구매: 장비만"
 		if CareerSession.career_season.season.school:
-			return "프로 입단 후에 보유 금액으로 구매할 수 있습니다"
+			return "보유 금액 구매: 프로 입단 후"
 		var short := money_price(item) - c.money
-		return "보유 금액이 %s 원 부족합니다" % FreeAgency.money(short) if short > 0 else ""
+		return "보유 금액 %s 원 부족" % FreeAgency.money(short) if short > 0 else ""
 	if Profile.points < int(item["price"]):
-		return "포인트가 부족합니다"
+		return "포인트 부족"
 	return ""
 
 
@@ -129,7 +129,7 @@ func buy(id: String, with_money: bool = false) -> String:
 		if with_money:
 			CareerSession.career.money -= money_price(item)
 		elif not Profile.spend(int(item["price"])):
-			return "포인트가 부족합니다"
+			return "포인트 부족"
 		Profile.owned[id] = int(Profile.owned.get(id, 0)) + 1
 		Profile.save_file()
 		Achievements.bought()
@@ -154,7 +154,7 @@ func buy(id: String, with_money: bool = false) -> String:
 			CareerSession.autosave()
 			Achievements.check_career(CareerSession.career_season)
 		return "%s 구매 완료" % item["name"]
-	return "없는 상품입니다"
+	return "없는 상품"
 
 
 ## What buying a piece of gear does to the career player's rating, as shown: [before, after]
@@ -243,7 +243,9 @@ static func side_of(item: Dictionary) -> StringName:
 
 
 static func model_of(item: Dictionary) -> String:
-	return str(MODELS.get(str(item.get("base_name", item["name"])), "training" if str(item["kind"]) == "훈련" else ("coins" if str(item["kind"]) == "구단" else "light_bat")))
+	if str(item["kind"]) == "훈련":
+		return "training_" + str(item.get("field", "batting"))
+	return str(MODELS.get(str(item.get("base_name", item["name"])), "coins" if str(item["kind"]) == "구단" else "light_bat"))
 
 
 ## The store as games lay one out: the kinds as tabs, the products on a shelf (each its model,
@@ -270,10 +272,10 @@ func build() -> void:
 	var who := mine if side_now == &"player" else ours
 	var note := ""
 	if side_now == &"player":
-		note = "장비와 특별 훈련은 전설의 시작의 %s 선수에게 적용됩니다" % who if who != "" else "장비와 특별 훈련은 전설의 시작 선수에게 적용됩니다. 지금은 진행 중인 전설의 시작이 없습니다"
+		note = "적용 대상  %s 선수 (전설의 시작)" % who if who != "" else "적용 대상 없음  ·  진행 중인 전설의 시작 없음"
 	else:
-		note = "구단 운영 자금은 리그 모드의 %s 구단 포인트가 됩니다 (스카우트 레벨 업, 새 후보 보고서)" % who if who != "" else "구단 운영 자금은 리그 모드 구단의 포인트가 됩니다. 지금은 진행 중인 리그가 없습니다"
-	left.add_child(UiKit.label(note + "  ·  포인트는 모든 모드가 함께 씁니다", 16, UiTheme.INK if who != "" else UiTheme.DIM, 600))
+		note = "적용 대상  %s (리그)  ·  구단 포인트로 전환" % who if who != "" else "적용 대상 없음  ·  진행 중인 리그 없음"
+	left.add_child(UiKit.label(note, 16, UiTheme.INK if who != "" else UiTheme.DIM, 600))
 	var p := panel("", "", left, 0.0, "")
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var scroll := UiKit.scroll()
@@ -354,8 +356,8 @@ func _club_rows(parent: Control, family: Array) -> void:
 		var price := int(item["price"])
 		var cost := "업적 보상"
 		if grade != SIGNATURE:
-			cost = "%d P → %d P" % [Profile.points, Profile.points - price] if Profile.points >= price else "%d P (%d P 부족)" % [price, price - Profile.points]
-		var spend := UiKit.label(("공통 포인트  " + cost) if grade != SIGNATURE else cost, 18, UiTheme.INK if grade == SIGNATURE or Profile.points >= int(item["price"]) else UiTheme.RED, 600)
+			cost = "%d → %d P" % [Profile.points, Profile.points - price] if Profile.points >= price else "%d P  ·  %d P 부족" % [price, price - Profile.points]
+		var spend := UiKit.label(cost, 18, UiTheme.INK if grade == SIGNATURE or Profile.points >= int(item["price"]) else UiTheme.RED, 600)
 		spend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(spend)
 		var gets := "구단 포인트 +%d" % int(item["funds"])
@@ -368,7 +370,7 @@ func _club_rows(parent: Control, family: Array) -> void:
 	if s != null and s.club != null:
 		var report := int(s.club_rules.points.get("scout_report", 60))
 		var level := s.club.scout_upgrade_price(s.club_rules)
-		var uses := "리그에서 쓰는 곳: 새 후보 보고서 %d · 스카우트 레벨 업 %s  ·  지금 구단 포인트 %d" % [report, str(level) if level > 0 else "최고 레벨", club_points]
+		var uses := "사용처  새 후보 보고서 %d P · 스카우트 레벨 업 %s  ·  보유 구단 포인트 %d" % [report, "%d P" % level if level > 0 else "MAX", club_points]
 		var note := UiKit.label(uses, 16, UiTheme.DIM, 500)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		parent.add_child(note)
@@ -447,7 +449,7 @@ func _art_tile(item: Dictionary, height: float, faded: bool, turning: bool = fal
 func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 	var points := UiKit.hbox(8)
 	side.body.add_child(points)
-	points.add_child(UiKit.label("보유 포인트 (모든 모드 공통)", 18, UiTheme.DIM, 600))
+	points.add_child(UiKit.label("공용 포인트", 18, UiTheme.DIM, 600))
 	points.add_child(UiKit.spacer(0.0, 0.0, true))
 	points.add_child(GradeCoin.make("P", 28.0))
 	points.add_child(UiKit.number("%d" % Profile.points, 34, UiTheme.ACCENT))
@@ -481,11 +483,11 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 		if had >= int(chosen["grade"]):
 			line = ""
 		elif roundi(gain[1]) <= roundi(gain[0]):
-			line = "%s %d · 이미 최고치라 오르지 않습니다" % [rating_name, roundi(gain[0])]
+			line = "%s %d (최대치)" % [rating_name, roundi(gain[0])]
 		else:
 			line = "%s%s %d → %d" % [("%s → %s · " % [GRADES[had], GRADES[int(chosen["grade"])]]) if had >= 0 else "", rating_name, roundi(gain[0]), roundi(gain[1])]
 		if line != "":
-			side.body.add_child(UiKit.label("이번 구매: " + line, 19, UiTheme.INK, 600))
+			side.body.add_child(UiKit.label(line, 19, UiTheme.INK, 600))
 	side.body.add_child(UiKit.spacer(0.0, 0.0, true))
 	if why != "":
 		side.body.add_child(UiKit.label(why, 18, UiTheme.RED if why.begins_with("포인트") else UiTheme.DIM, 600))
@@ -493,8 +495,8 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 		side.body.add_child(UiKit.label(message, 18, UiTheme.ACCENT, 600))
 	# The button says who gets it.
 	var to := receiver(side_of(chosen))
-	var for_whom := ("%s 선수에게  ·  " % to if side_of(chosen) == &"player" else "%s 구단에  ·  " % to) if to != "" else ""
-	var b := UiKit.button(for_whom + ("구매  ·  %d P" % int(chosen["price"]) if int(chosen["grade"]) != SIGNATURE else "받기"), func() -> void:
+	var for_whom := ("%s 선수  ·  " % to if side_of(chosen) == &"player" else "%s  ·  " % to) if to != "" else ""
+	var b := UiKit.button(for_whom + ("구매 %d P" % int(chosen["price"]) if int(chosen["grade"]) != SIGNATURE else "받기"), func() -> void:
 		message = buy(str(chosen["id"]))
 		refresh(), "shopping-cart", "gold")
 	b.add_theme_font_size_override("font_size", 26)
@@ -503,7 +505,7 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 	# Gear for the career's player may be paid from his salary instead (CareerMoney).
 	if str(chosen["id"]).begins_with("gear:") and int(chosen["grade"]) != SIGNATURE and CareerSession.career_season != null and CareerSession.career != null:
 		var with_money := problem(chosen, true)
-		var m := UiKit.button("%s 선수의 보유 금액으로  ·  %s 원" % [to, FreeAgency.money(money_price(chosen))], func() -> void:
+		var m := UiKit.button("보유 금액으로 구매  %s 원" % FreeAgency.money(money_price(chosen)), func() -> void:
 			message = buy(str(chosen["id"]), true)
 			refresh(), "coins", "button")
 		m.add_theme_font_size_override("font_size", 20)
@@ -517,7 +519,7 @@ func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
 func _guide(side: GlassPanel) -> void:
 	side.body.add_child(UiKit.caption("포인트 얻는 법"))
 	side.body.add_child(UiKit.label("경기 완료 +%d P · 승리 +%d P" % [Profile.GAME_POINTS, Profile.WIN_POINTS], 18, UiTheme.INK, 600))
-	side.body.add_child(UiKit.label("어려운 난이도일수록 더 받고, 오늘의 목표와 업적에서도 받습니다", 15, UiTheme.DIM, 500))
+	side.body.add_child(UiKit.label("난이도 보너스 · 오늘의 목표 · 업적", 15, UiTheme.DIM, 500))
 	side.body.add_child(UiKit.rule())
 	side.body.add_child(UiKit.caption("오늘의 목표"))
 	for g: Array in Profile.goals_today():
@@ -538,11 +540,11 @@ func _guide(side: GlassPanel) -> void:
 	if side_shown() == &"player" and c != null:
 		side.body.add_child(UiKit.caption("%s 선수의 장비" % receiver(&"player")))
 		if c.gear.is_empty():
-			side.body.add_child(UiKit.label("아직 없습니다. 왼쪽에서 골라 보세요", 16, UiTheme.DIM, 500))
+			side.body.add_child(UiKit.label("장비 없음", 16, UiTheme.DIM, 500))
 		for name: String in c.gear:
 			side.body.add_child(UiKit.label(name, 17, UiTheme.INK, 600))
 		side.body.add_child(UiKit.rule())
-	side.body.add_child(UiKit.caption("구매 이력 (모든 저장)"))
+	side.body.add_child(UiKit.caption("구매 이력"))
 	var any := false
 	for item: Dictionary in items():
 		var n := int(Profile.owned.get(str(item["id"]), 0))
@@ -550,4 +552,4 @@ func _guide(side: GlassPanel) -> void:
 			any = true
 			side.body.add_child(UiKit.label("%s  ×%d" % [str(item["name"]), n], 17, UiTheme.DIM, 500))
 	if not any:
-		side.body.add_child(UiKit.label("아직 없습니다", 16, UiTheme.DIM, 500))
+		side.body.add_child(UiKit.label("없음", 16, UiTheme.DIM, 500))

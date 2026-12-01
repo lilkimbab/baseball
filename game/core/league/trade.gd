@@ -50,13 +50,13 @@ static func worth(season: Season, team: Team, p: Player) -> float:
 static func weigh(season: Season, mine: Team, theirs: Team, give_ids: PackedStringArray, get_ids: PackedStringArray) -> Dictionary:
 	var out := {"accepted": false, "give": 0.0, "get": 0.0, "reason": ""}
 	if not open(season):
-		out["reason"] = "트레이드 마감일이 지났습니다."
+		out["reason"] = "트레이드 마감"
 		return out
 	if give_ids.is_empty() or get_ids.is_empty():
-		out["reason"] = "주고받을 선수를 한 명 이상 고르세요."
+		out["reason"] = "주고받을 선수 선택"
 		return out
 	if give_ids.size() > MAX_MEN or get_ids.size() > MAX_MEN:
-		out["reason"] = "한쪽에 %d명까지입니다." % MAX_MEN
+		out["reason"] = "한쪽 최대 %d명" % MAX_MEN
 		return out
 	var received := 0.0
 	for id: String in give_ids:
@@ -74,11 +74,11 @@ static func weigh(season: Season, mine: Team, theirs: Team, give_ids: PackedStri
 	out["get"] = received
 	out["accepted"] = received >= given * MARGIN
 	if out["accepted"]:
-		out["reason"] = "%s이(가) 트레이드를 받아들였습니다." % theirs.name
+		out["reason"] = "%s 트레이드 수락" % theirs.name
 	elif received >= given * 0.85:
-		out["reason"] = "%s: 조금만 더 얹어 주면 생각해 보겠다고 합니다." % theirs.short_name
+		out["reason"] = "%s: \"조금만 더 얹어 주면 생각해 보겠다\"" % theirs.short_name
 	else:
-		out["reason"] = "%s: 받아들일 수 없는 제안이라고 합니다." % theirs.short_name
+		out["reason"] = "%s: 거절" % theirs.short_name
 	return out
 
 

@@ -1133,7 +1133,7 @@ func toggle_menu(from_pause: bool = false) -> void:
 	if state == State.PRE_PITCH and _play_time < 0.0 and not game.over:
 		menu.open()
 	elif from_pause:
-		banner = "교체는 투구 사이에만 할 수 있습니다"
+		banner = "교체는 투구 사이에만 가능"
 		banner_time = 2.0
 		pause_menu.open()
 

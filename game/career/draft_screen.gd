@@ -38,7 +38,7 @@ func _ready() -> void:
 func build() -> void:
 	if _draft == null:
 		var p := panel("신인 드래프트", "list-numbers", null, 0.0, "DRAFT")
-		p.body.add_child(UiKit.label("고교 시즌을 마친 뒤에 열립니다.", 20, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("고교 시즌 종료 후 개방", 20, UiTheme.DIM, 500))
 		return
 	set_heading("%d KBO 신인 드래프트" % (_draft.year + 1), "%d개 구단 · %d라운드 · 전년도 성적 역순" % [_draft.order.size(), Draft.ROUNDS])
 	var columns := UiKit.hbox(20)
@@ -107,7 +107,7 @@ func _fill_board() -> void:
 		row.add_child(UiKit.label("%s · %s" % [p.school, p.position], 16, UiTheme.DIM, 500))
 		_board.add_child(row)
 	if _shown == 0:
-		_board.add_child(UiKit.label("곧 1라운드 지명이 시작됩니다.", 18, UiTheme.DIM, 500))
+		_board.add_child(UiKit.label("1라운드 지명 대기 중", 18, UiTheme.DIM, 500))
 
 
 ## His card: waiting, picked (the club, round and pick, bonus), or not picked (the offer).
@@ -136,13 +136,13 @@ func _fill_card() -> void:
 		_card.add_child(UiKit.button("입단 계약", sign, "handshake", "gold", 320.0))
 	elif over:
 		var club: Team = _clubs.get(_draft.developmental_team)
-		_card.add_child(UiKit.heading("지명받지 못했습니다", 26, UiTheme.DIM))
+		_card.add_child(UiKit.heading("미지명", 26, UiTheme.DIM))
 		if club != null:
 			_card.add_child(UiKit.club_side(club, "OFFER", 84.0, 22))
-			_card.add_child(UiKit.label("%s에서 육성선수 계약을 제안했습니다 (계약금 %s)." % [club.name, Draft.money_text(Draft.DEVELOPMENTAL_BONUS)], 18, UiTheme.INK, 500))
+			_card.add_child(UiKit.label("%s 육성선수 계약 제안  ·  계약금 %s" % [club.name, Draft.money_text(Draft.DEVELOPMENTAL_BONUS)], 18, UiTheme.INK, 500))
 			_card.add_child(UiKit.button("육성선수 계약", sign, "check", "primary", 320.0))
 	else:
-		_card.add_child(UiKit.label("이름이 불리기를 기다리고 있습니다...", 19, UiTheme.INK, 500))
+		_card.add_child(UiKit.label("이름이 불리기를 기다리는 중...", 19, UiTheme.INK, 500))
 		if _shown > 0:
 			var p := _draft.picks[_shown - 1]
 			_card.add_child(UiKit.label("지금 %d라운드 %d순위까지" % [p.round, p.number], 16, UiTheme.DIM, 500))

@@ -51,6 +51,12 @@ static func load_default() -> CareerRules:
 	var learn: Dictionary = root.get("new_pitch", {})
 	r.new_pitch_gp = float(learn.get("gp", r.new_pitch_gp))
 	r.max_pitches = int(learn.get("max", r.max_pitches))
+	var grades: Dictionary = learn.get("grades", {})
+	for id: Variant in grades:
+		var pair: Array = grades[id]
+		r.pitch_grades[StringName(str(id))] = Vector2i(int(pair[0]), int(pair[1]))
+	for price: Variant in learn.get("gp_by_points", []):
+		r.pitch_gp_by_points.append(float(price))
 	var learnable: Array = learn.get("learnable", [])
 	for id: Variant in learnable:
 		r.learnable.append(StringName(str(id)))

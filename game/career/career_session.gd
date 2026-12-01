@@ -105,13 +105,13 @@ static func start_winter() -> void:
 		var others: Array = clubs.filter(func(id: String) -> bool: return id != career.team_id)
 		if not others.is_empty():
 			cs.release_team = str(others[rng.next_int(others.size())])
-			cs.winter_lines.append("%s의 입단 테스트에 합격했습니다 (연봉 %s)." % [cs.season.teams[cs.release_team].name, Draft.money_text(CareerContract.MINIMUM)])
+			cs.winter_lines.append("%s 입단 테스트 합격  ·  연봉 %s" % [cs.season.teams[cs.release_team].name, Draft.money_text(CareerContract.MINIMUM)])
 	elif career.final_season:
 		# The farewell tour is over (CareerLegacy): the ceremony waits.
-		cs.winter_lines.append("은퇴 투어를 마쳤습니다 (작별 선물 %d개). 이제 은퇴식이 남았습니다." % career.tour_gifts.size())
+		cs.winter_lines.append("은퇴 투어 종료  ·  작별 선물 %d개  ·  다음: 은퇴식" % career.tour_gifts.size())
 	else:
 		if CareerLegacy.should_retire(cs):
-			cs.winter_lines.append("구단이 은퇴를 권유했습니다. 은퇴 투어를 발표하면 다음 시즌이 마지막 시즌이 됩니다.")
+			cs.winter_lines.append("구단의 은퇴 권유  ·  은퇴 투어 발표 시 다음 시즌이 마지막")
 		# Free agency (CareerFA): the grade by last season's salary, his to file or not; or, a
 		# winter before it, his club's offer of a deal of several years.
 		career.player.salary = cs.last_salary
@@ -123,7 +123,7 @@ static func start_winter() -> void:
 		else:
 			cs.extension = CareerFA.extension_offer(cs)
 			if not cs.extension.is_empty():
-				cs.winter_lines.append("%s에서 비FA 다년계약을 제안했습니다: %s" % [cs.season.teams[career.team_id].name, FreeAgency.deal_text(cs.extension)])
+				cs.winter_lines.append("%s 비FA 다년계약 제안: %s" % [cs.season.teams[career.team_id].name, FreeAgency.deal_text(cs.extension)])
 		career.player.salary = career.salary if career.contract_years <= 0 else roundi(float(career.contract_total) / maxi(career.contract_length, 1) / 100.0) * 100
 	for line: String in cs.winter_lines:
 		cs.log.append("%d년 겨울: %s" % [cs.season.season_year, line])

@@ -113,12 +113,12 @@ func _build_record(parent: Control) -> void:
 	# A kind not tried yet: what will be measured, in a line, rather than four tiles of 0 and
 	# dashes (the design review, 2026-12-01).
 	var untried := [swings <= 0.0, pitches <= 0.0]
-	var measures := ["스윙마다 퍼펙트 타이밍 비율, 최고 타구 속도, 최장 비거리를 기록합니다.", "공마다 스트라이크 비율, 노린 곳과의 최소 오차, 연습 홈런을 기록합니다."]
+	var measures := ["퍼펙트 타이밍 비율 · 최고 타구 속도 · 최장 비거리", "스트라이크 비율 · 최소 오차 · 연습 홈런"]
 	for i: int in rows.size():
 		var row: Array = rows[i]
 		p.body.add_child(UiKit.caption(str(row[0])))
 		if untried[i]:
-			var first := UiKit.label("아직 기록이 없습니다. " + str(measures[i]), 16, UiTheme.DIM, 500)
+			var first := UiKit.label("기록 없음  ·  측정: " + str(measures[i]), 16, UiTheme.DIM, 500)
 			first.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			p.body.add_child(first)
 			continue

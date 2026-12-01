@@ -23,21 +23,29 @@ const CUT_MOST := 0.25
 const RAISE_MOST := 2.5
 ## FA offers: years and money a year by how good he is.
 const FA_OFFERS := 3
-## A course of lessons for a new pitch at a pitching academy (10,000 won).
+## A course of lessons for a new pitch at a pitching academy (10,000 won), for a pitch of the
+## middling price; the others in proportion to their pitching points (lesson_price).
 const LESSON_PRICE := 1500
 ## A title of the season (batting average, home runs, runs batted in, stolen bases; wins, ERA,
 ## strikeouts, saves): its prize (10,000 won).
 const TITLE_PRIZE := 1000
 
 
+## The lessons for a pitch (10,000 won): dearer for a pitch worth more and harder to learn, as
+## its pitching points are.
+static func lesson_price(rules: CareerRules, id: StringName) -> int:
+	return roundi(LESSON_PRICE * rules.pitch_gp(id) / maxf(rules.new_pitch_gp, 1.0) / 100.0) * 100
+
+
 ## A new pitch learned with lessons paid for out of his money.
 static func lesson(cs: CareerSeason, id: StringName) -> bool:
 	var c := cs.career
-	if c.money < LESSON_PRICE or not PitchEvolution.learnable(c, cs.rules).has(id):
+	var price := lesson_price(cs.rules, id)
+	if c.money < price or not PitchEvolution.learnable(c, cs.rules).has(id):
 		return false
 	if not PitchEvolution.learn(c, id, cs.rules, cs.season.catalog, true):
 		return false
-	c.money -= LESSON_PRICE
+	c.money -= price
 	cs.log.append("%d일: 레슨으로 %s 습득" % [cs.season.day + 1, String(id)])
 	return true
 

@@ -171,7 +171,7 @@ func show_player(p: Player, season: Season) -> void:
 				r.add_child(UiKit.figure(str(pair[0]), str(pair[1]), UiTheme.INK, 28))
 			right.add_child(r)
 		if (b == null or b.pa == 0) and (l == null or l.outs == 0):
-			right.add_child(UiKit.label("아직 기록이 없습니다.", 17, UiTheme.DIM, 500))
+			right.add_child(UiKit.label("기록 없음", 17, UiTheme.DIM, 500))
 
 
 func _group(parent: Control, title: String, icon_name: String) -> void:

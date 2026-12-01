@@ -179,8 +179,8 @@ func _notice(view: Vector2, k: float, a: float) -> void:
 	var mid := view * 0.5
 	var heading := UiTheme.display(800)
 	var body := UiTheme.font(600)
-	var rows: Array = [["floppy-disk", "자동 저장", "리그와 전설의 시작의 진행 상황은 자동으로 저장됩니다. 저장 중에는 게임을 끄지 마세요."],
-		["speaker-high", "소리", "헤드폰을 쓰면 관중의 함성과 중계를 더 생생하게 들을 수 있습니다."]]
+	var rows: Array = [["floppy-disk", "자동 저장", "리그 · 전설의 시작 진행 상황 자동 저장  ·  저장 중에는 게임을 끄지 마세요"],
+		["speaker-high", "소리", "헤드폰 사용 권장"]]
 	var widest := 0.0
 	for row: Array in rows:
 		widest = maxf(widest, body.get_string_size(str(row[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(28 * k)).x)

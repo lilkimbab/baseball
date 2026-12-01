@@ -281,7 +281,7 @@ static func _strength(team: Team) -> float:
 func begin(team_id: String, games: int) -> void:
 	LeagueSession.start(team_id, games, _rng.next_int(1000000))
 	LeagueSession.season.play_day()
-	message = "%s의 시즌이 시작되었습니다." % LeagueSession.season.teams[team_id].name
+	message = "%s 시즌 시작" % LeagueSession.season.teams[team_id].name
 	_tab = "home"
 	refresh()
 
@@ -322,7 +322,7 @@ func _build_season() -> void:
 		tab_bar.add_child(tabs)
 	match _tab:
 		"roster":
-			_build_list("roster", team.first_team(), s, team, "훈련은 하루 %d명까지 지정할 수 있습니다." % s.club_rules.train_per_day)
+			_build_list("roster", team.first_team(), s, team, "훈련 지정: 하루 최대 %d명" % s.club_rules.train_per_day)
 		"farm":
 			_build_farm(s, team)
 		"scout":
@@ -444,7 +444,7 @@ func _build_today(parent: Control, s: Season) -> void:
 			var word := _result_word(ahead)
 			p.body.add_child(_centered({"승": "승리", "패": "패배", "무": "무승부"}[word], {"승": UiTheme.GREEN, "패": UiTheme.RED, "무": UiTheme.DIM}[word], 24))
 	else:
-		p.body.add_child(UiKit.label("시즌이 끝났습니다.", 20, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("시즌 종료", 20, UiTheme.DIM, 500))
 	p.body.add_child(UiKit.spacer(0.0, 0.0, true))
 	var actions := UiKit.hbox(10)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -484,8 +484,8 @@ func _build_today(parent: Control, s: Season) -> void:
 			actions.add_child(UiKit.button("취소", func() -> void:
 				_armed_season_end = false
 				refresh(), "x"))
-			var what := "남은 우리 경기 %d경기를 모두 빠른 결과로 넘깁니다" % left if s.phase == Season.Phase.REGULAR else "남은 포스트시즌을 모두 빠른 결과로 넘깁니다"
-			p.body.add_child(_centered(what + ". 되돌릴 수 없습니다. 한 번 더 누르면 진행합니다.", UiTheme.RED))
+			var what := "남은 %d경기 빠른 결과로 진행" % left if s.phase == Season.Phase.REGULAR else "남은 포스트시즌 빠른 결과로 진행"
+			p.body.add_child(_centered(what + "  ·  되돌릴 수 없음  ·  한 번 더 누르면 진행", UiTheme.RED))
 	if message != "":
 		p.body.add_child(_centered(message, UiTheme.ACCENT))
 	# Injuries since he last looked, and who was called up in their place.
@@ -562,7 +562,7 @@ func _build_form(parent: Control, s: Season) -> void:
 		l += int(word == "패")
 	var p := panel("최근 10경기", "chart-bar", parent, 0.0, "%d승 %d패" % [w, l] if not last.is_empty() else "FORM")
 	if last.is_empty():
-		p.body.add_child(UiKit.label("아직 치른 경기가 없습니다.", 17, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("경기 기록 없음", 17, UiTheme.DIM, 500))
 		return
 	var grid := GridContainer.new()
 	grid.columns = 5
@@ -678,7 +678,7 @@ func _build_ladder(parent: Control, s: Season) -> void:
 		var length := "%d전 %d선승" % [sr.length(), sr.wins_needed] if sr.head_start == 0 else "%s 1승 어드밴티지 · 최대 %d경기" % [s.teams[sr.high].short_name, sr.length()]
 		well.add_child(UiKit.label("%s (%s)   %s  %d - %d  %s%s" % [post.round_name(r), length, s.teams[sr.high].short_name, sr.high_won(), sr.low_wins, s.teams[sr.low].short_name, state], 19, UiTheme.INK, 600))
 	if not post.seeds.has(s.my_team):
-		p.body.add_child(UiKit.label("포스트시즌에 진출하지 못했습니다.", 18, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("포스트시즌 진출 실패", 18, UiTheme.DIM, 500))
 
 
 func _build_end(parent: Control, s: Season) -> void:
@@ -718,7 +718,7 @@ func _build_end(parent: Control, s: Season) -> void:
 	p.body.add_child(UiKit.button("다음 시즌 시작", func() -> void:
 		LeagueSession.next_season(_rng.next_int(1000000))
 		LeagueSession.season.play_day()
-		message = "%d년 시즌이 시작되었습니다." % LeagueSession.season.season_year
+		message = "%d 시즌 시작" % LeagueSession.season.season_year
 		refresh(), "play", "primary"))
 
 
@@ -1269,7 +1269,7 @@ func _build_scout(s: Season, team: Team) -> void:
 	if picked == null and not s.club.candidates.is_empty():
 		picked = s.club.candidates[0]
 	if s.club.candidates.is_empty():
-		p.body.add_child(UiKit.label("오늘의 후보를 모두 만났습니다", 18, UiTheme.DIM, 600))
+		p.body.add_child(UiKit.label("오늘의 후보 확인 완료", 18, UiTheme.DIM, 600))
 	for man: Player in s.club.candidates:
 		p.body.add_child(_scout_card(s, man, picked == man))
 	# What club points buy here: a better scouting staff, and another report today.
@@ -1283,7 +1283,7 @@ func _build_scout(s: Season, team: Team) -> void:
 	desk.add_child(note)
 	var price := s.club.scout_upgrade_price(s.club_rules)
 	var upgrade := UiKit.button("레벨 업  %d" % price if price > 0 else "최고 레벨", func() -> void:
-		message = "스카우트 Lv.%d: 더 좋은 후보를 찾습니다." % (s.club.scout_level + 1) if s.club.upgrade_scout(s.club_rules) else "구단 포인트가 부족합니다."
+		message = "스카우트 Lv.%d 달성" % (s.club.scout_level + 1) if s.club.upgrade_scout(s.club_rules) else "구단 포인트 부족"
 		if message.begins_with("스카우트"):
 			s.refresh_candidates(1 + int(s.club.reported_today))
 		refresh(), "binoculars")
@@ -1294,7 +1294,7 @@ func _build_scout(s: Season, team: Team) -> void:
 		if s.club.buy_report(s.club_rules):
 			s.refresh_candidates(2)
 			_picked = ""
-			message = "새 보고서가 도착했습니다."
+			message = "새 보고서 도착"
 		refresh(), "arrows-clockwise")
 	report.disabled = s.club.reported_today or s.club.points < report_price
 	desk.add_child(report)
@@ -1407,10 +1407,10 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 			# What it costs is on the button before it is pressed (the design review, 2026-12-01).
 			var down := UiKit.button("말소 (%d일 뒤 재등록)" % Team.RECALL_DAYS, func() -> void:
 				team.unregister(p.id, s.day)
-				message = "%s 선수를 말소했습니다. %d일 뒤 다시 등록할 수 있습니다." % [p.name, Team.RECALL_DAYS]
+				message = "%s 말소  ·  %d일 뒤 재등록 가능" % [p.name, Team.RECALL_DAYS]
 				_picked = ""
 				refresh(), "arrow-right")
-			down.tooltip_text = "2군으로 내립니다. %d일이 지나야 1군에 다시 등록할 수 있습니다" % Team.RECALL_DAYS
+			down.tooltip_text = "2군행  ·  %d일 뒤 재등록 가능" % Team.RECALL_DAYS
 			actions.add_child(down)
 		"farm":
 			actions.add_child(UiKit.button("1군 등록", func() -> void:
@@ -1421,7 +1421,7 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 			var armed := _armed_release == p.id
 			if armed:
 				var worn := s.club.traits.has(p.id)
-				var warn := UiKit.label("%s 선수를 방출하면 되돌릴 수 없습니다. 구단 포인트 +%d%s" % [p.name, int(s.club_rules.points.get("release", 0)), " · 장착한 특성은 가방으로 돌아갑니다" if worn else ""], 16, UiTheme.RED, 600)
+				var warn := UiKit.label("%s 방출  ·  되돌릴 수 없음  ·  구단 포인트 +%d%s" % [p.name, int(s.club_rules.points.get("release", 0)), "  ·  장착 특성은 가방으로" if worn else ""], 16, UiTheme.RED, 600)
 				warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				side.body.add_child(warn)
 				side.body.move_child(warn, actions.get_index())
@@ -1432,7 +1432,7 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 					return
 				_armed_release = ""
 				s.club.release(p.id, team, s.club_rules)
-				message = "%s 선수를 방출했습니다." % p.name
+				message = "%s 방출 완료" % p.name
 				_picked = ""
 				refresh(), "trash", "danger" if armed else ""))
 			if armed:
@@ -1440,12 +1440,43 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 					_armed_release = ""
 					refresh(), "x"))
 		"scout":
+			# Why him: the best of ours at his place beside him, a press from the comparison;
+			# and whether he can be signed today (the design review, 2026-12-01: a high overall
+			# alone does not say the club needs him).
+			var group := trade_group(p)
+			var ours: Player = null
+			for man: Player in team.players:
+				if trade_group(man) == group and (ours == null or ClubRules.player_ovr(man, s.ovr, s.catalog) > ClubRules.player_ovr(ours, s.ovr, s.catalog)):
+					ours = man
+			var info := UiKit.vbox(4)
+			side.body.add_child(info)
+			side.body.move_child(info, actions.get_index())
+			info.add_child(UiKit.caption("우리 팀 같은 포지션"))
+			if ours == null:
+				info.add_child(UiKit.label("이 포지션 선수 없음  ·  즉시 전력", 16, UiTheme.GREEN, 600))
+			else:
+				var diff := roundi(UiTheme.shown(ClubRules.player_ovr(p, s.ovr, s.catalog)) - UiTheme.shown(ClubRules.player_ovr(ours, s.ovr, s.catalog)))
+				var count := 0
+				for man: Player in team.players:
+					if trade_group(man) == group:
+						count += 1
+				var row := UiKit.hbox(8)
+				info.add_child(row)
+				var who := UiKit.label("팀 내 최고 %s (%s · %d명 중)  대비 OVR %+d" % [ours.name, "1군" if team.is_registered(ours.id) else "2군", count, diff], 16, UiTheme.GREEN if diff > 0 else UiTheme.INK, 600)
+				who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				who.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				row.add_child(who)
+				var against := ours
+				row.add_child(UiKit.button("비교", func() -> void: PlayerCompare.open_for(self, against, p, s), "chart-polar"))
+			var room := s.club_rules.second_team_size - team.second_team().size()
+			var today := "오늘 영입 완료" if s.club.signed_today else "오늘 영입 가능"
+			info.add_child(UiKit.label("2군 %d / %d명 · %s" % [team.second_team().size(), s.club_rules.second_team_size, today if room > 0 else "정원 초과"], 15, UiTheme.DIM if room > 0 and not s.club.signed_today else UiTheme.ORANGE, 600))
 			var sign := UiKit.button("영입", func() -> void:
 				var signed := s.club.sign(s.club.candidates.find(p), team, s.club_rules)
-				message = "%s 선수를 영입했습니다(2군)." % signed.name if signed != null else "영입할 수 없습니다(2군 정원 %d명)." % s.club_rules.second_team_size
+				message = "%s 영입 (2군)" % signed.name if signed != null else "영입 불가  ·  2군 정원 %d명" % s.club_rules.second_team_size
 				_picked = ""
 				refresh(), "handshake", "primary")
-			sign.disabled = s.club.signed_today
+			sign.disabled = s.club.signed_today or room <= 0
 			actions.add_child(sign)
 
 
@@ -1485,7 +1516,7 @@ func _build_farm(s: Season, team: Team) -> void:
 		var move := m
 		row.add_child(UiKit.button("맞바꾸기", func() -> void:
 			if RosterMoves.apply(s, team, move):
-				message = "%s 선수를 1군에 올리고 %s 선수를 2군으로 보냈습니다." % [move.up.name, move.down.name]
+				message = "1군 등록 %s  ·  2군행 %s" % [move.up.name, move.down.name]
 			refresh(), "swap"))
 		p.body.add_child(row)
 	var table := DataTable.new()
@@ -1569,7 +1600,7 @@ func _build_farm_table(s: Season, team: Team) -> void:
 		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var w := s.last_winter
 	if w == null:
-		right.body.add_child(UiKit.label("첫 시즌입니다.", 16, UiTheme.DIM, 500))
+		right.body.add_child(UiKit.label("첫 시즌", 16, UiTheme.DIM, 500))
 		return
 	var ours_out: Array = w.retired.filter(func(r: Array) -> bool: return str(r[0]) == team.id)
 	var ours_in: Array = w.rookies.filter(func(r: Array) -> bool: return str(r[0]) == team.id)
@@ -1631,8 +1662,50 @@ func _build_records(s: Season) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 	var categories := LeagueRecords.batting_categories() if _records_view == "batting" else LeagueRecords.pitching_categories()
+	# The titles his men are in the running for, the closest first (the design review,
+	# 2026-12-01: his next game and the league's records joined up), over the boards.
+	var races := _title_races(s, d, categories)
+	if not races.is_empty():
+		var strip := UiKit.hbox(10)
+		content.add_child(strip)
+		content.move_child(strip, scroll.get_index())
+		strip.add_child(UiKit.badge("타이틀 경쟁", tint))
+		for i: int in races.size():
+			if i > 0:
+				strip.add_child(UiKit.label("|", 17, UiTheme.DIM, 500))
+			strip.add_child(UiKit.label(races[i], 17, Color.WHITE, 600))
 	for c: LeagueRecords.Category in categories:
 		_leader_card(grid, s, c, LeagueRecords.leaders(s, d, c, 5))
+
+
+## His club's best man on each board where one is in the top five: "홈런: 가스트루 2위 · 1위
+## 김OO와 1개 차", the closest three races (leading by the least, or trailing by the least).
+func _title_races(s: Season, d: int, categories: Array[LeagueRecords.Category]) -> PackedStringArray:
+	var found: Array = []
+	for c: LeagueRecords.Category in categories:
+		var board := LeagueRecords.leaders(s, d, c, 5)
+		for i: int in board.size():
+			if board[i].team_id != s.my_team:
+				continue
+			var other := board[1] if i == 0 and board.size() > 1 else board[0]
+			if other == board[i]:
+				break
+			var gap := absf(board[i].value - other.value)
+			var mine := find_player(s, board[i].player_id)
+			var them := find_player(s, other.player_id)
+			var name := mine.name if mine != null else board[i].player_id
+			var line := ""
+			if i == 0:
+				line = "%s: %s 1위 · 2위 %s와 %s 차" % [c.name, name, them.name if them != null else "", c.text.call(gap)]
+			else:
+				line = "%s: %s %d위 · 1위 %s와 %s 차" % [c.name, name, i + 1, them.name if them != null else "", c.text.call(gap)]
+			found.append([i, gap / maxf(absf(other.value), 1e-6), line])
+			break
+	found.sort_custom(func(x: Array, y: Array) -> bool: return x[1] < y[1])
+	var out := PackedStringArray()
+	for f: Array in found.slice(0, 3):
+		out.append(str(f[2]))
+	return out
 
 
 func _leader_card(parent: Control, s: Season, c: LeagueRecords.Category, board: Array[LeagueRecords.Entry]) -> void:
@@ -1640,7 +1713,7 @@ func _leader_card(parent: Control, s: Season, c: LeagueRecords.Category, board: 
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(card)
 	if board.is_empty():
-		card.body.add_child(UiKit.label("아직 기록이 없습니다.", 16, UiTheme.DIM, 500))
+		card.body.add_child(UiKit.label("기록 없음", 16, UiTheme.DIM, 500))
 		return
 	for i: int in board.size():
 		var e := board[i]
@@ -1699,7 +1772,7 @@ func _compare_buttons(parent: Control, p: Player, s: Season) -> void:
 	if pinned == null or pinned.id == p.id:
 		row.add_child(UiKit.button("비교 대상으로" if pinned == null else "비교 대상 해제", func() -> void:
 			_compare_id = p.id if pinned == null else ""
-			message = "%s 선수를 비교 대상으로 정했습니다. 비교할 선수를 고르세요." % p.name if pinned == null else ""
+			message = "비교 기준: %s  ·  비교할 선수 선택" % p.name if pinned == null else ""
 			# The next click picks the other man (in the line-up it would trade places).
 			_lineup_pick = ""
 			_picked = ""
@@ -1708,7 +1781,7 @@ func _compare_buttons(parent: Control, p: Player, s: Season) -> void:
 	var compare := UiKit.button("%s 선수와 비교" % pinned.name, func() -> void: PlayerCompare.open_for(self, pinned, p, s), "chart-polar", "primary")
 	compare.disabled = not PlayerCompare.comparable(pinned, p)
 	if compare.disabled:
-		compare.tooltip_text = "투수는 투수끼리, 타자는 타자끼리 비교합니다."
+		compare.tooltip_text = "투수는 투수끼리, 타자는 타자끼리"
 	row.add_child(compare)
 	row.add_child(UiKit.button("해제", func() -> void:
 		_compare_id = ""
@@ -1762,22 +1835,22 @@ func _build_lineup(s: Season, team: Team) -> void:
 	var order_button := UiKit.button("타순 추천", func() -> void:
 		team.batting_plan = []
 		team.batting_plan = LineupPlan.current(team, AiManager.new(s.env, s.catalog, s.ovr), s.rules)
-		message = "추천 타순과 수비 위치로 맞췄습니다. 투수진은 그대로입니다."
+		message = "추천 타순 적용"
 		refresh(), "sparkle", "primary")
-	order_button.tooltip_text = "선발 타자 아홉 명, 타순, 수비 위치만 바꿉니다"
+	order_button.tooltip_text = "선발 타자 · 타순 · 수비 위치"
 	top.add_child(order_button)
 	var staff_button := UiKit.button("투수진 추천", func() -> void:
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = _recommended_bullpen(s, team)
-		message = "추천 선발 로테이션과 불펜(필승조·마무리)으로 맞췄습니다. 타순은 그대로입니다."
+		message = "추천 투수진 적용"
 		refresh(), "sparkle")
-	staff_button.tooltip_text = "선발 로테이션과 필승조·마무리만 바꿉니다"
+	staff_button.tooltip_text = "선발 로테이션 · 필승조 · 마무리"
 	top.add_child(staff_button)
 	top.add_child(UiKit.button("매 경기 자동", func() -> void:
 		team.batting_plan = []
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = {}
-		message = "라인업과 투수진을 컴퓨터에게 맡겼습니다."
+		message = "라인업 · 투수진 자동 관리"
 		refresh(), "arrows-clockwise"))
 	var board := Control.new()
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2035,16 +2108,16 @@ func _lineup_drop(from: String, to: String, s: Season, team: Team) -> void:
 	var i_to := int(to.substr(1)) if to.begins_with("L") or to.begins_with("O") else -1
 	if from.begins_with("B") and i_to >= 0:
 		LineupPlan.bring_in(plan, i_to, from.substr(1))
-		message = "%s 선수가 %d번 타순에 들어갑니다." % [team.player(from.substr(1)).name, i_to + 1]
+		message = "%s → %d번 타순" % [team.player(from.substr(1)).name, i_to + 1]
 	elif i_from >= 0 and to.begins_with("B"):
 		LineupPlan.bring_in(plan, i_from, to.substr(1))
-		message = "%s 선수가 %d번 타순에 들어갑니다." % [team.player(to.substr(1)).name, i_from + 1]
+		message = "%s → %d번 타순" % [team.player(to.substr(1)).name, i_from + 1]
 	elif i_from >= 0 and i_to >= 0 and to.begins_with("L") and from.begins_with("L"):
 		LineupPlan.swap_positions(plan, i_from, i_to)
-		message = "수비 위치를 맞바꿨습니다."
+		message = "수비 위치 교체"
 	elif i_from >= 0 and i_to >= 0:
 		LineupPlan.swap_order(plan, i_from, i_to)
-		message = "타순을 맞바꿨습니다."
+		message = "타순 교체"
 	else:
 		return
 	team.batting_plan = plan
@@ -2067,7 +2140,7 @@ func _staff_drop(from: String, to: String, s: Season, team: Team) -> void:
 	if mover == "" or not slots.has(to) or team.player(mover) == null:
 		return
 	if (team.player(mover).role() == &"SP") != to.begins_with("R"):
-		message = "선발 투수는 선발 로테이션에, 불펜 투수는 셋업과 마무리에 넣을 수 있습니다."
+		message = "선발은 로테이션, 불펜은 셋업 · 마무리에만"
 		return
 	# Where he is now (a starter beyond the five is in the rotation too).
 	var source := ""
@@ -2082,7 +2155,7 @@ func _staff_drop(from: String, to: String, s: Season, team: Team) -> void:
 		rotation[i] = str(slots["R%d" % i])
 	team.rotation_plan = rotation
 	team.bullpen_plan = {"closer": slots["CL"], "setup": [slots["SU0"], slots["SU1"]]}
-	message = "%s 선수를 %s" % [team.player(mover).name, "선발 로테이션에 넣었습니다." if to.begins_with("R") else ("셋업맨으로 정했습니다." if to.begins_with("SU") else "마무리로 정했습니다.")]
+	message = "%s → %s" % [team.player(mover).name, "선발 로테이션" if to.begins_with("R") else ("셋업맨" if to.begins_with("SU") else "마무리")]
 
 
 ## A click without a drag: the first card picked is lit, the second does what dropping the
@@ -2113,6 +2186,23 @@ static func one_season(s: Season) -> bool:
 var _trade_club := ""
 var _trade_give := PackedStringArray()
 var _trade_get := PackedStringArray()
+## Which men both lists show: all, or one group (TRADE_GROUPS).
+var _trade_filter := ""
+## The groups a club is counted in for a trade: id, name.
+const TRADE_GROUPS: Array[Array] = [["SP", "선발"], ["RP", "불펜"], ["C", "포수"], ["IF", "내야"], ["OF", "외야"]]
+
+
+## A man's group for a trade (TRADE_GROUPS): a starter or a reliever, a catcher, an infielder
+## (designated hitters with them), an outfielder.
+static func trade_group(man: Player) -> String:
+	if man.is_pitcher():
+		return "SP" if man.role() == &"SP" else "RP"
+	match man.primary_position():
+		Position.Kind.C:
+			return "C"
+		Position.Kind.LF, Position.Kind.CF, Position.Kind.RF:
+			return "OF"
+	return "IF"
 
 
 ## My men on the left, the other club's on the right, best first; up to three picked on each
@@ -2130,11 +2220,20 @@ func _build_trade(s: Season, team: Team) -> void:
 	var open := Trade.open(s)
 	var left_days := Trade.deadline(s) - s.day
 	bar.add_child(UiKit.badge("트레이드 마감 %d일차" % (Trade.deadline(s) + 1), UiTheme.ACCENT if open else UiTheme.RED))
-	bar.add_child(UiKit.label(("남은 %d일" % left_days) if open else "이번 시즌 트레이드는 끝났습니다", 16, UiTheme.DIM, 600))
+	bar.add_child(UiKit.label(("남은 %d일" % left_days) if open else "트레이드 마감", 16, UiTheme.DIM, 600))
 	var note := UiKit.label(message, 16, UiTheme.ACCENT, 600)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	note.clip_text = true
 	bar.add_child(note)
+	# Both lists by one group (the design review, 2026-12-01: two long lists in overall order).
+	var ids: Array = [""]
+	var words: Array = ["전체"]
+	for g: Array in TRADE_GROUPS:
+		ids.append(g[0])
+		words.append(g[1])
+	bar.add_child(UiKit.segmented(ids, words, _trade_filter, func(id: String) -> void:
+		_trade_filter = id
+		refresh()))
 	var columns := UiKit.hbox(14)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(columns)
@@ -2154,6 +2253,28 @@ func _build_trade(s: Season, team: Team) -> void:
 		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		middle.body.add_child(mark)
 		var weigh := Trade.weigh(s, team, theirs, _trade_give, _trade_get)
+		# His club by group, now and after the deal: where it is short, and what the deal leaves.
+		middle.body.add_child(UiKit.caption("우리 팀 인원 (1군 + 2군)" if _trade_give.is_empty() and _trade_get.is_empty() else "우리 팀 인원  현재 → 트레이드 후"))
+		var counts := UiKit.hbox(4)
+		middle.body.add_child(counts)
+		for g: Array in TRADE_GROUPS:
+			var now := 0
+			for man: Player in team.players:
+				if trade_group(man) == g[0]:
+					now += 1
+			var after := now
+			for id: String in _trade_give:
+				if trade_group(team.player(id)) == g[0]:
+					after -= 1
+			for id: String in _trade_get:
+				if trade_group(theirs.player(id)) == g[0]:
+					after += 1
+			var figure := "%d" % now if after == now else "%d→%d" % [now, after]
+			var tile := UiKit.tile(figure, str(g[1]), 0.0, 18)
+			tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if after != now:
+				tile.modulate = UiTheme.GREEN if after > now else UiTheme.ORANGE
+			counts.add_child(tile)
 		middle.body.add_child(UiKit.caption("보내는 선수"))
 		for id: String in _trade_give:
 			middle.body.add_child(UiKit.label(team.player(id).name, 17, Color.WHITE, 700))
@@ -2202,6 +2323,9 @@ func _trade_list(s: Season, club: Team, picked: PackedStringArray, mine: bool) -
 	men.sort_custom(func(x: Player, y: Player) -> bool: return ClubRules.player_ovr(x, s.ovr, s.catalog) > ClubRules.player_ovr(y, s.ovr, s.catalog))
 	for man: Player in men:
 		var on := picked.has(man.id)
+		# (One picked stays in the list whatever the filter, to be put back.)
+		if _trade_filter != "" and trade_group(man) != _trade_filter and not on:
+			continue
 		var row := DragCard.make("X" + man.id, "", [], Color(1.0, 1.0, 1.0, 0.04))
 		row.tight()
 		row.set_lit(on)
@@ -2242,13 +2366,13 @@ func register(p: Player) -> String:
 	var team: Team = s.teams[s.my_team]
 	var problem := team.registration_problem(p.id, s.day, s.rules)
 	if problem != "":
-		return "등록할 수 없다: " + problem
+		return "등록 불가  ·  " + problem
 	var cost := s.club_rules.first_team_cost(team, s.ovr, s.catalog) + s.club_rules.grade_of(ClubRules.player_ovr(p, s.ovr, s.catalog)).cost
 	var cap := s.club_rules.cost_cap(s.division_of(s.my_team))
 	if cost > cap:
-		return "등록할 수 없다: 1군 코스트 %d이 상한 %d을 넘는다" % [cost, cap]
+		return "등록 불가  ·  1군 코스트 %d / 상한 %d" % [cost, cap]
 	team.register(p.id, s.day, s.rules)
-	return "%s 1군 등록." % p.name
+	return "%s 1군 등록" % p.name
 
 
 ## The traits as badges (as the reference games show special abilities): every trait the
@@ -2352,9 +2476,9 @@ func _trait_detail(body: Control, s: Season, index: int) -> void:
 		var pick := c.buy_trait(r, _rng)
 		if pick >= 0:
 			_trait_view = pick
-			message = "%s 특성을 얻었습니다." % r.traits[pick].name
+			message = "%s 특성 획득" % r.traits[pick].name
 		else:
-			message = "포인트가 부족합니다."
+			message = "포인트 부족"
 		refresh(), "gift", "primary")
 	draw.disabled = c.points < int(r.points.get("trait", 0))
 	purse.add_child(draw)
@@ -2465,7 +2589,7 @@ func _trait_detail(body: Control, s: Season, index: int) -> void:
 				pair = Vector2i(i, j)
 	var merge := UiKit.button("합성" if pair.x < 0 else "합성: %d단계 둘 → %d단계" % [c.bag[pair.x].y + 1, c.bag[pair.x].y + 2], func() -> void:
 		c.merge(pair.x, pair.y, r)
-		message = "%s %d단계가 됐습니다." % [def.name, c.bag[c.bag.size() - 1].y + 1] if not c.bag.is_empty() else ""
+		message = "%s %d단계" % [def.name, c.bag[c.bag.size() - 1].y + 1] if not c.bag.is_empty() else ""
 		refresh(), "stack")
 	merge.disabled = pair.x < 0
 	merge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2506,7 +2630,7 @@ func equip_best(index: int) -> String:
 			best_ovr = o
 			best = p
 	if best == null or not s.club.equip(best, index, s.club_rules):
-		return "장착할 선수가 없다."
+		return "장착할 선수 없음"
 	return "%s에게 %s 장착." % [best.name, def.name]
 
 
@@ -2519,7 +2643,7 @@ func _cycle_training(s: Season, p: Player) -> void:
 		return
 	var next := options[i + 1]
 	if not s.club.assign_training(p.id, next, s.club_rules):
-		message = "훈련은 하루 %d명까지 지정할 수 있습니다." % s.club_rules.train_per_day
+		message = "훈련 지정: 하루 최대 %d명" % s.club_rules.train_per_day
 
 
 # --- Days and games ---
@@ -2609,7 +2733,7 @@ func _announce_all_stars(s: Season) -> void:
 	var selected: Array[String] = []
 	selected.assign(s.all_star.get("selected", []))
 	var mine := LeagueAllStar.of_my_club(s)
-	var said := "우리 구단 %d명 선정 · 구단 포인트 +%d" % [mine.size(), LeagueAllStar.CLUB_PER_MAN * mine.size()] if not mine.is_empty() else "이번 올스타에는 우리 구단 선수가 뽑히지 못했습니다"
+	var said := "우리 구단 %d명 선정 · 구단 포인트 +%d" % [mine.size(), LeagueAllStar.CLUB_PER_MAN * mine.size()] if not mine.is_empty() else "우리 구단 올스타 선정 없음"
 	AllStarVote.play(self, "%d 올스타 팬 투표 최종 결과" % s.season_year, AllStar.board(s, 0, selected, null, s.my_team), said, s)
 
 
@@ -2622,7 +2746,7 @@ func next_day() -> void:
 	s.news.clear()
 	var g := s.my_game_today()
 	if g != null and not g.played:
-		message = "오늘 경기를 먼저 진행해야 합니다."
+		message = "오늘 경기 먼저 진행"
 		refresh()
 		return
 	if LeagueAllStar.on(s):
@@ -2664,5 +2788,5 @@ func to_phase_end() -> void:
 		guard += 1
 	if s.phase != Season.Phase.OVER:
 		s.play_day()
-	message = "포스트시즌이 시작되었습니다." if s.phase == Season.Phase.POSTSEASON else "시즌이 종료되었습니다."
+	message = "포스트시즌 시작" if s.phase == Season.Phase.POSTSEASON else "시즌 종료"
 	refresh()

@@ -145,7 +145,7 @@ func test_a_lesson_costs_money_and_brings_a_pitch() -> void:
 	var c := cs.career
 	var id: StringName = PitchEvolution.learnable(c, cs.rules)[0]
 	assert_false(CareerContract.lesson(cs, id), "not without the money")
-	c.money = CareerContract.LESSON_PRICE + 100
+	c.money = CareerContract.lesson_price(cs.rules, id) + 100
 	var before := c.player.pitching.arsenal.size()
 	assert_true(CareerContract.lesson(cs, id))
 	assert_eq(c.money, 100)

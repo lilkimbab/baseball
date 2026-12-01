@@ -49,7 +49,11 @@ var scout_talent := PackedFloat64Array([55.0, 50.0, 45.0])
 var scout_spread := 8.0
 var scout_level_bonus := 2.5
 var scout_max_level := 3
-var second_team_size := 34
+## The most men the second team (2군, development players with it) may have for a signing. It
+## was 34, under what the league's own clubs start with (41-69 in the 2026 pack, which carries
+## its development players): no scouting candidate could ever be signed (found 2026-12-01 by
+## the scouting panel's new count). The KBO's 65-man limit counts registered players only.
+var second_team_size := 75
 var train_per_day := 3
 var train_gain := 0.3
 ## (age up to, value) rows, youngest first.

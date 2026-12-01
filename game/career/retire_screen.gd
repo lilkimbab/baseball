@@ -46,7 +46,7 @@ func build() -> void:
 	var cs := CareerSession.career_season
 	if c == null or cs == null or _result.is_empty():
 		var p := panel("은퇴식", "user-circle", null, 0.0, "RETIREMENT")
-		p.body.add_child(UiKit.label("은퇴할 수 있는 커리어가 없습니다. 시즌이 끝난 겨울에 은퇴할 수 있습니다.", 20, UiTheme.DIM, 500))
+		p.body.add_child(UiKit.label("은퇴 가능한 커리어 없음  ·  시즌 종료 후 겨울에 가능", 20, UiTheme.DIM, 500))
 		return
 	var team: Team = cs.season.teams[c.team_id]
 	var first := int(c.seasons[0][0]) if not c.seasons.is_empty() else cs.season.season_year

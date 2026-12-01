@@ -61,14 +61,14 @@ static func problems(plan: Array, team: Team) -> PackedStringArray:
 		var p := team.player(str(pair[0]))
 		var kind := Position.from_code(str(pair[1]))
 		if p == null or not team.is_registered(p.id) or p.is_pitcher():
-			out.append("%s: 1군 타자가 아닙니다" % (p.name if p != null else str(pair[0])))
+			out.append("%s: 1군 타자 아님" % (p.name if p != null else str(pair[0])))
 			continue
 		if kind == Position.Kind.DH:
 			continue
 		if p.aptitude(kind) <= 0.0:
-			out.append("%s: %s를 볼 수 없습니다" % [p.name, Position.name_of(kind)])
+			out.append("%s: %s 수비 불가" % [p.name, Position.name_of(kind)])
 		elif Position.needs_right_hand(kind) and p.throws == &"L":
-			out.append("%s: 좌투로는 %s를 볼 수 없습니다" % [p.name, Position.name_of(kind)])
+			out.append("%s: 좌투 %s 불가" % [p.name, Position.name_of(kind)])
 	return out
 
 

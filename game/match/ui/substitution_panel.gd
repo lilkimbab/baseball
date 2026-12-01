@@ -53,7 +53,7 @@ func _rebuild(message: String) -> void:
 		_list.add_child(UiKit.label(message, 17, UiTheme.ORANGE, 600))
 	var mine := scene.human_team
 	if mine < 0:
-		_header("관전 중에는 교체할 수 없습니다")
+		_header("관전 중 교체 불가")
 		return
 	var team := g.teams[mine]
 	if g.fielding() == mine:
@@ -90,7 +90,7 @@ func _rebuild(message: String) -> void:
 ## The bullpen: who is throwing out there, how ready each man is, and a button
 ## to start or stop him. Two at a time.
 func _bullpen(g: GameState, mine: int, team: TeamInGame) -> void:
-	_header("불펜 몸풀기 (두 명까지 · 몸을 덜 푼 투수는 첫 타자에게 제구가 흔들립니다)")
+	_header("불펜 몸풀기 (최대 2명 · 덜 풀리면 첫 타자 제구 저하)")
 	for id: String in SubstitutionOptions.relievers(team):
 		var p := team.player(id)
 		var on := g.warming[mine].has(id)
@@ -150,4 +150,4 @@ func _apply(event: GameEvent) -> void:
 		return
 	scene.substitute(event)
 	_defence_slot = Position.Kind.DH
-	_rebuild("교체했습니다")
+	_rebuild("교체 완료")

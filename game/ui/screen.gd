@@ -220,7 +220,7 @@ func _points_block() -> Control:
 	_points_label.custom_minimum_size.x = 70.0
 	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(_points_label)
-	pill.tooltip_text = "포인트: 경기를 마치면 받고 상점에서 사용합니다"
+	pill.tooltip_text = "공용 포인트  ·  경기 보상  ·  상점에서 사용"
 	return pill
 
 

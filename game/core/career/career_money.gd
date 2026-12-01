@@ -67,13 +67,13 @@ static func price_now(cs: CareerSeason, kind: String, level: int) -> int:
 ## Why it cannot be bought ("" when it can).
 static func problem(cs: CareerSeason, kind: String, level: int) -> String:
 	if cs.season.school:
-		return "프로 입단 후에 이용할 수 있습니다"
+		return "프로 입단 후 이용 가능"
 	if level < 1 or level > catalog(kind).size():
-		return "없는 상품입니다"
+		return "없는 상품"
 	if kind == "donations" and cs.donation > 0:
-		return "이번 시즌에는 이미 기부했습니다"
+		return "이번 시즌 기부 완료"
 	if kind != "donations" and grade(cs, kind) >= level:
-		return "이용 중입니다" if grade(cs, kind) == level else "더 좋은 등급을 이용 중입니다"
+		return "이용 중" if grade(cs, kind) == level else "상위 등급 이용 중"
 	var short := price_now(cs, kind, level) - cs.career.money
 	if short > 0:
 		return "%s 원 부족" % FreeAgency.money(short)
@@ -103,8 +103,8 @@ static func buy(cs: CareerSeason, kind: String, level: int) -> String:
 	apply(cs)
 	cs.log.append("%d일: %s (%s 원)" % [cs.season.day + 1, str(item[0]), FreeAgency.money(cost)])
 	if kind == "donations":
-		return "%s에 기부했습니다. (인기도 +%d)" % [str(item[0]), int(item[2])]
-	return "%s 이용을 시작했습니다. (이번 시즌)" % str(item[0])
+		return "%s 기부 완료 · 인기도 +%d" % [str(item[0]), int(item[2])]
+	return "%s 이용 시작 · 이번 시즌" % str(item[0])
 
 
 ## Growth points of a game, by his trainer.

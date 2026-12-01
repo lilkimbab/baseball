@@ -33,7 +33,7 @@ func build() -> void:
 		var mark := UiKit.icon("floppy-disk", 84.0, Color(1.0, 1.0, 1.0, 0.18))
 		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		empty.add_child(mark)
-		var words := UiKit.label("저장된 게임이 없습니다", 22, UiTheme.DIM, 600)
+		var words := UiKit.label("저장된 게임 없음", 22, UiTheme.DIM, 600)
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty.add_child(words)
 		p.body.add_child(empty)

@@ -207,7 +207,7 @@ func _feature(card: Rect2, p: Player, role: String, line: String, colour: Color,
 	var wash := PackedVector2Array([card.position + Vector2(12.0, 0.0), card.position + Vector2(card.size.x * 0.6, 0.0), card.position + Vector2(card.size.x * 0.42, card.size.y), card.position + Vector2(0.0, card.size.y), card.position + Vector2(0.0, 12.0)])
 	draw_polygon(wash, PackedColorArray([Color(colour, 0.5 * a), Color(colour, 0.0), Color(colour, 0.0), Color(colour, 0.5 * a), Color(colour, 0.5 * a)]))
 	if p == null:
-		text(card.position + Vector2(0.0, card.size.y * 0.5 + 8.0), "선발 라인업을 소개합니다", 24, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, card.size.x, 600)
+		text(card.position + Vector2(0.0, card.size.y * 0.5 + 8.0), "오늘의 선발 라인업", 24, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, card.size.x, 600)
 		return
 	figure(Vector2(card.position.x, card.position.y + 196.0), "%d" % p.number, 220, Color(1.0, 1.0, 1.0, 0.06 * a), HORIZONTAL_ALIGNMENT_RIGHT, card.size.x - 18.0, true)
 	var face := PortraitStudio.cached(p, club)

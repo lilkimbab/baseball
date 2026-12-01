@@ -44,6 +44,7 @@ const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
 var _pickups := false
 var _catches := false
+var _args_marker := false
 var _calls := false
 const CATCH_SHOTS := 14
 var _pitch_seen := 0
@@ -84,6 +85,10 @@ func _initialize() -> void:
 	# --catches: the catcher taking each pitch, from beside the plate: just before the ball
 	# reaches his mitt and the frame he has it (MatchScene._show_target).
 	_catches = args.has("catches")
+	_args_marker = args.has("marker")
+	if _args_marker:
+		Settings.ensure_loaded()
+		Settings.pitch_marker = true
 	# --calls: each umpire's call in the plays, photographed from in front of him as he makes it.
 	_calls = args.has("calls")
 	_moves = _moves or _calls
@@ -112,6 +117,10 @@ func _initialize() -> void:
 	if _manual or _highlight:
 		Engine.time_scale = 1.0
 	Settings.manual_fielding = _manual
+	# --view eyes|shoulder: the camera of the player's own fielder (the settings' preview pictures).
+	if args.has("view"):
+		Settings.ensure_loaded()
+		Settings.fielding_view = str(args["view"])
 	# --broadcast: the broadcast's moments (introduction, inning cards, batter cards, a pitching
 	# change, a replay); the other shots are taken without them.
 	_broadcast = args.has("broadcast")
@@ -144,6 +153,11 @@ func _process(_delta: float) -> bool:
 		_catcher_close()
 		_fielding_shots()
 		return _pitch_seen >= CATCH_SHOTS and _due.is_empty()
+	# --marker: the pitch's crossing marker (투구 도착 지점) photographed halfway to the plate.
+	if _args_marker and _scene.state == DuelScene.State.LIVE and _scene.duel.phase == PitchDuel.Phase.FLIGHT and _scene.duel.ball.pos.y < 9.0 and not _taken.has("marker"):
+		_shoot("marker")
+	if _args_marker and not _fielding and not _manual:
+		return _taken.has("marker") and _due.is_empty()
 	if _fielding:
 		return _fielding_shots()
 	if _manual:

@@ -63,7 +63,7 @@ func _draw() -> void:
 func _movement_chart(r: Rect2) -> void:
 	draw_rect(r, Color(1, 1, 1, 0.03))
 	var font := get_theme_default_font()
-	draw_string(font, r.position + Vector2(8.0, 20.0), "무브먼트 (회전이 만든 움직임, 포수 시점)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.55))
+	draw_string(font, r.position + Vector2(8.0, 20.0), "무브먼트  ·  포수 시점", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.55))
 	var area := Rect2(r.position + Vector2(10.0, 30.0), r.size - Vector2(20.0, 40.0))
 	var side := minf(area.size.x, area.size.y)
 	var box := Rect2(area.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))

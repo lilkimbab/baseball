@@ -67,6 +67,23 @@ var all_star: Dictionary = {}
 var new_pitch_gp := 150.0
 var max_pitches := 6
 var learnable: Array[StringName] = []
+## Each pitch's worth and how hard it is to learn (1-3 each), and the price by their sum (2 to
+## 6): the more a pitch does and the harder its grip, the dearer (data/career.ko.json).
+var pitch_grades: Dictionary[StringName, Vector2i] = {}
+var pitch_gp_by_points := PackedFloat64Array()
+
+
+## What learning a pitch costs in pitching points: by its worth and difficulty, else the flat price.
+func pitch_gp(id: StringName) -> float:
+	if not pitch_grades.has(id) or pitch_gp_by_points.is_empty():
+		return new_pitch_gp
+	var g: Vector2i = pitch_grades[id]
+	return pitch_gp_by_points[clampi(g.x + g.y - 2, 0, pitch_gp_by_points.size() - 1)]
+
+
+## A pitch's worth and difficulty (1-3 each; 2, 2 when not graded).
+func pitch_grade(id: StringName) -> Vector2i:
+	return pitch_grades.get(id, Vector2i(2, 2))
 
 
 func field_of(rating: String) -> String:

@@ -194,12 +194,32 @@ func live() -> bool:
 func card_lines() -> PackedStringArray:
 	if alert == "" or not paused:
 		return PackedStringArray()
-	return PackedStringArray(["예약", alert])
+	return PackedStringArray(["예약", situation_text(), alert])
 
 
-## The line at the right of the board's footer.
+## Where the game stands, for deciding whether to step in: inning, outs, runners, the batter and
+## the score (the design review, 2026-12-01: to choose, the orders window had to be opened).
+func situation_text() -> String:
+	var runners := PackedStringArray()
+	for base: int in [1, 2, 3]:
+		if not game.base_empty(base):
+			runners.append(str(base))
+	var on := "주자 없음" if runners.is_empty() else "·".join(runners) + "루"
+	var batter := game.teams[game.batting()].player(game.batter_id())
+	return "%d회%s %d사 %s · 타자 %s · %d:%d" % [game.inning, "초" if game.top else "말", game.outs, on, batter.name if batter != null else "", game.score[0], game.score[1]]
+
+
+## The line at the right of the board's footer: the interventions left and what is reserved (the
+## design review: what he had set was not to be seen while he waited for it).
 func board_note() -> String:
-	return "개입 %s회 남음" % ("∞" if interventions_left < 0 else str(interventions_left))
+	var note := "개입 %s회 남음" % ("∞" if interventions_left < 0 else str(interventions_left))
+	var waiting := PackedStringArray()
+	for r: Reservation in reservations:
+		if not (r.once and r.used):
+			waiting.append(r.label)
+	if waiting.is_empty():
+		return note + " · 예약 없음"
+	return note + " · 예약: " + waiting[0] + (" 외 %d개" % (waiting.size() - 1) if waiting.size() > 1 else "")
 
 
 func board_visible() -> bool:
@@ -420,7 +440,7 @@ func intervene() -> void:
 	_skip = 0
 	human_team = my_team
 	set_auto_changes(auto_changes)
-	banner = "개입: 이번 타석은 직접 %s" % ("칩니다" if game.batting() == my_team else "던집니다")
+	banner = "개입: 이번 타석 직접 %s" % ("타격" if game.batting() == my_team else "투구")
 	banner_time = 2.0
 	_sync_mode()
 	_snap_camera()
