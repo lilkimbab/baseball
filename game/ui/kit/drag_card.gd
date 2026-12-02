@@ -63,7 +63,25 @@ func set_lit(on: bool) -> void:
 		_paint()
 
 
+## Flat, as a line of a printed card (the lineup card proposal, ArtLook): no plate and no frame,
+## a hairline under it, lit by a bar of the brand colour along its left edge.
+var flat := false
+
+
+func make_flat() -> void:
+	flat = true
+	_box.set_corner_radius_all(0)
+	_paint()
+
+
 func _paint() -> void:
+	if flat:
+		_box.bg_color = Color(UiTheme.BRAND, 0.2) if lit else Color(1.0, 1.0, 1.0, 0.06 if _hover else 0.0)
+		_box.set_border_width_all(0)
+		_box.border_width_left = 5 if lit else 0
+		_box.border_width_bottom = 0 if lit else 1
+		_box.border_color = UiTheme.BRAND if lit else Color(1.0, 1.0, 1.0, 0.09)
+		return
 	_box.border_color = UiTheme.BRAND if lit else Color(1.0, 1.0, 1.0, 0.35 if _hover else 0.12)
 	_box.set_border_width_all(3 if lit else 1)
 

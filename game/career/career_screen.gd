@@ -123,6 +123,11 @@ func _build_home(cs: CareerSeason, team: Team) -> void:
 	var c := cs.career
 	var p := c.player
 	var s := cs.season
+	# The proposal's season card for an ordinary day; the days with their own business (the
+	# all-star game, the derby, the winter, the stove league) as they are.
+	if s.phase != Season.Phase.OVER and not cs.all_star_today and not cs.derby_waiting and not _fa_hub_active(cs):
+		_build_season_card(cs, team)
+		return
 	var columns := UiKit.hbox(20)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(columns)
@@ -257,6 +262,191 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 		p.body.add_child(UiKit.label(message, 17, UiTheme.ACCENT, 600))
 	_build_schedule(p, cs, team)
 
+
+
+# --- One player's season ---
+
+
+## The career's day as one player's season (coach.md): his number, name and club read as one
+## block beside him; the next game and the way into it in the same place every day; under them
+## a strip of days — the last game he played, today, the games ahead — and his season in a row
+## of figures. No panels: the park behind, darkened on the left.
+func _build_season_card(cs: CareerSeason, team: Team) -> void:
+	var c := cs.career
+	var p := c.player
+	var s := cs.season
+	ArtLook.ground(self, &"poster")
+	var colour := tint
+	var row := UiKit.hbox(40)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(row)
+	var stage := PlayerStage.make(470.0, 0.0)
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.show_player(p, team)
+	row.add_child(stage)
+	var right := UiKit.vbox(12)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(right)
+	# Who he is.
+	var who := UiKit.hbox(22)
+	right.add_child(who)
+	var number := UiKit.latin("%d" % p.number, 128, team.primary.lightened(0.35), true)
+	number.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	who.add_child(number)
+	var words := UiKit.vbox(-4)
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	who.add_child(words)
+	var type := cs.rules.type_by_id(c.type_id)
+	words.add_child(UiKit.latin("HIGH SCHOOL" if s.school else ("FIRST TEAM" if c.first_team else "FARM TEAM"), 20, colour, true))
+	words.add_child(UiKit.heading(p.name, 64))
+	words.add_child(UiKit.label("%s%s  ·  %s  ·  %s" % [team.name, "" if s.school else (" 1군" if c.first_team else " 2군"), cs.rules.position_names.get(c.position, c.position), type.name if type != null else ""], 20, UiTheme.INK, 600))
+	var card := UiKit.button("선수 카드", func() -> void: PlayerCard.open_for(self, p, s), "identification-card")
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	who.add_child(card)
+	right.add_child(UiKit.spacer(0.0, 10.0))
+	# Today.
+	var phase: String = (["주말리그", "왕중왕전", "시즌 종료"] if s.school else ["정규 시즌", "포스트시즌", "시즌 종료"])[s.phase]
+	right.add_child(UiKit.latin("DAY %d  ·  %d %s" % [s.day + 1, s.season_year, phase], 20, colour, true))
+	var actions := UiKit.hbox(12)
+	if cs.has_game():
+		var g := cs.club_game()
+		var mine := g.home == c.team_id or cs.side_team(g.home) == team
+		var other := cs.side_team(g.away) if mine else cs.side_team(g.home)
+		var versus := UiKit.hbox(18)
+		right.add_child(versus)
+		versus.add_child(UiKit.latin("VS", 34, Color(1, 1, 1, 0.55), true))
+		versus.add_child(UiKit.club_mark(other, 92.0))
+		var side := UiKit.vbox(-4)
+		side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		versus.add_child(side)
+		side.add_child(UiKit.heading(other.name, 46))
+		side.add_child(UiKit.label("홈 경기" if mine else "원정 경기", 18, UiTheme.DIM, 600))
+		var play := UiKit.button("경기 출전", play_on_screen, "play", "primary", 300.0)
+		play.add_theme_font_size_override("font_size", 28)
+		actions.add_child(play)
+		actions.add_child(UiKit.button("빠른 진행", quick, "fast-forward"))
+	else:
+		var hurt := s.injuries.is_out(c.player.id)
+		var why := "오늘 경기 없음"
+		if hurt:
+			why = "부상자 명단 (%s) · 복귀까지 %d일" % [s.injuries.cause_of(c.player.id), s.injuries.days_left(c.player.id)]
+		elif cs.club_game() != null:
+			why = "오늘 경기 종료"
+		right.add_child(UiKit.heading(why, 40, UiTheme.ACCENT if hurt else UiTheme.INK))
+		actions.add_child(UiKit.button("다음 날", next_day, "caret-right", "primary", 260.0))
+	actions.add_child(UiKit.button("시즌 끝까지 진행", to_end, "skip-forward"))
+	right.add_child(actions)
+	if message != "":
+		right.add_child(UiKit.label(message, 17, UiTheme.ACCENT, 600))
+	right.add_child(UiKit.spacer(0.0, 26.0))
+	# Where he stands: his rating, his pay and money, how well known he is, the FA clock (a
+	# career's growth and money are its game: the hub shows them first, as The Show and 2K do).
+	var stand := UiKit.hbox(40)
+	right.add_child(stand)
+	var ovr := ClubRules.overall_of(p, s)
+	stand.add_child(UiKit.figure(UiTheme.shown_text(ovr), "OVR", UiTheme.rating_color(ovr), 46))
+	if not s.school:
+		var fa := CareerFA.seasons_counted(c, s.total_days())
+		var clock := "%d년 남음" % c.contract_years if c.contract_years > 0 else "%d/%d" % [mini(fa, CareerFA.need_seasons(c)), CareerFA.need_seasons(c)]
+		stand.add_child(UiKit.figure(FreeAgency.money(c.salary), "연봉", UiTheme.INK, 30))
+		stand.add_child(UiKit.figure(FreeAgency.money(c.money), "보유 금액", UiTheme.INK, 30))
+		stand.add_child(UiKit.figure(clock, "계약 기간" if c.contract_years > 0 else "FA 시즌", UiTheme.INK, 30))
+	stand.add_child(UiKit.figure("%d" % roundi(c.popularity), "인기도", UiTheme.INK, 30))
+	stand.add_child(UiKit.spacer(0.0, 0.0, true))
+	var grow := UiKit.button("성장", func() -> void:
+		_tab = "growth"
+		refresh(), "chart-line-up")
+	grow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stand.add_child(grow)
+	right.add_child(UiKit.spacer(0.0, 14.0))
+	# The strip of days.
+	_season_strip(right, cs, team)
+	right.add_child(UiKit.spacer(0.0, 14.0))
+	# His season in a row of figures (before his first game a word, not a row of dashes).
+	var book: StatBook = s.book if c.first_team else cs.futures_book
+	var figures := UiKit.hbox(34)
+	right.add_child(figures)
+	var where := UiKit.label("%s 시즌" % ("고교" if s.school else ("1군" if c.first_team else "2군")), 17, UiTheme.DIM, 700)
+	where.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	figures.add_child(where)
+	var played: Array = _season_figures(book, p.id, c.is_pitcher())
+	if str(played[0][0]) == "0":
+		var none := UiKit.label("출전 기록 없음", 20, UiTheme.INK, 600)
+		none.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		figures.add_child(none)
+	else:
+		for pair: Array in played:
+			figures.add_child(UiKit.figure(str(pair[0]), str(pair[1]), UiTheme.INK, 30))
+	figures.add_child(UiKit.spacer(0.0, 0.0, true))
+	for field: String in (["pitching"] if c.is_pitcher() else ["batting", "running", "fielding"]):
+		figures.add_child(UiKit.figure("%d" % Growth.spendable(c, field), "%s GP" % FIELD_NAMES[field], colour, 30))
+
+
+## The last game, today and the games ahead as one strip: the last his line and rating, each
+## other day the other club and where; today lit.
+func _season_strip(parent: Control, cs: CareerSeason, team: Team) -> void:
+	var s := cs.season
+	var strip := UiKit.hbox(0)
+	parent.add_child(strip)
+	var last := CareerSession.last_report
+	var first_holder := _strip_cell(false)
+	first_holder.custom_minimum_size.x = 250.0
+	strip.add_child(first_holder)
+	var cell := first_holder.get_child(0) as VBoxContainer
+	cell.add_child(UiKit.latin("LAST GAME", 15, UiTheme.DIM, true))
+	# (Today's game is the club's where he plays: a farm game is not on the first team's list.)
+	if last == null:
+		cell.add_child(UiKit.label("기록 없음", 18, UiTheme.DIM, 600))
+	else:
+		cell.add_child(UiKit.label(last.line, 17, UiTheme.INK, 700))
+		if last.rating > 0.0:
+			cell.add_child(UiKit.label("평점 %.1f%s" % [last.rating, "  " + GameRating.MEDALS[last.medal] if GameRating.MEDALS[last.medal] != "" else ""], 15, UiTheme.ACCENT, 600))
+	var ahead: Array[ScheduledGame] = []
+	if cs.has_game():
+		ahead.append(cs.club_game())
+	for sched: Schedule in s.schedules:
+		for g: ScheduledGame in sched.games:
+			if not g.played and g.involves(team.id) and g.day > s.day:
+				ahead.append(g)
+	ahead.sort_custom(func(x: ScheduledGame, y: ScheduledGame) -> bool: return x.day < y.day)
+	var starter := cs.career.is_pitcher() and cs.career.position == "SP"
+	for i: int in mini(ahead.size(), 6):
+		var g: ScheduledGame = ahead[i]
+		var today := g.day == s.day
+		var at_home := cs.side_team(g.home) == team or g.home == team.id
+		var other: Team = cs.side_team(g.away) if at_home else cs.side_team(g.home)
+		var holder := _strip_cell(today)
+		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		strip.add_child(holder)
+		var day := holder.get_child(0) as VBoxContainer
+		day.add_child(UiKit.latin("TODAY" if today else "DAY %d" % (g.day + 1), 15, tint if today else UiTheme.DIM, true))
+		var line := UiKit.hbox(8)
+		day.add_child(line)
+		line.add_child(UiKit.club_mark(other, 36.0))
+		var name := UiKit.label("%s %s" % ["vs" if at_home else "@", other.short_name], 17, Color.WHITE, 700)
+		name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(name)
+		if starter and cs.on_turn(i if cs.has_game() else i + 1):
+			day.add_child(UiKit.label("선발 등판", 14, UiTheme.ACCENT, 700))
+
+
+## A day on the strip: no plate, a hairline on its left; today a bar of the mode's colour on top.
+func _strip_cell(today: bool) -> PanelContainer:
+	var box := UiKit.vbox(4)
+	var panel_box := StyleBoxFlat.new()
+	panel_box.bg_color = Color(tint, 0.14) if today else Color(0, 0, 0, 0)
+	panel_box.border_width_left = 1
+	panel_box.border_width_top = 4 if today else 0
+	panel_box.border_color = tint if today else Color(1, 1, 1, 0.14)
+	panel_box.content_margin_left = 14.0
+	panel_box.content_margin_right = 10.0
+	panel_box.content_margin_top = 8.0
+	panel_box.content_margin_bottom = 8.0
+	var holder := PanelContainer.new()
+	holder.add_theme_stylebox_override(&"panel", panel_box)
+	holder.add_child(box)
+	return holder
 
 
 ## The club's next games as a row of cards (the reference's schedule strip): the other club's

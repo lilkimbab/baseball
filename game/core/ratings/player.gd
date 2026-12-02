@@ -28,6 +28,9 @@ var record: Dictionary = {}
 ## &"" for a local player, &"foreign" for one of the club's foreign players, &"asia" for its
 ## Asia-quota player.
 var origin: StringName = &""
+## Whose faces his figure takes (FaceLibrary): "" a Korean's; for a foreign player the group of
+## the man he is modelled on ("white", "black", "latino"; the roster pack's "face").
+var face_group := ""
 ## Room left to grow, in rating points on his main ratings (Development): hidden;
 ## scouts see it as stars. Below zero: not yet given one (an old pack or save).
 var potential := -1.0
@@ -125,6 +128,7 @@ func with_form(factor: float, deltas: Dictionary[String, float] = {}) -> Player:
 	p.positions = positions.duplicate()
 	p.forms = forms.duplicate()
 	p.origin = origin
+	p.face_group = face_group
 	p.potential = potential
 	p.salary = salary
 	p.contract_years = contract_years

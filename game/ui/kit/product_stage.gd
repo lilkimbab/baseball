@@ -20,6 +20,12 @@ const GRADE_RINGS: Array[Color] = [Color(0.78, 0.8, 0.86), Color(0.25, 0.55, 1.0
 const PLAYER_MODEL := "res://assets/characters/player_base.glb"
 
 var still := false
+## A shop's showcase (make_showcase): no turntable, the item large, turning a little back and
+## forth, lit from behind in its grade's colour.
+var showcase := false
+var _table: MeshInstance3D
+var _ring: MeshInstance3D
+var _rims: Array[OmniLight3D] = []
 var _viewport: SubViewport
 var _pivot: Node3D
 var _camera: Camera3D
@@ -71,6 +77,7 @@ func _init() -> void:
 	_viewport.add_child(spot)
 	for spec: Array in [[Vector3(-1.2, 0.8, -1.0), Color(1.0, 0.62, 0.42), 2.2], [Vector3(1.2, 0.7, -1.0), Color(0.5, 0.7, 1.0), 2.0]]:
 		var rim := OmniLight3D.new()
+		_rims.append(rim)
 		rim.position = spec[0]
 		rim.light_color = spec[1]
 		rim.light_energy = spec[2]
@@ -95,6 +102,7 @@ func _init() -> void:
 	gloss.metallic = 0.7
 	gloss.roughness = 0.18
 	var table := MeshInstance3D.new()
+	_table = table
 	table.mesh = disc
 	table.material_override = gloss
 	table.position.y = -0.025
@@ -110,6 +118,7 @@ func _init() -> void:
 	_ring_material.emission = _accent
 	_ring_material.emission_energy_multiplier = 3.0
 	var ring := MeshInstance3D.new()
+	_ring = ring
 	ring.mesh = torus
 	ring.material_override = _ring_material
 	ring.position.y = -0.03
@@ -130,6 +139,8 @@ func show_item(kind: String, grade: int = 0) -> void:
 	_pending = kind
 	_grade = clampi(grade, 0, 3)
 	_accent = GRADE_RINGS[_grade]
+	if showcase and not _rims.is_empty():
+		_rims[0].light_color = _accent.lerp(Color.WHITE, 0.25)
 	if is_inside_tree():
 		_show()
 
@@ -510,6 +521,25 @@ func _coins() -> Node3D:
 	return root
 
 
+## The shop catalogue's large showcase (the design review's proposal, 2026-12-02: the product
+## filling its place, as stores in sports games show it): the turntable and its ring gone, the
+## item turning a little back and forth, a rim of its grade's colour behind it.
+func make_showcase() -> void:
+	showcase = true
+	if _table != null:
+		_table.visible = false
+		_ring.visible = false
+	if not _rims.is_empty():
+		_rims[0].light_color = GRADE_RINGS[_grade].lerp(Color.WHITE, 0.25)
+		_rims[0].light_energy = 3.0
+
+
+## The camera further back by `k` (the catalogue's large stage: the whole of a turning bat in
+## the frame, the turntable smaller under it).
+func pull_back(k: float) -> void:
+	_camera.look_at_from_position(Vector3(0.0, 0.2 + 0.16 * k, 1.05 * k), Vector3(0.0, 0.2 + 0.05 * (k - 1.0), 0.0))
+
+
 ## Scales and lifts the item to stand on the turntable, filling the view.
 func _fit(item: Node3D) -> void:
 	var box := AABB()
@@ -535,4 +565,7 @@ func _process(delta: float) -> void:
 	if still:
 		return
 	_clock += delta
+	if showcase:
+		_pivot.rotation.y = -0.35 + 0.45 * sin(_clock * 0.45)
+		return
 	_pivot.rotation.y = _clock * 0.6

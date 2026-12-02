@@ -56,11 +56,18 @@ var _scenario_id := ""
 var _rng := Rng.new(1)
 
 
+## The tab to open on (the home's poster: "lineup"), taken once.
+static var open_tab := ""
+
+
 func setup() -> void:
 	heading = "리그 모드"
 	heading_latin = "LEAGUE"
 	vantage = &"dugout"
 	dock_id = "league"
+	if open_tab != "":
+		_tab = open_tab
+		open_tab = ""
 
 
 func _ready() -> void:
@@ -1814,124 +1821,236 @@ static func find_player(s: Season, id: String) -> Player:
 ## order slots swap; a pitcher onto a starter's or a reliever's place takes it. The computer's
 ## choices are marked 추천; 타순 추천 sets the order and positions, 투수진 추천 the staff.
 func _build_lineup(s: Season, team: Team) -> void:
-	var manager := AiManager.new(s.env, s.catalog, s.ovr)
-	var plan := LineupPlan.current(team, manager, s.rules)
+	_build_lineup_card(s, team)
+
+
+# --- The lineup card ---
+
+
+## What the lineup card shows in its middle: the batting order as a printed card, or the
+## diamond.
+static var card_view := "order"
+
+
+## The lineup as the manager's card (coach.md): one calm colour behind it, the batting order
+## large in the middle as a printed card — order, name, position, hand, the season's line and
+## condition in aligned columns, rows parted by hairlines and no frames (a table looked at
+## many times a day) — or the diamond, one switch away; the bench under it; the staff down the
+## right as a plain list. Dragging and the click-two-to-swap work as on the board.
+func _build_lineup_card(s: Season, team: Team) -> void:
+	ArtLook.ground(self, &"slate")
+	var plan := LineupPlan.current(team, AiManager.new(s.env, s.catalog, s.ovr), s.rules)
 	var rec := _recommended_order(s, team)
-	var columns := UiKit.hbox(14)
+	var columns := UiKit.hbox(40)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(columns)
-	# The diamond.
-	var left := panel("라인업", "baseball", columns, 0.0, "LINEUP")
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var top := UiKit.hbox(8)
-	left.body.add_child(top)
+	var main := UiKit.vbox(8)
+	main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(main)
+	# The switch and the recommendations, one line.
+	var top := UiKit.hbox(22)
+	main.add_child(top)
+	var colour: Color = UiTheme.MODE_COLOURS["league"]
+	for pair: Array in [["order", "타순표"], ["field", "수비 배치"]]:
+		var id := str(pair[0])
+		top.add_child(ArtLook.text_button(str(pair[1]), colour, func() -> void:
+			card_view = id
+			refresh(), 24, card_view == id))
 	var problems := LineupPlan.problems(plan, team)
 	var note := UiKit.label("  ·  ".join(problems) if not problems.is_empty() else message, 16, UiTheme.RED if not problems.is_empty() else UiTheme.ACCENT, 600)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	note.clip_text = true
 	top.add_child(note)
-	# The order and the staff are taken apart: one button for both put back a closer chosen by
-	# hand when only the order was wanted (the design review, 2026-12-01).
-	var order_button := UiKit.button("타순 추천", func() -> void:
+	top.add_child(UiKit.button("타순 추천", func() -> void:
 		team.batting_plan = []
 		team.batting_plan = LineupPlan.current(team, AiManager.new(s.env, s.catalog, s.ovr), s.rules)
 		message = "추천 타순 적용"
-		refresh(), "sparkle", "primary")
-	order_button.tooltip_text = "선발 타자 · 타순 · 수비 위치"
-	top.add_child(order_button)
-	var staff_button := UiKit.button("투수진 추천", func() -> void:
+		refresh(), "sparkle"))
+	top.add_child(UiKit.button("투수진 추천", func() -> void:
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = _recommended_bullpen(s, team)
 		message = "추천 투수진 적용"
-		refresh(), "sparkle")
-	staff_button.tooltip_text = "선발 로테이션 · 필승조 · 마무리"
-	top.add_child(staff_button)
+		refresh(), "sparkle"))
 	top.add_child(UiKit.button("매 경기 자동", func() -> void:
 		team.batting_plan = []
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = {}
 		message = "라인업 · 투수진 자동 관리"
 		refresh(), "arrows-clockwise"))
-	var board := Control.new()
-	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board.custom_minimum_size = Vector2(0.0, 330.0)
-	left.body.add_child(board)
-	var field := FieldDiagram.new()
-	field.set_anchors_preset(Control.PRESET_FULL_RECT)
-	board.add_child(field)
-	var spots: Dictionary = {}
-	for i: int in 9:
-		var p := team.player(str(plan[i][0]))
-		if p == null:
-			continue
-		var kind := Position.from_code(str(plan[i][1]))
-		var card := _lineup_card(s, team, p, "L%d" % i, i, kind)
-		board.add_child(card)
-		# The designated hitter waits by the dugout.
-		spots[card] = Vector2(FieldDiagram.SPOTS[kind]) if FieldDiagram.SPOTS.has(kind) else Vector2(0.1, 0.9)
-	board.resized.connect(func() -> void:
-		for card: Control in spots:
-			var at: Vector2 = spots[card]
-			card.position = (at * board.size - card.size * 0.5).clamp(Vector2.ZERO, board.size - card.size))
-	board.ready.connect(func() -> void: board.resized.emit.call_deferred(), CONNECT_ONE_SHOT)
-	var bench_row := UiKit.hbox(8)
-	left.body.add_child(bench_row)
-	bench_row.add_child(UiKit.label("후보", 16, UiTheme.DIM, 700))
+	main.add_child(UiKit.spacer(0.0, 6.0))
+	if card_view == "field":
+		var board := Control.new()
+		board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		board.custom_minimum_size = Vector2(0.0, 360.0)
+		main.add_child(board)
+		var field := FieldDiagram.new()
+		field.set_anchors_preset(Control.PRESET_FULL_RECT)
+		board.add_child(field)
+		var spots: Dictionary = {}
+		for i: int in 9:
+			var p := team.player(str(plan[i][0]))
+			if p == null:
+				continue
+			var kind := Position.from_code(str(plan[i][1]))
+			var card := _lineup_card(s, team, p, "L%d" % i, i, kind)
+			board.add_child(card)
+			spots[card] = Vector2(FieldDiagram.SPOTS[kind]) if FieldDiagram.SPOTS.has(kind) else Vector2(0.1, 0.9)
+		board.resized.connect(func() -> void:
+			for card: Control in spots:
+				var at: Vector2 = spots[card]
+				card.position = (at * board.size - card.size * 0.5).clamp(Vector2.ZERO, board.size - card.size))
+		board.ready.connect(func() -> void: board.resized.emit.call_deferred(), CONNECT_ONE_SHOT)
+	else:
+		var widths := [64.0, 0.0, 70.0, 70.0, 84.0, 66.0, 66.0, 84.0, 84.0]
+		var head := UiKit.hbox(12)
+		main.add_child(head)
+		var words := ["", "선수", "수비", "투타", "타율", "홈런", "타점", "OPS", "컨디션"]
+		for k: int in words.size():
+			var h := UiKit.label(str(words[k]), 15, UiTheme.DIM, 600)
+			h.custom_minimum_size.x = float(widths[k])
+			if k == 1:
+				h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			elif k >= 4:
+				h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			head.add_child(h)
+		var rule := ColorRect.new()
+		rule.color = Color(1, 1, 1, 0.35)
+		rule.custom_minimum_size.y = 2.0
+		main.add_child(rule)
+		for i: int in 9:
+			var p := team.player(str(plan[i][0]))
+			if p == null:
+				continue
+			var row := DragCard.make("O%d" % i, "bat", ["bat"], Color(0, 0, 0, 0))
+			row.make_flat()
+			row.custom_minimum_size.y = 62.0
+			row.dropped.connect(func(from: String, to: String) -> void: _lineup_drop(from, to, s, team))
+			row.clicked.connect(func(t: String) -> void: _lineup_pressed(t, s, team))
+			row.set_lit(_lineup_pick == "O%d" % i)
+			main.add_child(row)
+			var line := UiKit.hbox(12)
+			row.add_child(line)
+			var n := UiKit.number("%d" % (i + 1), 38, colour)
+			n.custom_minimum_size.x = float(widths[0])
+			n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			line.add_child(n)
+			var who := UiKit.hbox(12)
+			who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			line.add_child(who)
+			who.add_child(PortraitStudio.face(self, p, team, 44.0))
+			var name := UiKit.label(p.name, 24, Color.WHITE, 700)
+			name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			who.add_child(name)
+			var kind := Position.from_code(str(plan[i][1]))
+			var fits := kind == Position.Kind.DH or p.aptitude(kind) > 0.0
+			var cells: Array = [Position.code(kind), "%s%s" % ["좌" if p.throws == &"L" else "우", "좌" if p.bats == &"L" else ("양" if p.bats == &"S" else "우")]]
+			cells.append_array(_bat_cells(s, p))
+			cells.append(s.condition_name(p.id))
+			for k: int in cells.size():
+				var colour_k := UiTheme.INK
+				if k == 0:
+					colour_k = UiTheme.GREEN if fits else UiTheme.RED
+				elif k == 1 or k == 3 or k == 4:
+					colour_k = UiTheme.DIM
+				elif k == cells.size() - 1:
+					colour_k = _condition_colour(s, p)
+				var cell := UiKit.label(str(cells[k]), 21 if k == 2 or k == 5 else 19, colour_k, 600 if k != 2 else 700)
+				cell.custom_minimum_size.x = float(widths[k + 2])
+				cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				if k >= 2:
+					cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				line.add_child(cell)
+	# The bench.
+	main.add_child(UiKit.spacer(0.0, 8.0))
+	var bench_row := UiKit.hbox(10)
+	main.add_child(bench_row)
+	bench_row.add_child(UiKit.label("후보", 17, UiTheme.DIM, 700))
 	var bench := HFlowContainer.new()
 	bench.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bench.add_theme_constant_override("h_separation", 5)
-	bench.add_theme_constant_override("v_separation", 5)
+	bench.add_theme_constant_override("h_separation", 6)
+	bench.add_theme_constant_override("v_separation", 6)
 	bench_row.add_child(bench)
 	for p: Player in LineupPlan.bench(plan, team):
-		bench.add_child(_chip(s, team, p, "B" + p.id, "bat", ["bat"], rec.has(p.id)))
-	# The batting order and the staff.
-	var right := UiKit.vbox(12)
-	right.custom_minimum_size.x = 560.0
+		var chip := _chip(s, team, p, "B" + p.id, "bat", ["bat"], rec.has(p.id))
+		chip.make_flat()
+		bench.add_child(chip)
+	# The staff, a plain list.
+	var right := UiKit.vbox(4)
+	right.custom_minimum_size.x = 500.0
 	columns.add_child(right)
-	var order := panel("타순", "list-numbers", right, 0.0, "BATTING ORDER")
-	var rows := UiKit.vbox(3)
-	order.body.add_child(rows)
-	var head := UiKit.hbox(8)
-	rows.add_child(head)
-	var head_name := UiKit.label("선수", 13, UiTheme.DIM, 600)
-	head_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head_name.custom_minimum_size.x = 0.0
-	head.add_child(UiKit.spacer(60.0, 0.0))
-	head.add_child(head_name)
-	for word: Array in [["수비", 30.0], ["타율", 48.0], ["홈런", 48.0], ["OPS", 48.0]]:
-		var h := UiKit.label(str(word[0]), 13, UiTheme.DIM, 600)
-		h.custom_minimum_size.x = float(word[1])
-		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if str(word[0]) != "수비" else HORIZONTAL_ALIGNMENT_LEFT
-		head.add_child(h)
-	for i: int in 9:
-		var p := team.player(str(plan[i][0]))
-		if p == null:
-			continue
-		var row := DragCard.make("O%d" % i, "bat", ["bat"])
-		row.tight()
-		row.dropped.connect(func(from: String, to: String) -> void: _lineup_drop(from, to, s, team))
-		row.clicked.connect(func(t: String) -> void: _lineup_pressed(t, s, team))
-		row.set_lit(_lineup_pick == "O%d" % i)
-		var line := UiKit.hbox(8)
-		row.add_child(line)
-		var n := UiKit.number("%d" % (i + 1), 20, UiTheme.ACCENT)
-		n.custom_minimum_size.x = 20.0
-		line.add_child(n)
-		line.add_child(PortraitStudio.face(self, p, team, 26.0))
-		var name := UiKit.label(p.name, 16, Color.WHITE, 700)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(name)
-		var where := UiKit.label(Position.code(Position.from_code(str(plan[i][1]))), 15, UiTheme.GREEN, 600)
-		where.custom_minimum_size.x = 30.0
-		line.add_child(where)
-		var cells := _bat_cells(s, p)
-		for k: int in [0, 1, 3]:
-			var cell := UiKit.label(str(cells[k]), 15, UiTheme.INK if k == 0 else UiTheme.DIM, 600)
-			cell.custom_minimum_size.x = 48.0
-			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			line.add_child(cell)
-		rows.add_child(row)
-	_build_staff(right, s, team)
+	right.add_child(UiKit.heading("투수진", 24))
+	var staff_rule := ColorRect.new()
+	staff_rule.color = Color(1, 1, 1, 0.35)
+	staff_rule.custom_minimum_size.y = 2.0
+	right.add_child(staff_rule)
+	var starters := team.rotation()
+	var pen := _bullpen(s, team)
+	for i: int in mini(5, starters.size()):
+		right.add_child(_staff_line(s, team, "R%d" % i, "선발 %d" % (i + 1), starters[i], ["sp"]))
+	for k: int in 2:
+		var id := str((pen["setup"] as Array)[k]) if (pen["setup"] as Array).size() > k else ""
+		right.add_child(_staff_line(s, team, "SU%d" % k, "셋업", team.player(id) if id != "" else null, ["rp"]))
+	right.add_child(_staff_line(s, team, "CL", "마무리", team.player(str(pen["closer"])) if str(pen["closer"]) != "" else null, ["rp"]))
+	right.add_child(UiKit.spacer(0.0, 10.0))
+	right.add_child(UiKit.label("불펜 · 대기 선발", 16, UiTheme.DIM, 600))
+	var pool := HFlowContainer.new()
+	pool.add_theme_constant_override("h_separation", 6)
+	pool.add_theme_constant_override("v_separation", 6)
+	right.add_child(pool)
+	var used: Dictionary = {str(pen["closer"]): true}
+	for id: Variant in pen["setup"]:
+		used[str(id)] = true
+	for i: int in mini(5, starters.size()):
+		used[starters[i].id] = true
+	for man: Player in team.first_team():
+		if man.is_pitcher() and not used.has(man.id):
+			var chip := _chip(s, team, man, "P" + man.id, "sp" if man.role() == &"SP" else "rp", [], false)
+			chip.make_flat()
+			pool.add_child(chip)
+
+
+## A place in the staff on the lineup card: what it is, the man, his rating and season.
+func _staff_line(s: Season, team: Team, slot_tag: String, title: String, man: Player, take: Array[String]) -> DragCard:
+	var row := DragCard.make(slot_tag, take[0] if man != null else "", take, Color(0, 0, 0, 0))
+	row.make_flat()
+	row.custom_minimum_size.y = 50.0
+	row.dropped.connect(func(from: String, to: String) -> void: _staff_drop(from, to, s, team))
+	row.clicked.connect(func(t: String) -> void: _lineup_pressed(t, s, team))
+	row.set_lit(_lineup_pick == slot_tag)
+	var line := UiKit.hbox(10)
+	row.add_child(line)
+	var role := UiKit.label(title, 16, UiTheme.MODE_COLOURS["league"] if title.begins_with("선발") else (UiTheme.RED if title == "마무리" else UiTheme.ACCENT), 700)
+	role.custom_minimum_size.x = 66.0
+	role.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(role)
+	if man == null:
+		line.add_child(UiKit.label("비어 있음", 18, UiTheme.DIM, 600))
+		return row
+	line.add_child(PortraitStudio.face(self, man, team, 34.0))
+	var name := UiKit.label(man.name, 20, Color.WHITE, 700)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(name)
+	var ovr := ClubRules.player_ovr(man, s.ovr, s.catalog)
+	var o := UiKit.label(UiTheme.shown_text(ovr), 19, UiTheme.rating_color(ovr), 700)
+	o.custom_minimum_size.x = 34.0
+	o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	o.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(o)
+	var cells := _pitch_cells(s, man)
+	var rec := UiKit.label("%s · %s" % [cells[0], cells[1]], 17, UiTheme.DIM, 600)
+	rec.custom_minimum_size.x = 110.0
+	rec.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	rec.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(rec)
+	return row
+
+
+## A man's condition in its colour: good green, bad red, the middle plain.
+static func _condition_colour(s: Season, p: Player) -> Color:
+	var level := int(s.condition.get(p.id, ClubRules.NORMAL))
+	return [UiTheme.RED, UiTheme.ORANGE, UiTheme.DIM, UiTheme.GREEN, UiTheme.GOLD][clampi(level, 0, 4)]
 
 
 ## One fielder on the diamond: his face, his place in the order, name, rating and average.
@@ -1973,77 +2092,6 @@ func _chip(s: Season, team: Team, p: Player, chip_tag: String, kind: String, tak
 	if recommended:
 		line.add_child(UiKit.label("추천", 12, UiTheme.GOLD, 600))
 	return chip
-
-
-## The pitching staff: the five starters in their order, the two set-up men and the closer,
-## the rest of the bullpen and any starters beyond five to drag in.
-func _build_staff(parent: Control, s: Season, team: Team) -> void:
-	var p := panel("투수진", "baseball", parent, 0.0, "PITCHING STAFF")
-	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var starters := team.rotation()
-	var pen := _bullpen(s, team)
-	var rec_pen := _recommended_bullpen(s, team)
-	var rec_rotation := _recommended_rotation(s, team)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 6)
-	p.body.add_child(grid)
-	for i: int in mini(5, starters.size()):
-		grid.add_child(_staff_slot(s, team, "R%d" % i, "선발 %d" % (i + 1), starters[i], ["sp"], ""))
-	var rec_setup: Array = rec_pen["setup"]
-	for k: int in 2:
-		var id := str((pen["setup"] as Array)[k]) if (pen["setup"] as Array).size() > k else ""
-		var want := str(rec_setup[k]) if rec_setup.size() > k else ""
-		var hint := team.player(want).name if want != "" and not (pen["setup"] as Array).has(want) else ""
-		grid.add_child(_staff_slot(s, team, "SU%d" % k, "셋업", team.player(id) if id != "" else null, ["rp"], hint))
-	var closer_hint := team.player(str(rec_pen["closer"])).name if str(rec_pen["closer"]) not in ["", str(pen["closer"])] else ""
-	grid.add_child(_staff_slot(s, team, "CL", "마무리", team.player(str(pen["closer"])) if str(pen["closer"]) != "" else null, ["rp"], closer_hint))
-	var pool := HFlowContainer.new()
-	pool.add_theme_constant_override("h_separation", 6)
-	pool.add_theme_constant_override("v_separation", 6)
-	p.body.add_child(UiKit.label("불펜 · 대기 선발", 15, UiTheme.DIM, 600))
-	p.body.add_child(pool)
-	var used: Dictionary = {str(pen["closer"]): true}
-	for id: Variant in pen["setup"]:
-		used[str(id)] = true
-	for i: int in mini(5, starters.size()):
-		used[starters[i].id] = true
-	for man: Player in team.first_team():
-		if man.is_pitcher() and not used.has(man.id):
-			var recommended := str(rec_pen["closer"]) == man.id or rec_setup.has(man.id) or rec_rotation.has(man.id)
-			pool.add_child(_chip(s, team, man, "P" + man.id, "sp" if man.role() == &"SP" else "rp", [], recommended))
-
-
-## A place in the staff: what it is (선발 1, 셋업, 마무리), the man in it, his season.
-func _staff_slot(s: Season, team: Team, slot_tag: String, title: String, man: Player, take: Array[String], hint: String) -> DragCard:
-	var slot := DragCard.make(slot_tag, take[0] if man != null else "", take, Color(0.05, 0.06, 0.08, 0.85))
-	slot.tight()
-	slot.dropped.connect(func(from: String, to: String) -> void: _lineup_drop(from, to, s, team))
-	slot.clicked.connect(func(t: String) -> void: _lineup_pressed(t, s, team))
-	slot.set_lit(_lineup_pick == slot_tag)
-	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var line := UiKit.hbox(6)
-	slot.add_child(line)
-	var label := UiKit.label(title, 14, UiTheme.ACCENT if slot_tag.begins_with("R") else (UiTheme.RED if slot_tag == "CL" else UiTheme.CYAN), 700)
-	label.custom_minimum_size.x = 52.0
-	line.add_child(label)
-	if man == null:
-		line.add_child(UiKit.label("비어 있음", 15, UiTheme.DIM, 500))
-		return slot
-	line.add_child(PortraitStudio.face(self, man, team, 30.0))
-	var words := UiKit.vbox(-3)
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(words)
-	var top := UiKit.hbox(6)
-	words.add_child(top)
-	top.add_child(UiKit.label(man.name, 16, Color.WHITE, 700))
-	# The computer would have put someone else here: his name, small.
-	if hint != "":
-		top.add_child(UiKit.label("추천 " + hint, 12, UiTheme.GOLD, 600))
-	var cells := _pitch_cells(s, man)
-	words.add_child(UiKit.label("OVR %s · %s · %s" % [UiTheme.shown_text(ClubRules.player_ovr(man, s.ovr, s.catalog)), cells[0], cells[1]], 13, UiTheme.DIM, 600))
-	return slot
 
 
 ## The order the computer would play (to mark its choices): ids of its nine.

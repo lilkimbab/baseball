@@ -483,14 +483,14 @@ func test_a_figure_changes_body_between_players() -> void:
 func test_skin_scatters_light_and_eyes_are_glossy() -> void:
 	var puppet := _model()
 	var skin: ShaderMaterial = null
-	var eyes: StandardMaterial3D = null
+	var eyes: ShaderMaterial = null
 	for part: MeshInstance3D in puppet.find_children("*", "MeshInstance3D", true, false):
 		for surface: int in part.mesh.get_surface_count():
 			var m := part.get_surface_override_material(surface)
 			if part.mesh.surface_get_material(surface).resource_name == "Skin":
 				skin = m as ShaderMaterial
 			if part.name == &"Eyes":
-				eyes = m as StandardMaterial3D
+				eyes = m as ShaderMaterial
 	assert_not_null(skin)
 	var code := skin.shader.code
 	assert_string_contains(code, "sss_mode_skin", false)
@@ -500,9 +500,11 @@ func test_skin_scatters_light_and_eyes_are_glossy() -> void:
 	assert_false(code.contains("CLEARCOAT ="), "no clear coat on skin")
 	assert_true(skin.get_shader_parameter(&"has_detail"), "baked creases, shine and beard area")
 	assert_not_null(skin.get_shader_parameter(&"relief_texture"), "the painted skin's fine relief")
+	# The eyes (match/eye.gdshader, 2026-12-02): the cornea wet, the iris dark brown and smaller.
 	assert_not_null(eyes)
-	assert_lt(eyes.roughness, 0.2, "a wet cornea")
-	assert_lt(eyes.albedo_color.get_luminance(), 0.55, "dark brown eyes, not red in the sun")
+	assert_string_contains(eyes.shader.code, "mix(0.22, 0.04, cornea)", false)
+	assert_lt((eyes.get_shader_parameter(&"iris_colour") as Color).get_luminance(), 0.2, "dark brown eyes, not red in the sun")
+	assert_gt(float(eyes.get_shader_parameter(&"iris_shrink")), 1.1, "the white shows either side of the iris")
 
 
 func test_complexion_differs_from_player_to_player() -> void:
@@ -593,8 +595,10 @@ func test_the_helmet_flap_is_on_the_pitcher_side_and_both_for_a_switch_hitter() 
 func test_the_team_letter_sits_on_the_front_of_the_cap() -> void:
 	var puppet := _model()
 	puppet.set_logo("해", Color.ORANGE)
-	var labels := puppet.find_children("*", "Label3D", true, false)
+	# (The cap's letter has two darker layers beneath it, its embroidery's thickness.)
+	var labels := puppet.find_children("*", "Label3D", true, false).filter(func(l: Node) -> bool: return not String(l.name).begins_with("Under"))
 	assert_eq(labels.size(), 2, "cap and helmet")
+	assert_eq(labels[0].find_children("Under*", "Label3D", false, false).size(), 2, "the cap's letter stands proud")
 	var cap_label := labels[0] as Label3D
 	assert_eq(cap_label.text, "해")
 	assert_true(cap_label.visible)

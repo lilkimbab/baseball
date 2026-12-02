@@ -268,6 +268,53 @@ def paired_keys(body):
             body.shape_key_remove(body.data.shape_keys.key_blocks[key])
 
 
+def race_keys(body, macro):
+    """Keys for a white and a Black player's head (face_race-caucasian, face_race-african): the
+    body is built as an East Asian man (RACE), and a photographed white face laid on it still
+    read as East Asian, by its bones (the user, 2026-12-02: "foreign batters as the man they are
+    modelled on"). The same man is built again with MakeHuman's race at caucasian and at
+    african, and what moves on the head (fading out down the neck) is kept as a key; a Latin
+    American's head is a mix (SkinnedPuppet)."""
+    blocks = body.data.shape_keys.key_blocks
+    basis = body.data.shape_keys.reference_key.data
+    top = max(v.co.z for v in body.data.vertices)
+    for race in ("caucasian", "african"):
+        other_macro = {k: (dict(v) if isinstance(v, dict) else v) for k, v in macro.items()}
+        other_macro["race"] = {"asian": 0.0, "caucasian": 0.0, "african": 0.0}
+        other_macro["race"][race] = 1.0
+        other = HumanService.create_human(mask_helpers=True, detailed_helpers=True, extra_vertex_groups=True,
+                                          feet_on_ground=False, scale=0.1, macro_detail_dict=other_macro)
+        for name, weight in {**SHAPE, **BUILD_SHAPE.get(BUILD, {})}.items():
+            TargetService.load_target(other, TargetService.target_full_path(name), weight=weight, name=name)
+        TargetService.bake_targets(other)
+        if len(other.data.vertices) != len(basis):
+            print("make_player: race key %s skipped (vertex count)" % race)
+            bpy.data.objects.remove(other, do_unlink=True)
+            continue
+        # (Measured against the same man before any key: his basis. Only the head's shape: the
+        # other man stands taller or shorter and his head is larger or smaller, so his head is
+        # first brought onto this one's place and size; else the head rose on a long neck.)
+        span = top - min(v.co.z for v in body.data.vertices)
+        neck = top - span * 0.155
+        head = [i for i in range(len(basis)) if basis[i].co.z > neck]
+        mine = [basis[i].co for i in head]
+        theirs = [other.data.vertices[i].co for i in head]
+        c_mine = sum(mine, Vector()) / len(mine)
+        c_theirs = sum(theirs, Vector()) / len(theirs)
+        size_mine = math.sqrt(sum((v - c_mine).length_squared for v in mine) / len(mine))
+        size_theirs = math.sqrt(sum((v - c_theirs).length_squared for v in theirs) / len(theirs))
+        scale = size_mine / max(size_theirs, 1e-6)
+        key = body.shape_key_add(name="face_race-" + race, from_mix=False)
+        for i, v in enumerate(other.data.vertices):
+            z = basis[i].co.z
+            w = min(max((z - neck) / (span * 0.035), 0.0), 1.0)
+            placed = c_mine + (v.co - c_theirs) * scale
+            key.data[i].co = basis[i].co + (placed - basis[i].co) * w
+        key.value = 0.0
+        bpy.data.objects.remove(other, do_unlink=True)
+    print("make_player: race keys", [kb.name for kb in blocks if kb.name.startswith("face_race")])
+
+
 def face_keys_to_parts(body, parts):
     """Gives the eyes, brows and lashes each face key of the body: MakeHuman fits each of their
     vertices to three of the body's with fixed weights (their .mhclo), so a key moves them by
@@ -1489,6 +1536,7 @@ def main():
     for name in FACE_KEYS:
         TargetService.load_target(body, TargetService.target_full_path(name), weight=0.0, name="face_" + name)
     paired_keys(body)
+    race_keys(body, macro)
     face_keys_to_parts(body, face_parts)
     stand_on_ground(body, rig)
     stem = os.path.splitext(OUT_GLB)[0]

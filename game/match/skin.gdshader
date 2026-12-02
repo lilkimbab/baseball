@@ -31,6 +31,12 @@ uniform bool has_detail = false;
 uniform bool has_relief = false;
 // The model carries arm coordinates (vertex colour and second UV map).
 uniform bool has_limbs = false;
+// A face of his own (FaceLibrary): a photographed face laid on the head, its texture covering the
+// head's rectangle of the UV map; the body's skin brought to its complexion by skin_gain.
+uniform sampler2D face_texture : source_color, filter_linear_mipmap_anisotropic;
+uniform bool has_face = false;
+uniform vec4 face_rect = vec4(0.632, 0.172, 0.368, 0.746);
+instance uniform vec3 skin_gain = vec3(1.0);
 uniform float relief_strength : hint_range(0.0, 2.0) = 0.45;
 uniform float pore_tiling = 70.0;
 uniform float pore_strength : hint_range(0.0, 1.0) = 0.05;
@@ -155,15 +161,25 @@ void vertex() {
 
 void fragment() {
 	vec3 base = texture(albedo_texture, UV).rgb;
+	if (has_face) {
+		vec2 in_face = (UV - face_rect.xy) / face_rect.zw;
+		// (Both sampled everywhere: the texture's mip level is chosen from neighbouring pixels.)
+		vec3 face = texture(face_texture, clamp(in_face, vec2(0.0), vec2(1.0))).rgb;
+		float inside = step(0.0, in_face.x) * step(in_face.x, 1.0) * step(0.0, in_face.y) * step(in_face.y, 1.0);
+		base = mix(base * skin_gain, face, inside);
+	}
 	// The painted skin is a little more saturated than skin in daylight.
 	base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.85) * tone;
 	vec4 d = has_detail ? texture(detail_texture, UV) : vec4(1.0, 0.5, 0.0, 1.0);
-	float ao = mix(1.0, d.r, occlusion);
+	// (A photographed face carries its own creases and shade: the model's, over it, doubled them,
+	// a dark frown between the brows. Its stubble too.)
+	float photo = has_face ? 1.0 : 0.0;
+	float ao = mix(1.0, d.r, occlusion * mix(1.0, 0.35, photo));
 	// Stubble: dark points where the beard grows, evening out to a shadow when too small to see.
 	vec2 cell = UV * 3072.0;
 	float spread = length(fwidth(cell));
 	float dots = mix(step(0.55, hash(floor(cell))), 0.45, clamp(spread - 0.5, 0.0, 1.0));
-	float beard = d.b * stubble;
+	float beard = d.b * stubble * mix(1.0, 0.3, photo);
 	base = mix(base, base * vec3(0.42, 0.45, 0.5), clamp(beard * (0.45 + 0.75 * dots), 0.0, 1.0));
 	// A grown beard: hair in the hair's colour where it grows. The face lies on its side in
 	// the texture (the crown toward smaller U, the chin toward larger): the mouth is at about

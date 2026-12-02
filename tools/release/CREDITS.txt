@@ -25,6 +25,8 @@
 
 - 선수 모델: MakeHuman / MPFB와 MakeHuman 시스템 에셋 — CC0
 - 관중: Microsoft Rocketbox 아바타로 만든 그림 — MIT 라이선스
+- 선수 얼굴: SFHQ(Synthetic Faces High Quality, David Beniaguev) — 실존하지 않는 사람의 합성 얼굴
+  사진을 선수 머리에 입힘. 얼굴 둘레·귀·목·피부는 Microsoft Rocketbox 아바타의 머리를 옮겨 만듦 — MIT 라이선스
 - 구장 재질 사진: ambientCG (ambientcg.com) — CC0
 - 하늘: Poly Haven (polyhaven.com) — CC0
 - 구단 엠블럼 그림: game-icons.net (Lorc, Delapouite, Caro Asercion, Cathelineau)

@@ -25,12 +25,12 @@ static func of(p: Player) -> Dictionary:
 
 ## Puts a player's hair, face and chosen looks on a figure; `looks` in place of his own
 ## (the creation screen's preview, before the career begins).
-static func dress(model: SkinnedPuppet, p: Player, age: int, looks: Dictionary = {}) -> void:
+static func dress(model: SkinnedPuppet, p: Player, age: int, looks: Dictionary = {}, team: Team = null) -> void:
 	if model == null or p == null:
 		return
 	var chosen: Dictionary = looks if not looks.is_empty() else of(p)
 	var hair: Array = HAIR.get(str(chosen.get("hair", "")), [1 + absi(hash(p.id)) % 4, 1.0])
 	model.set_hair(int(hair[0]), MatchScene.hair_color_of(p))
-	model.set_face(p.id, age)
+	model.set_face(p.id, age, FaceLibrary.group_of(p), team)
 	if not chosen.is_empty():
 		model.set_looks(float(SKIN.get(str(chosen.get("skin", "")), 0.5)), int(BEARD.get(str(chosen.get("beard", "")), 0)), float(hair[1]))

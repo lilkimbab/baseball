@@ -607,13 +607,35 @@ static func _set_face_key(faces: Array[MeshInstance3D], key: String, amount: flo
 	return found
 
 
-## Only his own brows show (Eyebrows for the first style, Eyebrows2..4 the others).
+## Only his own brows show (Eyebrows for the first style, Eyebrows2..4 the others); none over a
+## photographed face (its own brows are in the photograph).
 func _show_brows() -> void:
 	if _model == null:
 		return
+	var photo := not face_photo.is_empty()
 	for part: Node in _model.find_children("Eyebrows*", "MeshInstance3D", true, false):
 		var n := String(part.name)
-		(part as MeshInstance3D).visible = n == ("Eyebrows" if brow == 1 else "Eyebrows%d" % brow)
+		(part as MeshInstance3D).visible = not photo and n == ("Eyebrows" if brow == 1 else "Eyebrows%d" % brow)
+
+
+## The photographed face he wears (FaceLibrary.pick), or empty: the painted skin.
+var face_photo: Dictionary = {}
+
+
+static func _gain_of(photo: Dictionary) -> Vector3:
+	var g: Array = photo.get("gain", [1.0, 1.0, 1.0])
+	return Vector3(float(g[0]), float(g[1]), float(g[2]))
+
+
+## The skin's surfaces painted again (another face): only they, not the uniform.
+func _repaint_skin() -> void:
+	if _mesh == null or _mesh.mesh == null:
+		return
+	for surface: int in _mesh.mesh.get_surface_count():
+		var original := _mesh.mesh.surface_get_material(surface)
+		if original != null and (original.resource_name == "Skin" or original.resource_name == "Hands"):
+			_paint_one(_mesh, surface, original, original.resource_name, {})
+	_show_brows()
 
 
 ## How far a lifted foot's toes hang down, past the right angle to the shin (degrees).
@@ -1117,9 +1139,9 @@ func _paint_one(part: MeshInstance3D, surface: int, original: Material, source: 
 	if source == "Jersey" or source == "Pants":
 		part.set_surface_override_material(surface, _garment_material(part, source == "Jersey"))
 	elif source == "Hands":
-		part.set_surface_override_material(surface, _glove_material() if gloves else _skin(original, build, _has_limbs(part)))
+		part.set_surface_override_material(surface, _glove_material() if gloves else _skin(original, build, _has_limbs(part), face_photo))
 	elif source == "Skin":
-		part.set_surface_override_material(surface, _skin(original, build, _has_limbs(part)))
+		part.set_surface_override_material(surface, _skin(original, build, _has_limbs(part), face_photo))
 	elif part.name == &"Eyes":
 		part.set_surface_override_material(surface, _eyes(original))
 	elif String(part.name).begins_with("Hair"):
@@ -1128,6 +1150,8 @@ func _paint_one(part: MeshInstance3D, surface: int, original: Material, source: 
 	elif String(part.name).begins_with("Eyebrows") or part.name == &"Eyelashes":
 		part.set_surface_override_material(surface, _brow_material(original, part.name == &"Eyelashes"))
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif source == "Cap" and part.name == &"Cap" and plain.has(source):
+		part.set_surface_override_material(surface, _cap_material(plain[source]))
 	elif plain.has(source):
 		part.set_surface_override_material(surface, _plain_material(source, plain[source]))
 
@@ -1171,7 +1195,7 @@ func _light_mirror_image() -> void:
 
 static var _mirror_keep: Array[BaseMaterial3D] = []
 static var _solid_copies: Dictionary[int, StandardMaterial3D] = {}
-static var _skin_copies: Dictionary[int, ShaderMaterial] = {}
+static var _skin_copies: Dictionary[String, ShaderMaterial] = {}
 static var _pores: NoiseTexture2D
 
 
@@ -1180,17 +1204,27 @@ static var _pores: NoiseTexture2D
 ## skin shines and where it is matte, where the beard grows — and the painted skin's own fine
 ## relief, pores, a second sharp highlight for oil and sweat, light scattering under the
 ## surface and a sheen at the edges. Without the maps (an older model) the shader still runs.
-static func _skin(original: Material, for_build: StringName = &"standard", limbs: bool = false) -> Material:
+static func _skin(original: Material, for_build: StringName = &"standard", limbs: bool = false, face: Dictionary = {}) -> Material:
 	var base := original as StandardMaterial3D
 	if base == null:
 		return original
-	var key := base.get_instance_id()
+	var face_id := str(face.get("id", ""))
+	var key := "%d|%s|%s" % [base.get_instance_id(), face_id, limbs]
 	if _skin_copies.has(key):
-		_skin_copies[key].set_shader_parameter(&"has_limbs", limbs)
 		return _skin_copies[key]
 	var m := ShaderMaterial.new()
 	m.shader = SKIN_SHADER
 	m.set_shader_parameter(&"albedo_texture", base.albedo_texture)
+	# A face of his own: the photographed face on the head, the body's skin from his group's base
+	# (FaceLibrary; the painted MakeHuman skin read as a doll's: the user, 2026-12-02).
+	var photo := FaceLibrary.texture(face) if face_id != "" else null
+	if photo != null:
+		var skin := FaceLibrary.base(str(face.get("group", "east_asian")))
+		if skin != null:
+			m.set_shader_parameter(&"albedo_texture", skin)
+		m.set_shader_parameter(&"face_texture", photo)
+		m.set_shader_parameter(&"has_face", true)
+		m.set_shader_parameter(&"face_rect", FaceLibrary.rect())
 	m.set_shader_parameter(&"pore_texture", _skin_pores())
 	var detail := "%s_skin_detail.png" % model_for(for_build).get_basename()
 	if ResourceLoader.exists(detail):
@@ -1268,6 +1302,20 @@ func set_logo(letter: String, colour: Color) -> void:
 			label.set_meta(&"rest", label.transform)
 			attach.add_child(label)
 			_logos.append(label)
+			# Raised embroidery (a cap's front logo stands 2-3 mm proud of the panel): the letter
+			# again beneath it, in two darker layers down to the cloth, so its side shows when it
+			# is seen at an angle (the user, 2026-12-02: "make the cap like a real player's").
+			# (A helmet's is a flat decal.)
+			for depth: float in ([0.0007, 0.0013] if gear == _cap else []):
+				var under := Label3D.new()
+				under.name = "Under%d" % roundi(depth * 10000.0)
+				under.pixel_size = label.pixel_size
+				under.font_size = label.font_size
+				under.double_sided = false
+				under.shaded = true
+				under.visibility_range_end = 12.0
+				under.position = Vector3(0.0, 0.0, -depth)
+				label.add_child(under)
 		_model.set_meta(&"logos", _logos.duplicate())
 	for label: Label3D in _logos:
 		# On a mirror image the letter is turned round in its place, so that it reads.
@@ -1275,6 +1323,15 @@ func set_logo(letter: String, colour: Color) -> void:
 		label.transform = Transform3D(rest_at.basis * Basis.from_scale(Vector3(-1.0, 1.0, 1.0)), rest_at.origin) if _mirrored else rest_at
 		label.text = letter
 		label.modulate = colour
+		for under: Node in label.get_children():
+			if under is Label3D:
+				var layer := under as Label3D
+				layer.text = letter
+				layer.font = UniformArt.cap_font(uniform)
+				layer.pixel_size = 0.0006 / maxf(1.0, letter.length() * 0.62)
+				layer.modulate = colour.darkened(0.45 if layer.position.z < -0.001 else 0.3)
+				layer.outline_size = 10 if uniform.outline.a > 0.0 else 0
+				layer.outline_modulate = uniform.outline.darkened(0.4)
 		# A league's initials (an umpire's cap) are set smaller than a club's one letter.
 		label.pixel_size = 0.0006 / maxf(1.0, letter.length() * 0.62)
 		label.font = UniformArt.cap_font(uniform)
@@ -1353,10 +1410,17 @@ const FACE_GROUPS: Array[Array] = [
 var brow := 1
 
 
-func set_face(seed_text: String, age: int = 27) -> Dictionary[String, float]:
+func set_face(seed_text: String, age: int = 27, face_group: String = "east_asian", team: Team = null) -> Dictionary[String, float]:
 	var out: Dictionary[String, float] = {}
 	if _mesh == null or _mesh.mesh == null:
 		return out
+	# His own photographed face (FaceLibrary), one his club-mates do not share; the body's skin
+	# brought to its complexion.
+	var photo := FaceLibrary.pick(seed_text, face_group, team)
+	_mesh.set_instance_shader_parameter(&"skin_gain", _gain_of(photo))
+	if str(photo.get("id", "")) != str(face_photo.get("id", "")):
+		face_photo = photo
+		_repaint_skin()
 	var faces := _face_meshes()
 	for m: MeshInstance3D in faces:
 		for i: int in m.get_blend_shape_count():
@@ -1372,6 +1436,14 @@ func set_face(seed_text: String, age: int = 27) -> Dictionary[String, float]:
 	for key: String in ["face_l-cheek-bones-incr", "face_r-cheek-bones-incr"]:
 		if _set_face_key(faces, key, cheeks):
 			out[key] = cheeks
+	# A foreign player's head as the man he is modelled on (the model is built East Asian:
+	# tools/blender/make_player.py race_keys): a white man's deeper-set eyes and higher nose, a
+	# Black man's broader nose and fuller lips, a Latin American's between.
+	var race: Dictionary = {"white": {"face_race-caucasian": 1.0}, "black": {"face_race-african": 1.0},
+		"latino": {"face_race-caucasian": 0.55, "face_race-african": 0.15}}.get(face_group, {})
+	for key: String in race:
+		if _set_face_key(faces, key, float(race[key])):
+			out[key] = float(race[key])
 	# Older men look it: from the late twenties on.
 	var older := clampf((age - 26) / 14.0, 0.0, 0.8)
 	if older > 0.0 and _set_face_key(faces, "face_head-age-incr", older):
@@ -1488,16 +1560,19 @@ static func _eyes(original: Material) -> Material:
 	var base := _solid(original, false) as StandardMaterial3D
 	if base == null:
 		return original
-	var m := base.duplicate() as StandardMaterial3D
-	# The painted iris is a light red-brown; in sunlight it glowed red. Dark brown, nearly
-	# black a few steps away, as most Korean players' eyes are; the white a little grey.
-	m.albedo_color = Color(0.5, 0.46, 0.44)
-	m.roughness = 0.15
-	m.metallic_specular = 0.5
-	m.clearcoat_enabled = true
-	m.clearcoat = 0.3
-	m.clearcoat_roughness = 0.08
-	return m
+	# (One material for every man's eyes: match/eye.gdshader draws the iris smaller and dark
+	# brown, the white in the lid's shade, the cornea wet. The painted iris filled the opening,
+	# red-brown, and the eye read as a doll's: the user, 2026-12-02.)
+	if _eye_material == null:
+		_eye_material = ShaderMaterial.new()
+		_eye_material.shader = load("res://match/eye.gdshader")
+		_eye_material.set_shader_parameter(&"albedo_texture", base.albedo_texture)
+		_eye_material.set_shader_parameter(&"iris_colour", Color(0.16, 0.1, 0.065))
+		_eye_material.set_shader_parameter(&"iris_shrink", 1.22)
+	return _eye_material
+
+
+static var _eye_material: ShaderMaterial
 
 
 ## The model's own materials arrive marked see-through, which draws skin with speckled edges
@@ -1515,6 +1590,25 @@ static func _solid(original: Material, cutout: bool) -> Material:
 		copy.cull_mode = BaseMaterial3D.CULL_DISABLED if cutout else BaseMaterial3D.CULL_BACK
 		_solid_copies[key] = copy
 	return _solid_copies[key]
+
+
+## The cap's cloth: its panels' seams and stitching, eyelets, the bill's rows and dark underside
+## (match/cap.gdshader), one material per colour. A model without the cap's UV map (before
+## 2026-12-02) keeps the plain cloth.
+func _cap_material(colour: Color) -> Material:
+	var mesh := _cap.mesh if _cap != null else null
+	if mesh == null or mesh.get_surface_count() == 0 or (mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV) == 0:
+		return _plain_material("Cap", colour)
+	var key := colour.to_html()
+	if not _cap_materials.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://match/cap.gdshader")
+		m.set_shader_parameter(&"colour", colour)
+		_cap_materials[key] = m
+	return _cap_materials[key]
+
+
+static var _cap_materials: Dictionary[String, ShaderMaterial] = {}
 
 
 func _plain_material(source: String, colour: Color) -> StandardMaterial3D:

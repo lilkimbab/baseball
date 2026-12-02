@@ -103,6 +103,7 @@ static func player_from(entry: Dictionary) -> Player:
 	p.height_cm = entry.get("height_cm", 183.0)
 	p.weight_kg = entry.get("weight_kg", 88.0)
 	p.origin = StringName(str(entry.get("origin", "")))
+	p.face_group = str(entry.get("face", ""))
 	p.potential = float(entry.get("potential", -1.0))
 	var deal: Dictionary = entry.get("contract", {})
 	p.salary = int(deal.get("salary", 0))
@@ -177,6 +178,8 @@ static func player_to(p: Player, exact: bool = false) -> Dictionary:
 	}
 	if p.origin != &"":
 		d["origin"] = String(p.origin)
+	if p.face_group != "":
+		d["face"] = p.face_group
 	if p.potential >= 0.0:
 		d["potential"] = snappedf(p.potential, 0.000001)
 	if p.salary > 0:

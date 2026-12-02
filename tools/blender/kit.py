@@ -65,7 +65,8 @@ def cap(body, marks, rig, name="Cap", bill=CAP_BILL):
 
     pts, thetas, _ = head.shell(band, lambda t, p: CAP_CLOTH, cols=cols, rows=rows, smoothing=8, extra=structure)
     bm = bmesh.new()
-    gear.orient(gear.shell_faces(bm, pts), lambda c: head.centre)
+    crown_faces = gear.shell_faces(bm, pts)
+    gear.orient(crown_faces, lambda c: head.centre)
 
     # The bill: sewn to the band across the front, a crescent in plan, tipped down toward its
     # edge and lower at its corners than in the middle (they follow the band down).
@@ -80,17 +81,21 @@ def cap(body, marks, rig, name="Cap", bill=CAP_BILL):
         base = pts[i][-1].lerp(pts[j][-1], f)
         out = Vector((math.sin(a), -math.cos(a), 0.0))
         reach = bill * max(math.cos(a / math.radians(CAP_BILL_SPREAD) * math.pi * 0.5), 0.0) ** 0.55
-        # (From a little way up the inside of the crown: no slit of light where they meet.)
-        column = [bm.verts.new(pts[i][-3].lerp(pts[j][-3], f) - out * 0.003)]
+        # (From inside, under the band: no slit of light where they meet, and the bill comes out
+        # from under the crown's edge as a sewn one does, not through the front panels: crossing
+        # them it left a ragged line above the bill, 2026-12-02.)
+        # (Its root at the band's own height, rising inside the crown behind it: lower, the
+        # forehead showed through a slit between the band and the bill.)
+        column = [bm.verts.new(base - out * 0.01 + Vector((0.0, 0.0, 0.006)))]
         for m in range(across + 1):
             u = m / across
-            # It starts a little inside the crown (no slit of light where they meet).
-            p = base + out * (-0.006 + (reach + 0.006) * u)
-            p.z = base.z + 0.003 - 0.21 * reach * u - 0.004 * u * u
+            p = base + out * (-0.005 + (reach + 0.005) * u)
+            p.z = base.z + 0.0008 - 0.21 * reach * u - 0.004 * u * u
             column.append(bm.verts.new(p))
         grid.append(column)
     bill = gear.grid_faces(bm, grid)
     gear.orient(bill, lambda c: c + Vector((0.0, 0.0, -1.0)))
+    _cap_uvs(bm, crown_faces, bill, grid, cols, rows)
     # The button sits where the panels meet, over the middle of the head.
     top_z = sum(col[0].z for col in pts) / len(pts) + 0.002
     cap_obj = _finish(name, bm, rig, lambda co: [("head", 1.0)], ["Cap"], thickness=CAP_CLOTH, sharp_deg=50.0)
@@ -119,6 +124,47 @@ def cap(body, marks, rig, name="Cap", bill=CAP_BILL):
         return co.z > band(math.atan2(rel.x, -rel.y)) - 0.003
 
     return cap_obj, button, under_cap
+
+
+def _cap_uvs(bm, crown_faces, bill_faces, grid, cols, rows):
+    """The cap's UV map, for the panels' seams, stitching and eyelets and the bill's rows of
+    stitching (match/cap.gdshader draws them; the user, 2026-12-02: "make the cap like a real
+    player's"). The crown: u round the head (0.5 straight ahead, the seams every sixth), v down
+    from the button (0) to the band (1), from the shell's own grid (its columns round, its rows
+    down: heights measured off the band wandered, a ragged line above the bill). The bill: u
+    across it (0 to 1), v out from the crown (1) to its edge (2)."""
+    uv = bm.loops.layers.uv.new("UVMap")
+    bm.verts.index_update()
+    # The shell's points were made first, column by column (gear.shell_faces), then the fan's
+    # middle point.
+    grid_count = cols * rows
+    for f in crown_faces:
+        coords = []
+        for loop in f.loops:
+            k = loop.vert.index
+            if k < grid_count:
+                coords.append([k // rows / cols, (k % rows) / (rows - 1), False])
+            else:
+                coords.append([0.0, 0.0, True])
+        # Across the back, where u comes round from 1 to 0, the face takes the larger side; the
+        # crown's middle point takes its face's u.
+        us = [c[0] for c in coords if not c[2]]
+        if us and max(us) - min(us) > 0.5:
+            for c in coords:
+                if not c[2] and c[0] < 0.5:
+                    c[0] += 1.0
+            us = [c[0] for c in coords if not c[2]]
+        mid = sum(us) / len(us) if us else 0.5
+        for loop, (u, v, pole) in zip(f.loops, coords):
+            loop[uv].uv = (mid if pole else u, 1.0 - v)
+    place = {}
+    for k, column in enumerate(grid):
+        for m, vert in enumerate(column):
+            place[vert] = (k / (len(grid) - 1), 1.0 + max(m - 1, 0) / max(len(column) - 2, 1))
+    for f in bill_faces:
+        for loop in f.loops:
+            u, v = place.get(loop.vert, (0.5, 1.0))
+            loop[uv].uv = (u, 1.0 - v)
 
 
 # --- Shoes ---

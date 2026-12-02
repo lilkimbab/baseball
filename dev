@@ -364,6 +364,7 @@ case "$cmd" in
     cp "$GAME/ui/icons/LICENSE-phosphor.txt" "$out/LICENSES/Phosphor-Icons.txt"
     cp "$GAME/assets/materials/LICENSE.txt" "$out/LICENSES/textures-and-skies.txt"
     cp "$GAME/ui/art/emblems/LICENSE.md" "$out/LICENSES/emblems.txt"
+    cp "$GAME/assets/faces/LICENSE-Rocketbox.txt" "$out/LICENSES/Microsoft-Rocketbox.txt"
     f="$out/LICENSES/fonts"
     cp "$GAME/ui/fonts/giants/LICENSE-Giants.txt" "$f/Giants.txt"
     cp "$GAME/ui/fonts/nexon_lv2/LICENSE-NEXON.txt" "$f/NEXON.txt"

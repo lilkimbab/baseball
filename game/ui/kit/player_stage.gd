@@ -5,11 +5,14 @@ extends SubViewportContainer
 ## studio, turning slowly, on a clear background so the ballpark shows behind him.
 
 ## How the camera frames him: the whole figure, head and chest, or a headshot (head and the
-## top of the shoulders, as the reference games' lists show a player).
-enum Framing { FULL, BUST, HEAD }
+## top of the shoulders, as the reference games' lists show a player), or a poster's (head to
+## belt, from a little below, for the home's match-day poster: ArtLook).
+enum Framing { FULL, BUST, HEAD, POSTER }
 
 var framing: Framing = Framing.FULL
 var turning := true
+## How far he is turned when he does not turn (radians; negative toward the viewer's left).
+var rest_angle := -0.12
 ## Swinging instead of standing (the title's cover player): the batter's own recorded swing
 ## (MotionLibrary), round and round — set, the swing slowed for show, the finish held — or the
 ## game's key poses without the motion pack.
@@ -34,6 +37,38 @@ var _camera: Camera3D
 var _angle := -0.12
 var _clock := 0.0
 var _pending: Array = []
+var _lights: Array[DirectionalLight3D] = []
+var _keyed := false
+var _env: Environment
+
+
+## Lit as a sports poster's key art (the home's match-day poster; the user, 2026-12-02): the key
+## high in front so the cap's bill shades the eyes, strong rims from behind on both sides
+## outlining the face and shoulders, less light all round, and a faint light at the camera for
+## the eyes' catchlights.
+func _key_art() -> void:
+	if _lights.size() < 3:
+		return
+	_lights[0].rotation_degrees = Vector3(-50.0, -20.0, 0.0)
+	_lights[0].light_energy = 2.1
+	# (The bill's shade where it falls, over the eyes: with the engine's usual offsets for a
+	# stadium, it slid down to a hard band across the nose.)
+	_lights[0].shadow_bias = 0.01
+	_lights[0].shadow_normal_bias = 0.3
+	_lights[0].shadow_blur = 1.6
+	# (Rims that outline, not a white edge cut round the jaw and neck.)
+	_lights[1].rotation_degrees = Vector3(-14.0, 146.0, 0.0)
+	_lights[1].light_color = Color(0.72, 0.84, 1.0)
+	_lights[1].light_energy = 1.6
+	_lights[2].rotation_degrees = Vector3(-12.0, -150.0, 0.0)
+	_lights[2].light_color = Color(1.0, 0.86, 0.7)
+	_lights[2].light_energy = 1.1
+	_env.ambient_light_energy = 0.42
+	var eye_light := OmniLight3D.new()
+	eye_light.light_energy = 0.35
+	eye_light.omni_range = 4.0
+	eye_light.shadow_enabled = false
+	_camera.add_child(eye_light)
 
 
 static func make(width: float, height: float, frame: Framing = Framing.FULL) -> PlayerStage:
@@ -72,7 +107,13 @@ func _init() -> void:
 		light.light_color = spec[1]
 		light.light_energy = spec[2]
 		light.shadow_enabled = spec[3]
+		# (A small scene: the shadows drawn for a few metres only, sharp enough for a cap's
+		# bill over the eyes.)
+		light.directional_shadow_max_distance = 8.0
+		light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		_lights.append(light)
 		_viewport.add_child(light)
+	_env = env
 	_camera = Camera3D.new()
 	_viewport.add_child(_camera)
 
@@ -109,7 +150,7 @@ func _show() -> void:
 	_puppet.show_glove = false
 	_viewport.add_child(_puppet)
 	_puppet.set_body(p.height_cm / 100.0, SkinnedPuppet.build_for(p.height_cm, p.weight_kg, p.primary_position()))
-	PlayerLooks.dress(_puppet, p, 2026 - p.born, looks)
+	PlayerLooks.dress(_puppet, p, 2026 - p.born, looks, team)
 	if team != null:
 		_puppet.set_logo(style.cap_letter, style.cap_ink())
 	_puppet.repaint()
@@ -143,6 +184,9 @@ func _show() -> void:
 
 
 func _frame(height: float) -> void:
+	if framing == Framing.POSTER and not _keyed:
+		_keyed = true
+		_key_art()
 	if pitching and _pitch != null:
 		# Wide enough for his stride, from his side and a little in front.
 		_camera.fov = 34.0
@@ -156,6 +200,9 @@ func _frame(height: float) -> void:
 	if framing == Framing.HEAD:
 		_camera.fov = 16.0
 		_camera.look_at_from_position(Vector3(0.0, height - 0.1, 1.45), Vector3(0.0, height - 0.15, 0.0))
+	elif framing == Framing.POSTER:
+		_camera.fov = 18.5
+		_camera.look_at_from_position(Vector3(0.0, height * 0.74, 2.9), Vector3(0.0, height * 0.8, 0.0))
 	elif framing == Framing.BUST:
 		_camera.fov = 20.0
 		_camera.look_at_from_position(Vector3(0.0, height - 0.16, 2.3), Vector3(0.0, height - 0.2, 0.0))
@@ -177,6 +224,8 @@ func _process(delta: float) -> void:
 	# He turns a little one way and the other, never his back to the viewer.
 	if turning:
 		_angle = 0.28 * sin(_clock * 0.4) - 0.12
+	else:
+		_angle = rest_angle
 	# The figure faces away from the camera at rest: turned to face it.
 	_puppet.rotation.y = PI + _angle
 

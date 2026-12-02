@@ -1514,7 +1514,11 @@ func _set_body(puppet: Puppet, p: Player, kind: Position.Kind) -> bool:
 		return false
 	var changed := model.set_body(p.height_cm / 100.0, SkinnedPuppet.build_for(p.height_cm, p.weight_kg, kind))
 	model.helmet_flaps = &"both" if p.bats == &"S" else &"left"
-	PlayerLooks.dress(model, p, (_season().season_year if _season() != null else 2026) - p.born)
+	var team: Team = null
+	for side: int in 2:
+		if club(side) != null and club(side).player(p.id) != null:
+			team = club(side)
+	PlayerLooks.dress(model, p, (_season().season_year if _season() != null else 2026) - p.born, {}, team)
 	return changed
 
 

@@ -248,18 +248,43 @@ static func model_of(item: Dictionary) -> String:
 	return str(MODELS.get(str(item.get("base_name", item["name"])), "coins" if str(item["kind"]) == "구단" else "light_bat"))
 
 
-## The store as games lay one out: the kinds as tabs, the products on a shelf (each its model,
-## its name, what it does and its price range); the one picked large on the right in the grade
-## chosen, with the way to buy it.
+## The store (the design review's proposal, chosen 2026-12-02, after looking at how sports games
+## lay theirs out: The Show's equipment, 2K's shop, Gran Turismo's tuning shop): a catalogue on a
+## matte showroom. The products down the left with a picture, what each would do for him now and
+## its price, so two can be weighed without opening either; the one picked large in the middle,
+## no turntable, lit from behind in its grade's colour, the grades as finish samples under it; his
+## rating before and after as a bar, the price and the buttons; the day's goals and how points
+## come at the foot of the list.
 func build() -> void:
-	var list := items()
-	var columns := UiKit.hbox(20)
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(columns)
-	var left := UiKit.vbox(12)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	columns.add_child(left)
+	_build_catalogue()
+
+
+# --- The catalogue ---
+
+
+func _build_catalogue() -> void:
+	ArtLook.ground(self, &"matte")
 	var side_now := side_shown()
+	var families: Dictionary = {}
+	for item: Dictionary in items():
+		if side_of(item) != side_now:
+			continue
+		var c := CareerSession.career
+		if side_now == &"player" and c != null and (str(item.get("field", "")) == "pitching") != c.is_pitcher():
+			continue
+		if not families.has(item["base"]):
+			families[item["base"]] = []
+		(families[item["base"]] as Array).append(item)
+	if not families.has(picked) and not families.is_empty():
+		picked = str(families.keys()[0])
+		picked_grade = opening_grade(families[picked])
+	var row := UiKit.hbox(28)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(row)
+	# The list.
+	var left := UiKit.vbox(6)
+	left.custom_minimum_size.x = 560.0
+	row.add_child(left)
 	var mine := receiver(&"player")
 	var ours := receiver(&"club")
 	left.add_child(UiKit.segmented(["player", "club"], ["내 선수" + (" · " + mine if mine != "" else ""), "내 구단" + (" · " + ours if ours != "" else "")], String(side_now), func(id: String) -> void:
@@ -268,288 +293,252 @@ func build() -> void:
 		picked_grade = 0
 		message = ""
 		refresh()))
-	# What this side is for, and who gets it.
 	var who := mine if side_now == &"player" else ours
-	var note := ""
-	if side_now == &"player":
-		note = "적용 대상  %s 선수 (전설의 시작)" % who if who != "" else "적용 대상 없음  ·  진행 중인 전설의 시작 없음"
-	else:
-		note = "적용 대상  %s (리그)  ·  구단 포인트로 전환" % who if who != "" else "적용 대상 없음  ·  진행 중인 리그 없음"
-	left.add_child(UiKit.label(note, 16, UiTheme.INK if who != "" else UiTheme.DIM, 600))
-	var p := panel("", "", left, 0.0, "")
-	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(UiKit.label(("적용 대상  %s" % who) if who != "" else "적용 대상 없음", 16, UiTheme.DIM, 600))
+	left.add_child(UiKit.spacer(0.0, 6.0))
 	var scroll := UiKit.scroll()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	p.body.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	scroll.add_child(grid)
-	var grades: Dictionary = {}
-	for item: Dictionary in list:
-		if not grades.has(item["base"]):
-			grades[item["base"]] = []
-		(grades[item["base"]] as Array).append(item)
-	if side_now == &"club" and grades.has("club"):
-		# One product in four grades: a table of what is spent and what the club gets, not a
-		# shelf with one card on it (the design review, 2026-12-01).
-		grid.columns = 1
-		_club_rows(grid, grades["club"])
-		if picked == "":
-			picked = "club"
-	for base: String in grades:
-		var family: Array = grades[base]
-		if side_of(family[0]) != side_now or side_now == &"club":
-			continue
-		# Only what his own player can use (a batter's shelf without the pitchers' things).
-		var c := CareerSession.career
-		if side_now == &"player" and c != null and (str(family[0].get("field", "")) == "pitching") != c.is_pitcher():
-			continue
-		grid.add_child(_card(family, base == picked))
-	var side := panel("", "", columns, 560.0, "")
-	if grades.has(picked) and side_of((grades[picked] as Array)[0]) == side_now:
-		var family: Array = grades[picked]
-		_detail(side, family[clampi(picked_grade, 0, family.size() - 1)], family)
+	left.add_child(scroll)
+	var rows := UiKit.vbox(0)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	if side_now == &"club" and families.has("club"):
+		for item: Dictionary in families["club"]:
+			rows.add_child(_catalogue_row(item, [item], picked == "club" and picked_grade == int(item["grade"]), str(item["name"])))
 	else:
-		_detail(side, {}, [])
-
-
-## The club's funds as rows, a grade each: the shared points it costs and the balance after it,
-## the club points it gives and the club's after it; under them what those points buy in the
-## league (a new scouting report, the next scouting level).
-func _club_rows(parent: Control, family: Array) -> void:
-	var s := LeagueSession.season
-	var club_points := s.club.points if s != null and s.club != null else -1
+		for base: String in families:
+			var family: Array = families[base]
+			var shown: Dictionary = family[opening_grade(family)]
+			rows.add_child(_catalogue_row(shown, family, base == picked, str(shown["base_name"])))
+	# The product.
+	var right := UiKit.vbox(10)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(right)
+	if not families.has(picked):
+		return
+	var family: Array = families[picked]
+	var chosen: Dictionary = family[clampi(picked_grade, 0, family.size() - 1)]
+	# (At the stage's own proportions: wider, a bat ran off the top.)
+	var holder := AspectRatioContainer.new()
+	holder.ratio = 1.45
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(holder)
+	var stage := ProductStage.make(0.0, 0.0)
+	stage.make_showcase()
+	stage.pull_back(1.12)
+	stage.show_item(model_of(chosen), int(chosen.get("grade", 0)))
+	holder.add_child(stage)
+	# The finishes.
+	var samples := UiKit.hbox(10)
+	samples.alignment = BoxContainer.ALIGNMENT_CENTER
+	right.add_child(samples)
 	for item: Dictionary in family:
 		var grade := int(item["grade"])
-		var on := picked == "club" and picked_grade == grade
-		var row := Button.new()
-		row.custom_minimum_size = Vector2(0.0, 74.0)
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.focus_mode = Control.FOCUS_NONE
-		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-			var box := StyleBoxFlat.new()
-			box.bg_color = Color(1.0, 1.0, 1.0, 0.11 if state == "hover" else 0.05)
-			if state == "focus":
-				box.bg_color = Color(0, 0, 0, 0)
-			box.set_corner_radius_all(6)
-			if on:
-				box.set_border_width_all(3)
-				box.border_color = UiTheme.BRAND
-			row.add_theme_stylebox_override(state, box)
-		row.pressed.connect(func() -> void:
-			picked = "club"
-			picked_grade = grade
-			message = ""
-			refresh())
-		var line := UiKit.hbox(14)
-		line.set_anchors_preset(Control.PRESET_FULL_RECT)
-		line.offset_left = 16.0
-		line.offset_right = -16.0
-		line.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_child(line)
-		var name := UiKit.latin(GRADE_LATIN[grade], 20, ProductStage.GRADE_RINGS[grade], true)
-		name.custom_minimum_size.x = 150.0
-		line.add_child(name)
-		var price := int(item["price"])
-		var cost := "업적 보상"
-		if grade != SIGNATURE:
-			cost = "%d → %d P" % [Profile.points, Profile.points - price] if Profile.points >= price else "%d P  ·  %d P 부족" % [price, price - Profile.points]
-		var spend := UiKit.label(cost, 18, UiTheme.INK if grade == SIGNATURE or Profile.points >= int(item["price"]) else UiTheme.RED, 600)
-		spend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(spend)
-		var gets := "구단 포인트 +%d" % int(item["funds"])
-		if club_points >= 0:
-			gets += "  (%d → %d)" % [club_points, club_points + int(item["funds"])]
-		line.add_child(UiKit.label(gets, 18, UiTheme.GREEN, 700))
-		for c: Node in line.find_children("*", "Control", true, false):
-			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-		parent.add_child(row)
-	if s != null and s.club != null:
-		var report := int(s.club_rules.points.get("scout_report", 60))
-		var level := s.club.scout_upgrade_price(s.club_rules)
-		var uses := "사용처  새 후보 보고서 %d P · 스카우트 레벨 업 %s  ·  보유 구단 포인트 %d" % [report, "%d P" % level if level > 0 else "MAX", club_points]
-		var note := UiKit.label(uses, 16, UiTheme.DIM, 500)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		parent.add_child(note)
-
-
-## One product as a card on the shelf: its model (in the best grade he has, else standard), its
-## name, what the grades add and what they cost.
-func _card(family: Array, on: bool) -> Button:
-	var first: Dictionary = family[0]
-	var card := Button.new()
-	card.custom_minimum_size = Vector2(0.0, 262.0)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.focus_mode = Control.FOCUS_NONE
-	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color(1.0, 1.0, 1.0, 0.11 if state == "hover" else 0.05)
-		if state == "focus":
-			box.bg_color = Color(0, 0, 0, 0)
-		box.set_corner_radius_all(6)
-		if on:
-			box.set_border_width_all(3)
-			box.border_color = UiTheme.BRAND
-		card.add_theme_stylebox_override(state, box)
-	card.pressed.connect(func() -> void:
-		picked = str(first["base"])
-		picked_grade = opening_grade(family)
-		message = ""
-		refresh())
-	var box := UiKit.vbox(3)
-	box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	box.offset_left = 10.0
-	box.offset_right = -10.0
-	box.offset_top = 10.0
-	box.offset_bottom = -10.0
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(box)
-	var shown := maxi(owned_grade(str(first["base_name"])), 0) if str(first["kind"]) == "장비" else 0
-	box.add_child(_art_tile(family[shown], 140.0, false))
-	box.add_child(UiKit.heading(str(first["base_name"]), 20))
-	var top: Dictionary = family[mini(2, family.size() - 1)]
-	box.add_child(UiKit.label("%s ~ %s" % [str(first["effect"]), str(top["effect"]).get_slice(" ", str(top["effect"]).get_slice_count(" ") - 1)], 16, UiTheme.GREEN, 600))
-	var price := UiKit.hbox(6)
-	box.add_child(price)
-	price.add_child(GradeCoin.make("P", 22.0))
-	price.add_child(UiKit.number("%d ~ %d" % [int(first["price"]), int(top["price"])], 22, UiTheme.ACCENT))
-	if owned_grade(str(first["base_name"])) >= 0 and str(first["kind"]) == "장비":
-		price.add_child(UiKit.spacer(0.0, 0.0, true))
-		price.add_child(UiKit.badge(GRADES[owned_grade(str(first["base_name"]))], UiTheme.GREEN))
-	for c: Node in box.find_children("*", "Control", true, false):
-		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return card
-
-
-## The item's model on its turntable, over a fade of its kind's colour (on the shelf one frame
-## is drawn: a shelf of them costs nothing once shown).
-func _art_tile(item: Dictionary, height: float, faded: bool, turning: bool = false) -> Control:
-	var tile := PanelContainer.new()
-	tile.custom_minimum_size.y = height
-	var colour: Color = KIND_COLOURS.get(str(item["kind"]), UiTheme.ACCENT)
-	var back := StyleBoxFlat.new()
-	# A dark showcase, the grade's colour along its foot.
-	back.bg_color = Color(0.075, 0.08, 0.095, 0.95).lerp(colour.darkened(0.8), 0.25) if not faded else Color(0.12, 0.12, 0.13, 0.85)
-	back.set_corner_radius_all(4)
-	back.border_width_bottom = 3
-	back.border_color = ProductStage.GRADE_RINGS[int(item.get("grade", 0))]
-	tile.add_theme_stylebox_override("panel", back)
-	var stage := ProductStage.make(height * 1.45, height, not turning)
-	stage.show_item(model_of(item), int(item.get("grade", 0)))
-	stage.modulate = Color(1.0, 1.0, 1.0, 1.0 if not faded else 0.4)
-	tile.add_child(stage)
-	return tile
-
-
-## The product picked, large: the grades as tabs, the model turning, name, what it does, price,
-## the points he has, the button.
-func _detail(side: GlassPanel, chosen: Dictionary, _family: Array) -> void:
-	var points := UiKit.hbox(8)
-	side.body.add_child(points)
-	points.add_child(UiKit.label("공용 포인트", 18, UiTheme.DIM, 600))
-	points.add_child(UiKit.spacer(0.0, 0.0, true))
-	points.add_child(GradeCoin.make("P", 28.0))
-	points.add_child(UiKit.number("%d" % Profile.points, 34, UiTheme.ACCENT))
-	side.body.add_child(UiKit.rule())
-	if chosen.is_empty():
-		_guide(side)
-		return
-	var ids: Array = []
-	var words: Array = []
-	for item: Dictionary in _family:
-		ids.append(str(int(item["grade"])))
-		words.append(GRADES[int(item["grade"])])
-	side.body.add_child(UiKit.segmented(ids, words, str(int(chosen["grade"])), func(id: String) -> void:
-		picked_grade = int(id)
-		message = ""
-		refresh()))
-	var why := problem(chosen)
-	side.body.add_child(_art_tile(chosen, 300.0, false, true))
-	var head := UiKit.hbox(10)
-	side.body.add_child(head)
-	head.add_child(UiKit.latin(GRADE_LATIN[int(chosen["grade"])], 20, ProductStage.GRADE_RINGS[int(chosen["grade"])], true))
-	head.add_child(UiKit.latin(str({"장비": "GEAR", "훈련": "TRAINING", "구단": "CLUB"}[chosen["kind"]]), 18, UiTheme.DIM, true))
-	side.body.add_child(UiKit.heading(str(chosen["name"]), 34))
-	side.body.add_child(UiKit.label(str(chosen["effect"]), 24, UiTheme.GREEN, 700))
-	# What it does for him: the grade he has to this one, and his rating before and after.
+		samples.add_child(_finish_sample(grade, grade == int(chosen["grade"]), owned_grade(str(item.get("base_name", ""))) == grade and str(item["kind"]) == "장비"))
+	right.add_child(UiKit.spacer(0.0, 8.0))
+	# What it is, what it changes, the price and the way to buy it.
+	var foot := UiKit.hbox(24)
+	right.add_child(foot)
+	var words := UiKit.vbox(2)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(words)
+	var tag := UiKit.hbox(10)
+	words.add_child(tag)
+	tag.add_child(UiKit.latin(GRADE_LATIN[int(chosen["grade"])], 18, ProductStage.GRADE_RINGS[int(chosen["grade"])], true))
+	tag.add_child(UiKit.latin(str({"장비": "GEAR", "훈련": "TRAINING", "구단": "CLUB"}[chosen["kind"]]), 16, UiTheme.DIM, true))
+	words.add_child(UiKit.heading(str(chosen["name"]), 38))
 	var gain := gear_gain(chosen)
-	if not gain.is_empty() and int(chosen["grade"]) != SIGNATURE:
-		var had := owned_grade(str(chosen["base_name"]))
-		var rating_name := str(chosen["effect"]).get_slice(" +", 0)
-		var line := ""
-		if had >= int(chosen["grade"]):
-			line = ""
-		elif roundi(gain[1]) <= roundi(gain[0]):
-			line = "%s %d (최대치)" % [rating_name, roundi(gain[0])]
-		else:
-			line = "%s%s %d → %d" % [("%s → %s · " % [GRADES[had], GRADES[int(chosen["grade"])]]) if had >= 0 else "", rating_name, roundi(gain[0]), roundi(gain[1])]
-		if line != "":
-			side.body.add_child(UiKit.label(line, 19, UiTheme.INK, 600))
-	side.body.add_child(UiKit.spacer(0.0, 0.0, true))
-	if why != "":
-		side.body.add_child(UiKit.label(why, 18, UiTheme.RED if why.begins_with("포인트") else UiTheme.DIM, 600))
-	if message != "":
-		side.body.add_child(UiKit.label(message, 18, UiTheme.ACCENT, 600))
-	# The button says who gets it.
-	var to := receiver(side_of(chosen))
-	var for_whom := ("%s 선수  ·  " % to if side_of(chosen) == &"player" else "%s  ·  " % to) if to != "" else ""
-	var b := UiKit.button(for_whom + ("구매 %d P" % int(chosen["price"]) if int(chosen["grade"]) != SIGNATURE else "받기"), func() -> void:
+	if not gain.is_empty() and owned_grade(str(chosen["base_name"])) < int(chosen["grade"]):
+		words.add_child(_gain_bar(str(chosen["effect"]).get_slice(" +", 0), float(gain[0]), float(gain[1])))
+	else:
+		words.add_child(UiKit.label(_change_line(chosen), 22, UiTheme.GREEN, 700))
+	var why := problem(chosen)
+	if why != "" or message != "":
+		words.add_child(UiKit.label(message if message != "" else why, 17, UiTheme.ACCENT if message != "" else (UiTheme.RED if why.begins_with("포인트") else UiTheme.DIM), 600))
+	var buy_box := UiKit.vbox(6)
+	buy_box.size_flags_vertical = Control.SIZE_SHRINK_END
+	foot.add_child(buy_box)
+	var price := UiKit.hbox(8)
+	price.alignment = BoxContainer.ALIGNMENT_END
+	buy_box.add_child(price)
+	if int(chosen["grade"]) != SIGNATURE:
+		price.add_child(GradeCoin.make("P", 34.0))
+		price.add_child(UiKit.number("%d" % int(chosen["price"]), 46, UiTheme.ACCENT))
+		price.add_child(UiKit.label("보유 %d" % Profile.points, 16, UiTheme.DIM, 600))
+	else:
+		price.add_child(UiKit.label("업적 보상", 22, UiTheme.ACCENT, 700))
+	var b := UiKit.button("구매" if int(chosen["grade"]) != SIGNATURE else "받기", func() -> void:
 		message = buy(str(chosen["id"]))
-		refresh(), "shopping-cart", "gold")
-	b.add_theme_font_size_override("font_size", 26)
+		refresh(), "shopping-cart", "gold", 320.0)
+	b.add_theme_font_size_override("font_size", 28)
 	b.disabled = why != ""
-	side.body.add_child(b)
-	# Gear for the career's player may be paid from his salary instead (CareerMoney).
+	buy_box.add_child(b)
+	# Gear for the career's player may be paid from his own money instead (CareerMoney).
 	if str(chosen["id"]).begins_with("gear:") and int(chosen["grade"]) != SIGNATURE and CareerSession.career_season != null and CareerSession.career != null:
 		var with_money := problem(chosen, true)
 		var m := UiKit.button("보유 금액으로 구매  %s 원" % FreeAgency.money(money_price(chosen)), func() -> void:
 			message = buy(str(chosen["id"]), true)
-			refresh(), "coins", "button")
-		m.add_theme_font_size_override("font_size", 20)
+			refresh(), "coins", "button", 320.0)
 		m.disabled = with_money != ""
-		side.body.add_child(m)
-		side.body.add_child(UiKit.label("보유 금액 %s 원%s" % [FreeAgency.money(CareerSession.career.money), "" if with_money == "" else "  ·  " + with_money], 15, UiTheme.DIM, 500))
+		m.tooltip_text = with_money
+		buy_box.add_child(m)
+	_goals_strip(left)
 
 
-## Before anything is picked: how points are earned, the day's goals as they stand, and what is
-## owned already.
-func _guide(side: GlassPanel) -> void:
-	side.body.add_child(UiKit.caption("포인트 얻는 법"))
-	side.body.add_child(UiKit.label("경기 완료 +%d P · 승리 +%d P" % [Profile.GAME_POINTS, Profile.WIN_POINTS], 18, UiTheme.INK, 600))
-	side.body.add_child(UiKit.label("난이도 보너스 · 오늘의 목표 · 업적", 15, UiTheme.DIM, 500))
-	side.body.add_child(UiKit.rule())
-	side.body.add_child(UiKit.caption("오늘의 목표"))
+## His rating now and after the purchase, as a bar (0-99) with the gain in green.
+func _gain_bar(rating_name: String, before: float, after: float) -> Control:
+	var box := UiKit.vbox(4)
+	var top := UiKit.hbox(10)
+	box.add_child(top)
+	top.add_child(UiKit.label(rating_name, 20, UiTheme.INK, 700))
+	var numbers := UiKit.label("%d → %d" % [roundi(before), roundi(after)] if roundi(after) > roundi(before) else "%d (최대치)" % roundi(before), 20, UiTheme.GREEN, 700)
+	top.add_child(numbers)
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(420.0, 10.0)
+	box.add_child(bar)
+	bar.draw.connect(func() -> void:
+		var w := bar.size.x
+		bar.draw_rect(Rect2(0.0, 0.0, w, 10.0), Color(1, 1, 1, 0.1))
+		bar.draw_rect(Rect2(0.0, 0.0, w * clampf(after / 99.0, 0.0, 1.0), 10.0), UiTheme.GREEN)
+		bar.draw_rect(Rect2(0.0, 0.0, w * clampf(before / 99.0, 0.0, 1.0), 10.0), UiTheme.rating_color(before)))
+	return box
+
+
+## The day's goals and how points come, at the foot of the list.
+func _goals_strip(parent: Control) -> void:
+	parent.add_child(UiKit.rule())
+	var head := UiKit.hbox(10)
+	parent.add_child(head)
+	head.add_child(UiKit.label("오늘의 목표", 16, UiTheme.DIM, 700))
+	var earn := UiKit.label("경기 완료 +%d P · 승리 +%d P" % [Profile.GAME_POINTS, Profile.WIN_POINTS], 15, UiTheme.DIM, 600)
+	earn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	earn.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	head.add_child(earn)
 	for g: Array in Profile.goals_today():
 		var met := Profile.met.has(str(g[0]))
 		var have := mini(int(Profile.today.get(str(g[2]), 0)), int(g[3]))
-		var row := UiKit.hbox(8)
-		side.body.add_child(row)
-		var words := UiKit.label(str(g[1]), 18, UiTheme.GREEN if met else UiTheme.INK, 600)
+		var line := UiKit.hbox(8)
+		parent.add_child(line)
+		var words := UiKit.label(str(g[1]), 16, UiTheme.GREEN if met else UiTheme.INK, 600)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(words)
-		row.add_child(UiKit.label("완료" if met else "%d/%d" % [have, int(g[3])], 16, UiTheme.GREEN if met else UiTheme.DIM, 600))
-		row.add_child(UiKit.number("+%d" % int(g[4]), 18, UiTheme.ACCENT))
-	side.body.add_child(UiKit.rule())
-	# His gear (this save's player), apart from the profile's purchases over every save (they
-	# were one list, so gear bought for another save's player showed as his: the design review,
-	# 2026-12-01).
-	var c := CareerSession.career
-	if side_shown() == &"player" and c != null:
-		side.body.add_child(UiKit.caption("%s 선수의 장비" % receiver(&"player")))
-		if c.gear.is_empty():
-			side.body.add_child(UiKit.label("장비 없음", 16, UiTheme.DIM, 500))
-		for name: String in c.gear:
-			side.body.add_child(UiKit.label(name, 17, UiTheme.INK, 600))
-		side.body.add_child(UiKit.rule())
-	side.body.add_child(UiKit.caption("구매 이력"))
-	var any := false
-	for item: Dictionary in items():
-		var n := int(Profile.owned.get(str(item["id"]), 0))
-		if n > 0:
-			any = true
-			side.body.add_child(UiKit.label("%s  ×%d" % [str(item["name"]), n], 17, UiTheme.DIM, 500))
-	if not any:
-		side.body.add_child(UiKit.label("없음", 16, UiTheme.DIM, 500))
+		line.add_child(words)
+		line.add_child(UiKit.label("완료" if met else "%d/%d" % [have, int(g[3])], 15, UiTheme.GREEN if met else UiTheme.DIM, 600))
+		line.add_child(UiKit.number("+%d" % int(g[4]), 16, UiTheme.ACCENT))
+
+
+## What buying it does, in one line: his rating before and after for gear (held at 99), the
+## growth points for training, the club's points for the funds.
+func _change_line(item: Dictionary) -> String:
+	var gain := gear_gain(item)
+	if not gain.is_empty():
+		var rating_name := str(item["effect"]).get_slice(" +", 0)
+		if owned_grade(str(item["base_name"])) >= int(item["grade"]):
+			return "%s · 보유 중" % str(item["effect"])
+		if roundi(gain[1]) <= roundi(gain[0]):
+			return "%s %d (최대치)" % [rating_name, roundi(gain[0])]
+		return "%s %d → %d" % [rating_name, roundi(gain[0]), roundi(gain[1])]
+	if str(item["kind"]) == "구단":
+		var s := LeagueSession.season
+		if s != null and s.club != null:
+			return "구단 포인트 %d → %d" % [s.club.points, s.club.points + int(item["funds"])]
+	return str(item["effect"])
+
+
+## A product on the list: its name and grade, what it would do for him now, its price; the one
+## picked lit with the shop's colour along its edge. No plate: rows parted by a hairline.
+func _catalogue_row(item: Dictionary, family: Array, on: bool, title: String) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0.0, 80.0)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(tint, 0.16) if on else Color(1, 1, 1, 0.05 if state.begins_with("hover") else 0.0)
+		box.border_width_bottom = 1
+		box.border_color = Color(1, 1, 1, 0.08)
+		if on:
+			box.border_width_left = 4
+			box.border_color = tint
+		if state == "focus":
+			box.bg_color = Color(0, 0, 0, 0)
+			box.border_width_left = 0
+			box.border_width_bottom = 0
+		b.add_theme_stylebox_override(state, box)
+	var grade := int(item["grade"])
+	b.pressed.connect(func() -> void:
+		picked = str(item["base"])
+		picked_grade = grade if str(item["base"]) == "club" else opening_grade(family)
+		message = ""
+		refresh())
+	var line := UiKit.hbox(12)
+	line.set_anchors_preset(Control.PRESET_FULL_RECT)
+	line.offset_left = 12.0
+	line.offset_right = -14.0
+	b.add_child(line)
+	# Its picture (one still frame).
+	var thumb := ProductStage.make(92.0, 64.0, true)
+	thumb.make_showcase()
+	thumb.show_item(model_of(item), grade)
+	thumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(thumb)
+	var words := UiKit.vbox(0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(words)
+	var top := UiKit.hbox(8)
+	words.add_child(top)
+	top.add_child(UiKit.heading(title, 21))
+	var had := owned_grade(str(item.get("base_name", ""))) if str(item["kind"]) == "장비" else -1
+	if had >= 0:
+		top.add_child(UiKit.latin(GRADE_LATIN[had], 13, ProductStage.GRADE_RINGS[had], true))
+	words.add_child(UiKit.label(_change_line(item), 16, UiTheme.GREEN, 600))
+	var price := UiKit.hbox(6)
+	price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(price)
+	if grade != SIGNATURE:
+		price.add_child(GradeCoin.make("P", 20.0))
+		price.add_child(UiKit.number("%d" % int(item["price"]), 24, UiTheme.ACCENT if Profile.points >= int(item["price"]) else UiTheme.DIM))
+	else:
+		price.add_child(UiKit.label("업적 보상", 15, UiTheme.DIM, 600))
+	for n: Node in line.find_children("*", "Control", true, false):
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
+
+
+## A grade as a finish sample under the product: a swatch of its ring colour and its name;
+## the one shown ringed, the one he has marked.
+func _finish_sample(grade: int, on: bool, held: bool) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(150.0, 58.0)
+	var colour: Color = ProductStage.GRADE_RINGS[grade]
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(colour, 0.22 if on else (0.12 if state.begins_with("hover") else 0.06))
+		box.set_corner_radius_all(4)
+		box.set_border_width_all(2 if on else 1)
+		box.border_color = Color(colour, 1.0 if on else 0.35)
+		if state == "focus":
+			box.bg_color = Color(0, 0, 0, 0)
+			box.set_border_width_all(0)
+		b.add_theme_stylebox_override(state, box)
+	b.pressed.connect(func() -> void:
+		picked_grade = grade
+		message = ""
+		refresh())
+	var words := UiKit.vbox(-2)
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(words)
+	var latin := UiKit.latin(GRADE_LATIN[grade], 17, colour if on else Color(colour, 0.8), true)
+	latin.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.add_child(latin)
+	var name := UiKit.label(GRADES[grade] + ("  · 보유" if held else ""), 13, UiTheme.INK if on else UiTheme.DIM, 600)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.add_child(name)
+	for n: Node in words.find_children("*", "Control", true, false):
+		(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b

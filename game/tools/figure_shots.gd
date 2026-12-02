@@ -5,7 +5,7 @@ extends SceneTree
 ##
 ##   ./dev tool-win figure_shots build/figure/now [--build standard] [--team 22] [--away]
 ##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready|dive|dive_back]
-##       [--player 3] [--looks 1,0,1] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|arm|legs]
+##       [--player 3 | --players 1,2,3 | --foreign] [--looks 1,0,1] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|arm|legs]
 ##
 ## --bare hides the cap and lettering details (the body and plain uniform alone).
 
@@ -29,6 +29,21 @@ func _build() -> void:
 	var clubs := RosterIO.load_pack(LeagueSession.PACK)
 	var team: Team = clubs[int(str(_args.get("team", "22"))) % clubs.size()]
 	var player: Player = team.players[int(str(_args.get("player", "3"))) % team.players.size()]
+	# --players 1,2,3 (or --foreign: the club's foreign players): one man at each place, side by
+	# side, each with his own face (a gallery of faces), instead of one man turned.
+	var cast: Array[Player] = []
+	if _args.has("players"):
+		for text: String in str(_args["players"]).split(","):
+			cast.append(team.players[int(text) % team.players.size()])
+	elif _args.has("foreign"):
+		for p: Player in team.players:
+			if p.origin == &"foreign":
+				cast.append(p)
+	if not cast.is_empty():
+		var turn := float(str(_args.get("views", "0")).split(",")[0])
+		views.clear()
+		for p: Player in cast:
+			views.append(turn)
 	var height := float(str(_args.get("height", "1.83")))
 	var build := StringName(str(_args.get("build", "standard")))
 	var zoom := str(_args.get("zoom", ""))
@@ -73,6 +88,8 @@ func _build() -> void:
 
 	var spacing := 1.15 if zoom == "" else (0.36 if zoom == "head" else 0.62)
 	for i: int in views.size():
+		if not cast.is_empty():
+			player = cast[i]
 		var puppet := SkinnedPuppet.new()
 		var style := UniformStyle.for_team(team, not _args.has("away"))
 		style.number = player.number
@@ -97,7 +114,7 @@ func _build() -> void:
 			var rules := CareerIO.load_default()
 			var at := str(_args["looks"]).split(",")
 			looks = {"skin": rules.skins[int(at[0])], "hair": rules.hairs[int(at[1])], "beard": rules.beards[int(at[2])]}
-		PlayerLooks.dress(puppet, player, 27, looks)
+		PlayerLooks.dress(puppet, player, 27, looks, team)
 		# How he wears it, forced for the picture (otherwise as the player does).
 		if _args.has("sleeves") or _args.has("socks") or _args.has("guards"):
 			puppet.long_sleeves = _args.has("sleeves")

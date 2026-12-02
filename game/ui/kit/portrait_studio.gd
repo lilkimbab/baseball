@@ -9,7 +9,7 @@ extends Node
 ##   PortraitStudio.request(self, player, team, func(face: Texture2D) -> void: table.set_portrait(row, face))
 
 ## Raise when the figure changes (face, uniform, framing), so old pictures are drawn again.
-const VERSION := 3
+const VERSION := 4
 const SIDE := 160
 ## Frames to let a figure dress itself and its textures settle before the picture is taken.
 const SETTLE := 3
