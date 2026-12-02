@@ -30,6 +30,7 @@ static func request(holder: Node, p: Player, team: Team, done: Callable) -> void
 	# Nothing is drawn without a screen (the tests run headless).
 	if DisplayServer.get_name() == "headless":
 		return
+	_forget_old_build()
 	var key := "%s_%s_%d" % [p.id, team.id if team != null else "none", VERSION]
 	if _cache.has(key):
 		done.call(_cache[key])
@@ -83,6 +84,35 @@ static func cached(p: Player, team: Team) -> Texture2D:
 
 static func _disk_path(key: String) -> String:
 	return "user://portraits/%s.png" % key.md5_text()
+
+
+static var _build_checked := false
+
+
+## The pictures kept on disk were drawn by one build of the game: a new one (its faces, beards
+## and uniforms may have changed — the user, 2026-12-02: "are all the pictures the up-to-date
+## player models?") draws them again. The build is told by its pack's size and time.
+static func _forget_old_build() -> void:
+	if _build_checked:
+		return
+	_build_checked = true
+	var pack := OS.get_executable_path().get_base_dir().path_join(OS.get_executable_path().get_file().get_basename() + ".pck")
+	if not FileAccess.file_exists(pack):
+		return
+	var opened := FileAccess.open(pack, FileAccess.READ)
+	var stamp := "%d:%d" % [FileAccess.get_modified_time(pack), opened.get_length() if opened != null else 0]
+	var stamp_path := "user://portraits/build.txt"
+	if FileAccess.file_exists(stamp_path) and FileAccess.get_file_as_string(stamp_path) == stamp:
+		return
+	var dir := DirAccess.open("user://portraits")
+	if dir != null:
+		for file: String in dir.get_files():
+			if file.ends_with(".png"):
+				dir.remove(file)
+	DirAccess.make_dir_recursive_absolute("user://portraits")
+	var f := FileAccess.open(stamp_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(stamp)
 
 
 func _ready() -> void:

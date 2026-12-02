@@ -92,7 +92,7 @@ func build() -> void:
 	for pick: Control in picks:
 		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(pick)
-	var start_button := UiKit.button("연습 시작", start, "play", "primary")
+	var start_button := UiKit.button("관전 시작" if mode == "watch" else "연습 시작", start, "play", "primary")
 	start_button.add_theme_font_size_override("font_size", 26)
 	p.body.add_child(start_button)
 	_build_record(columns)
@@ -106,19 +106,22 @@ func _build_record(parent: Control) -> void:
 	var pitches := float(r.get("pitches", 0.0))
 	var rows: Array = [
 		["타격", [["%d" % roundi(swings), "스윙"], ["%d%%" % roundi(100.0 * float(r.get("perfect", 0.0)) / swings) if swings > 0.0 else "-", "퍼펙트 타이밍"],
-			["%d" % roundi(float(r.get("best_exit", 0.0))) if r.has("best_exit") else "-", "최고 타구 속도 km/h"], ["%d" % roundi(float(r.get("longest", 0.0))) if r.has("longest") else "-", "최장 비거리 m"]]],
-		["투구", [["%d" % roundi(pitches), "투구"], ["%d%%" % roundi(100.0 * float(r.get("strikes", 0.0)) / pitches) if pitches > 0.0 else "-", "스트라이크"],
-			["%.1f" % float(r.get("best_miss", 0.0)) if r.has("best_miss") else "-", "최소 오차 cm"], ["%d" % roundi(float(r.get("home_runs", 0.0))), "연습 홈런"]]],
+			["%d" % roundi(float(r.get("best_exit", 0.0))) if r.has("best_exit") else "-", "최고 타구 속도 km/h"], ["%d" % roundi(float(r.get("longest", 0.0))) if r.has("longest") else "-", "최장 비거리 m"],
+			# (His own home runs, batting: they had been shown under pitching — text.md.)
+			["%d" % roundi(float(r.get("home_runs", 0.0))), "홈런"]]],
+		["투구", [["%d" % roundi(pitches), "투구"], ["%d%%" % roundi(100.0 * float(r.get("strikes", 0.0)) / pitches) if pitches > 0.0 else "-", "존 안 비율"],
+			["%.1f" % float(r.get("best_miss", 0.0)) if r.has("best_miss") else "-", "최소 오차 cm"]]],
 	]
 	# A kind not tried yet: what will be measured, in a line, rather than four tiles of 0 and
 	# dashes (the design review, 2026-12-01).
 	var untried := [swings <= 0.0, pitches <= 0.0]
-	var measures := ["퍼펙트 타이밍 비율 · 최고 타구 속도 · 최장 비거리", "스트라이크 비율 · 최소 오차 · 연습 홈런"]
+	var measures := ["퍼펙트 타이밍 비율 · 최고 타구 속도 · 최장 비거리 · 홈런", "존 안 비율 · 최소 오차"]
 	for i: int in rows.size():
 		var row: Array = rows[i]
 		p.body.add_child(UiKit.caption(str(row[0])))
 		if untried[i]:
-			var first := UiKit.label("기록 없음  ·  측정: " + str(measures[i]), 16, UiTheme.DIM, 500)
+			var first := UiKit.label("타격 기록 없음  ·  " if i == 0 else "투구 기록 없음  ·  ", 16, UiTheme.DIM, 500)
+			first.text += str(measures[i])
 			first.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			p.body.add_child(first)
 			continue

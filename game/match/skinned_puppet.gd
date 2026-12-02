@@ -527,13 +527,48 @@ func reset_motion() -> void:
 	_wrist_last.clear()
 
 
-## A held ball sits against the base of the index and middle fingers, on the palm side.
+## A baseball's radius (m), and how far a finger's pad is from its bone (half its thickness).
+const BALL_RADIUS := 0.0367
+const PAD_DEPTH := 0.008
+
+
+## A held ball: where it touches the pads of the index and middle fingers and of the thumb, as
+## a pitcher holds it (the user, 2026-12-02: "the pitcher's hand and the ball look apart" — it
+## had been set a fixed way out along the fingers, the fingers going into it and their tips
+## hidden, the ball sitting on the ends of them). Of the two places a ball touching all three
+## can be, the one inside the hand (toward the palm) but clear of the knuckles.
 func ball_spot(hand: StringName) -> Vector3:
 	var side := "Left" if hand == &"LeftHand" else "Right"
 	if not _hand_frame.has(side):
 		return joints[hand]
 	var frame := _hand_frame[side]
-	return frame.origin + frame.basis.y * 0.03 + frame.basis.z * 0.044
+	var fallback := frame.origin + frame.basis.y * 0.03 + frame.basis.z * 0.044
+	var pads: Array[Vector3] = []
+	for chain: Array in [["IndexIntermediate", "IndexDistal", 0.011], ["MiddleIntermediate", "MiddleDistal", 0.011], ["ThumbProximal", "ThumbDistal", 0.012]]:
+		var from := StringName(side + str(chain[0]))
+		var to := StringName(side + str(chain[1]))
+		if _shown.is_empty() or not _bone.has(from) or not _bone.has(to):
+			return fallback
+		var a := _to_puppet * _shown[_bone[from]].origin
+		var b := _to_puppet * _shown[_bone[to]].origin
+		pads.append(b + (b - a).normalized() * float(chain[2]))
+	var ab := pads[1] - pads[0]
+	var ac := pads[2] - pads[0]
+	var normal := ab.cross(ac)
+	if normal.length_squared() < 1e-10:
+		return fallback
+	var around := pads[0] + (normal.cross(ab) * ac.length_squared() + ac.cross(normal) * ab.length_squared()) / (2.0 * normal.length_squared())
+	var reach := BALL_RADIUS + PAD_DEPTH
+	var off := sqrt(maxf(reach * reach - around.distance_squared_to(pads[0]), 0.0))
+	normal = normal.normalized()
+	# (Toward the palm: the side of the pads' plane the palm faces.)
+	if normal.dot(frame.basis.z) < 0.0:
+		normal = -normal
+	var inside := around + normal * off
+	var knuckle := frame.origin
+	if inside.distance_to(knuckle) < reach + 0.004:
+		return around - normal * off
+	return inside
 
 
 func _build_props() -> void:

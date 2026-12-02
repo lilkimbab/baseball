@@ -117,7 +117,7 @@ static func tour_gift(cs: CareerSeason, club_id: String) -> String:
 	c.tour_gifts.append([club_id, gift])
 	c.popularity += 3.0
 	var club: Team = cs.season.teams.get(club_id)
-	cs.log.append("%d일: 은퇴 투어 · %s에서 '%s'을(를) 전달했습니다" % [cs.season.day + 1, club.name if club != null else club_id, gift])
+	cs.log.append("%d일: 은퇴 투어 선물 · %s · %s" % [cs.season.day + 1, club.name if club != null else club_id, gift])
 	return gift
 
 

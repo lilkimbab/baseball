@@ -45,7 +45,7 @@ func _rebuild() -> void:
 		b.button_pressed = on
 		b.disabled = not Tactics.can_give(o, g)
 		row.add_child(b)
-	body.add_child(UiKit.label("지금: %s" % (Tactics.order_name(ours.order) if ours.order != Tactics.Order.NONE else "감독(컴퓨터)에게 맡김"), 15, UiTheme.DIM, 500))
+	body.add_child(UiKit.label("이번 타석 · %s" % (Tactics.order_name(ours.order) if ours.order != Tactics.Order.NONE else "별도 지시 없음"), 15, UiTheme.DIM, 500))
 	body.add_child(UiKit.spacer(0.0, 4.0))
 	body.add_child(section("기본 작전"))
 	body.add_child(row_button("수비 위치: %s" % Tactics.defence_name(ours.defence), func() -> void:

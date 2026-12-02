@@ -61,8 +61,8 @@ func build() -> void:
 	board.body.add_child(_board)
 	var actions := UiKit.hbox(10)
 	board.body.add_child(actions)
-	actions.add_child(UiKit.button("내 차례까지", skip_to_mine, "fast-forward"))
-	actions.add_child(UiKit.button("끝까지", skip_to_end, "skip-forward"))
+	actions.add_child(UiKit.button("내 지명 결과 보기", skip_to_mine, "fast-forward"))
+	actions.add_child(UiKit.button("전체 지명 결과 보기", skip_to_end, "skip-forward"))
 	# His card.
 	var mine := panel("나의 드래프트", "user-circle", columns, 460.0, "MY PICK")
 	_card = UiKit.vbox(10)
@@ -142,7 +142,7 @@ func _fill_card() -> void:
 			_card.add_child(UiKit.label("%s 육성선수 계약 제안  ·  계약금 %s" % [club.name, Draft.money_text(Draft.DEVELOPMENTAL_BONUS)], 18, UiTheme.INK, 500))
 			_card.add_child(UiKit.button("육성선수 계약", sign, "check", "primary", 320.0))
 	else:
-		_card.add_child(UiKit.label("이름이 불리기를 기다리는 중...", 19, UiTheme.INK, 500))
+		_card.add_child(UiKit.label("지명 대기 중", 19, UiTheme.INK, 500))
 		if _shown > 0:
 			var p := _draft.picks[_shown - 1]
 			_card.add_child(UiKit.label("지금 %d라운드 %d순위까지" % [p.round, p.number], 16, UiTheme.DIM, 500))

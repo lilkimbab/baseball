@@ -130,15 +130,18 @@ static func josa(word: String, with_final: String, without: String) -> String:
 
 ## The situation's own template for a plate appearance, most telling first: a walk-off, a
 ## grand slam, a lead taken, a game tied, a run driven in (a solo home run), a jam escaped
-## (the half over with runners left); the first the file has, else the plain one.
-func best_key(key: String, runs: int, walk_off: bool, go_ahead: bool, tying: bool, escape: bool) -> String:
-	for k: String in context_keys(key, runs, walk_off, go_ahead, tying, escape):
+## (the half over with runners left); the first the file has, else the plain one. A lead
+## taken is told by where it came from (text.md, 2026-12-02: the first run of a 0-0 game had
+## been called a comeback): from behind (`comeback`, 역전), from 0-0 (`first`, 선제), or from a
+## tie with runs on the board (앞서감).
+func best_key(key: String, runs: int, walk_off: bool, go_ahead: bool, tying: bool, escape: bool, comeback: bool = false, first: bool = false) -> String:
+	for k: String in context_keys(key, runs, walk_off, go_ahead, tying, escape, comeback, first):
 		if templates.has(k):
 			return k
 	return key
 
 
-static func context_keys(key: String, runs: int, walk_off: bool, go_ahead: bool, tying: bool, escape: bool) -> PackedStringArray:
+static func context_keys(key: String, runs: int, walk_off: bool, go_ahead: bool, tying: bool, escape: bool, comeback: bool = false, first: bool = false) -> PackedStringArray:
 	var hit := key in ["single", "double", "triple"]
 	var out := PackedStringArray()
 	if walk_off:
@@ -147,6 +150,11 @@ static func context_keys(key: String, runs: int, walk_off: bool, go_ahead: bool,
 	if key == "home_run" and runs == 4:
 		out.append("home_run_grand_slam")
 	if go_ahead:
+		var kind := "_comeback" if comeback else ("_first" if first else "")
+		if kind != "":
+			out.append(key + kind)
+			if hit:
+				out.append("hit" + kind)
 		out.append(key + "_go_ahead")
 		if hit:
 			out.append("hit_go_ahead")

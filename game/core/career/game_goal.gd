@@ -30,7 +30,7 @@ func label() -> String:
 		"times_on_base":
 			return "출루 %d번" % count
 		"quality_start":
-			return "6이닝 2실점 이하"
+			return "6이닝 이상 · 2실점 이하"
 		"scoreless":
 			return "실점 없이 마치기"
 	return what

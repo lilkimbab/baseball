@@ -209,10 +209,10 @@ static func ask_more(cs: CareerSeason, index: int, rng: Rng) -> String:
 		return "%s에서 수정 제안이 왔습니다: %s" % [club.name, FreeAgency.deal_text(deal_of(o))]
 	if rng.chance(WALK):
 		o["status"] = "withdrawn"
-		return "%s 측이 협상 테이블을 떠났습니다." % club.name
+		return "%s · 제안 철회" % club.name
 	o["asks"] = 0
 	o["status"] = "final"
-	return "%s 측은 지금 조건이 최종 제안이라는 입장입니다." % club.name
+	return "%s · 최종 제안 · 이 조건으로 계약 가능" % club.name
 
 
 ## How far a club can still go, as his agent reads it ("" without one).
@@ -227,13 +227,15 @@ static func room_word(cs: CareerSeason, o: Dictionary) -> String:
 	return "협상 여지 거의 없음"
 
 
-## What he would be at a club: the regular, one fighting for the place, or behind a better man.
+## What he would likely be at a club, by its roster now: the regular, one fighting for the
+## place, or behind a better man. A forecast, not a term of the contract (text.md, 2026-12-02:
+## "주전 보장" read as a guarantee the contract does not hold).
 static func role_text(gain: float) -> String:
 	if gain >= 2.0:
-		return "주전 보장"
+		return "주전 유력"
 	if gain >= -1.0:
 		return "주전 경쟁"
-	return "백업 역할"
+	return "백업"
 
 
 # --- Options ---
@@ -249,11 +251,19 @@ static func option_for(c: CareerPlayer, aav: float) -> Array:
 	return [maxi(roundi(aav * OPTION_SHARE / 100.0) * 100, 1000), kind]
 
 
-static func option_text(option: Array) -> String:
+## The option's terms as the season it is judged in counts them (text.md, 2026-12-02: a
+## 36-game season's reliever was shown 55 games, the 144-game number, though he was judged by 14).
+static func option_text(option: Array, games_per_team: int = 144) -> String:
 	if option.is_empty():
 		return ""
-	var line := {"hitter": "규정타석·OPS .850", "starter": "규정이닝·평균자책점 3.50", "reliever": "55경기·평균자책점 3.20"}
-	return "옵션: %s 달성 시 연 %s 원" % [str(line.get(str(option[1]), "")), FreeAgency.money(int(option[0]))]
+	var line := {"hitter": "규정타석 · OPS .850 이상", "starter": "규정이닝 · 평균자책점 3.50 이하",
+		"reliever": "%d경기 이상 등판 · 평균자책점 3.20 이하" % reliever_games(games_per_team)}
+	return "옵션 · %s · 연 %s 원" % [str(line.get(str(option[1]), "")), FreeAgency.money(int(option[0]))]
+
+
+## A reliever's games for his option in a season of so many games (55 by 144).
+static func reliever_games(games_per_team: int) -> int:
+	return roundi(55.0 * maxi(games_per_team, 1) / 144.0)
 
 
 static func option_met(cs: CareerSeason, option: Array) -> bool:
@@ -270,7 +280,7 @@ static func option_met(cs: CareerSeason, option: Array) -> bool:
 			return q != null and q.outs >= games * 3 and q.era() <= 3.5
 		_:
 			var q: PitchingLine = cs.season.book.pitching.get(id)
-			return q != null and q.games >= roundi(55.0 * games / 144.0) and q.era() <= 3.2
+			return q != null and q.games >= reliever_games(games) and q.era() <= 3.2
 	return false
 
 

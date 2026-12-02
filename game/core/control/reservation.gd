@@ -79,18 +79,18 @@ static func presets() -> Array[Reservation]:
 	r.once = false
 	out.append(r)
 	r = Reservation.new()
-	r.label = "7회 이후 동점이면 개입"
+	r.label = "7회부터 동점이면 직접 조작"
 	r.action = Action.INTERVENE
 	r.from_inning = 7
 	r.max_margin = 0
 	out.append(r)
 	r = Reservation.new()
-	r.label = "우리 투수 90구 넘으면 알림"
+	r.label = "우리 투수 90구 이상 알림"
 	r.side = Side.FIELDING
 	r.min_pitches = 90
 	out.append(r)
 	r = Reservation.new()
-	r.label = "8회 이후 1점 차 수비는 전진 수비 알림"
+	r.label = "8회부터 동점·1점 차 수비 승부처 알림"
 	r.side = Side.FIELDING
 	r.from_inning = 8
 	r.max_margin = 1

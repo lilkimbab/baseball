@@ -71,7 +71,7 @@ func _finish_pitch() -> void:
 	super._finish_pitch()
 	if outs >= limit and not done:
 		done = true
-		banner = "홈런 더비 끝: %d개" % home_runs
+		banner = "홈런 더비 종료 · %d홈런" % home_runs
 		banner_time = 1e9
 		if league_batter != null and LeagueSession.season != null:
 			var lines := LeagueAllStar.swung_derby(LeagueSession.season, home_runs, Difficulty.by_id(Settings.difficulty)) if not Profile.tool_run() else PackedStringArray()

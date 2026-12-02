@@ -45,7 +45,7 @@ func test_the_better_he_is_the_more_clubs_bid_and_the_bigger_the_deal() -> void:
 	for o: Dictionary in strong:
 		best = maxi(best, FreeAgency.total_of(CareerFA.deal_of(o)))
 		assert_gte(int(o["limit"]), CareerFA.value_of(o) - 100, "a club's limit is at least what it offers")
-		assert_true(str(o["role"]) in ["주전 보장", "주전 경쟁", "백업 역할"])
+		assert_true(str(o["role"]) in ["주전 유력", "주전 경쟁", "백업"])
 	assert_true(strong.any(func(o: Dictionary) -> bool: return str(o["club"]) == cs.career.team_id), "his own club bids")
 	assert_gt(best, 300000, "a star's deal runs to tens of 억: %s" % FreeAgency.money(best))
 
@@ -143,7 +143,7 @@ func test_the_deal_and_the_spending_are_saved() -> void:
 	cs.trainer = 2
 	cs.invest_paid = {"training": 10000}
 	cs.fa_state = "declared"
-	cs.fa_offers = [{"club": c.team_id, "years": 3, "bonus": 1000, "annual": 9000, "option": [], "role": "주전 보장", "need": 2.0, "limit": 12000, "asks": 2, "status": "", "rank": 3}]
+	cs.fa_offers = [{"club": c.team_id, "years": 3, "bonus": 1000, "annual": 9000, "option": [], "role": "주전 유력", "need": 2.0, "limit": 12000, "asks": 2, "status": "", "rank": 3}]
 	var back := SaveIO.career_from(SaveIO.career_to(cs), cs.season)
 	assert_eq(back.career.contract_years, 2)
 	assert_eq(back.career.contract_length, 4)

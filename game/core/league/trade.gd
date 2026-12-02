@@ -76,7 +76,7 @@ static func weigh(season: Season, mine: Team, theirs: Team, give_ids: PackedStri
 	if out["accepted"]:
 		out["reason"] = "%s 트레이드 수락" % theirs.name
 	elif received >= given * 0.85:
-		out["reason"] = "%s: \"조금만 더 얹어 주면 생각해 보겠다\"" % theirs.short_name
+		out["reason"] = "%s · 조건 조정 요청" % theirs.short_name
 	else:
 		out["reason"] = "%s: 거절" % theirs.short_name
 	return out

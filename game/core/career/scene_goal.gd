@@ -60,7 +60,8 @@ func label() -> String:
 		Kind.GET_OUT:
 			return "이 타자를 잡기"
 		Kind.NO_RUNS:
-			return "실점 없이 막기"
+			# (A walk or a hit batsman fails it too: text.md, 2026-12-02.)
+			return "사사구와 실점 없이 막기"
 	return ""
 
 

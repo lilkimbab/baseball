@@ -102,7 +102,7 @@ func test_game_goals_by_type_and_role() -> void:
 	var hitter := GameGoal.for_player(_career("1B", "power"), _r())
 	assert_eq(hitter.label(), "장타 1개")
 	var starter := GameGoal.for_player(_career("SP", "control"), _r())
-	assert_eq(starter.label(), "6이닝 2실점 이하")
+	assert_eq(starter.label(), "6이닝 이상 · 2실점 이하")
 	var line := PitchingLine.new()
 	line.outs = 18
 	line.runs = 2

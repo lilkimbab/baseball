@@ -195,7 +195,7 @@ static func next_season(fa_club: String = "") -> void:
 			news.append(line)
 			var more := PackedStringArray([FreeAgency.deal_text(deal)])
 			if not (o["option"] as Array).is_empty():
-				more.append(CareerFA.option_text(o["option"]))
+				more.append(CareerFA.option_text(o["option"], cs.season.games_per_team))
 			fa_cue = [&"contract", "%d FA 계약" % (old.season_year + 1), "%s %s" % [old.teams[fa_club].name, "잔류" if staying else "입단"], more]
 	var from_id := c.team_id
 	if to != from_id:

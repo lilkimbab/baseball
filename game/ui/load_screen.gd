@@ -12,6 +12,8 @@ const CARD_HEIGHT := 360.0
 
 ## The slot whose delete button has been pressed once.
 static var _armed := ""
+## A save that would not open (shown beside it).
+static var _failed := ""
 
 
 func setup() -> void:
@@ -144,10 +146,16 @@ func _slot_card(m: Dictionary) -> Control:
 	facts.add_child(UiKit.spacer(0.0, 6.0, true))
 	facts.add_child(buttons)
 	var slot := str(m["slot"])
-	var load_button := UiKit.button("불러오기", func() -> void: HubScreen.load_slot(self, slot, str(m.get("mode", ""))), "play", "primary")
+	# (A save that would not open had said nothing: text.md, 2026-12-02.)
+	var load_button := UiKit.button("불러오기", func() -> void:
+		if not HubScreen.load_slot(self, slot, str(m.get("mode", ""))):
+			_failed = slot
+			refresh(), "play", "primary")
 	load_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(load_button)
-	buttons.add_child(UiKit.button("정말 삭제" if _armed == slot else "삭제", func() -> void:
+	if _failed == slot:
+		facts.add_child(UiKit.label("불러오기 실패", 15, UiTheme.RED, 600))
+	buttons.add_child(UiKit.button("삭제 확정" if _armed == slot else "삭제", func() -> void:
 		if _armed != slot:
 			_armed = slot
 			refresh()

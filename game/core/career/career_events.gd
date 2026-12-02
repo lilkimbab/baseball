@@ -99,5 +99,5 @@ static func after_game(cs: CareerSeason, report: CareerSeason.Report) -> String:
 		return ""
 	var t: PitchType = cs.season.catalog.get(id)
 	var name := t.label if t != null else String(id)
-	cs.log.append("%d일: 던지다 보니 %s 감을 잡았습니다" % [cs.season.day + 1, name])
+	cs.log.append("%d일: %s 습득" % [cs.season.day + 1, name])
 	return "새 구종: %s" % name

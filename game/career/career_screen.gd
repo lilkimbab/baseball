@@ -176,7 +176,7 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 		row.add_child(UiKit.button("올스타전 출전", func() -> void:
 			cs.special = "all_star"
 			go(CareerSession.MATCH, {"title": "올스타전"}), "star", "primary"))
-		row.add_child(UiKit.button("빠른 진행", func() -> void:
+		row.add_child(UiKit.button("자동 진행", func() -> void:
 			CareerSession.last_report = cs.quick_all_star()
 			refresh(), "fast-forward"))
 	if cs.derby_waiting:
@@ -184,7 +184,7 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 		var row := UiKit.hbox(10)
 		p.body.add_child(row)
 		row.add_child(UiKit.button("홈런 더비 출전", func() -> void: go(CareerSession.DERBY, {"title": "홈런 더비"}), "fire", "primary"))
-		row.add_child(UiKit.button("빠른 결과", func() -> void:
+		row.add_child(UiKit.button("자동 진행", func() -> void:
 			cs.quick_derby()
 			refresh(), "fast-forward"))
 	var actions := UiKit.hbox(10)
@@ -199,7 +199,7 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 		var play := UiKit.button("경기 출전", play_on_screen, "play", "primary", 240.0)
 		play.add_theme_font_size_override("font_size", 24)
 		actions.add_child(play)
-		actions.add_child(UiKit.button("빠른 진행", quick, "fast-forward"))
+		actions.add_child(UiKit.button("자동 진행", quick, "fast-forward"))
 	elif s.phase != Season.Phase.OVER:
 		var hurt := s.injuries.is_out(c.player.id)
 		var why := "오늘 경기 없음"
@@ -213,7 +213,7 @@ func _build_today(parent: Control, cs: CareerSeason, team: Team) -> void:
 		# The school season is over: the draft decides where he goes.
 		p.body.add_child(UiKit.heading("고교 시즌 종료", 24, UiTheme.ACCENT))
 		p.body.add_child(UiKit.label("다음: 신인 드래프트  ·  지명한 구단에 입단", 18, UiTheme.INK, 500))
-		var draft := UiKit.button("드래프트 날", func() -> void: go(CareerSession.DRAFT, {"title": "신인 드래프트"}), "list-numbers", "primary", 280.0)
+		var draft := UiKit.button("신인 드래프트 시작", func() -> void: go(CareerSession.DRAFT, {"title": "신인 드래프트"}), "list-numbers", "primary", 280.0)
 		draft.add_theme_font_size_override("font_size", 24)
 		actions.add_child(draft)
 	else:
@@ -325,7 +325,7 @@ func _build_season_card(cs: CareerSeason, team: Team) -> void:
 		var play := UiKit.button("경기 출전", play_on_screen, "play", "primary", 300.0)
 		play.add_theme_font_size_override("font_size", 28)
 		actions.add_child(play)
-		actions.add_child(UiKit.button("빠른 진행", quick, "fast-forward"))
+		actions.add_child(UiKit.button("자동 진행", quick, "fast-forward"))
 	else:
 		var hurt := s.injuries.is_out(c.player.id)
 		var why := "오늘 경기 없음"
@@ -526,7 +526,7 @@ func _build_report(parent: Control, cs: CareerSeason) -> void:
 		if r.called_up:
 			p.body.add_child(UiKit.heading("1군 등록!", 22, UiTheme.ACCENT))
 		if r.sent_down:
-			p.body.add_child(UiKit.heading("2군행", 22, UiTheme.RED))
+			p.body.add_child(UiKit.heading("1군 말소", 22, UiTheme.RED))
 		for change: String in r.evolved:
 			p.body.add_child(UiKit.label("구종 진화: " + change, 17, UiTheme.ACCENT, 600))
 	if not cs.log.is_empty():
@@ -797,7 +797,7 @@ const PITCH_NOTES := {
 func _build_pitch_shop(cs: CareerSeason) -> void:
 	var c := cs.career
 	var catalog := cs.season.catalog
-	var p := panel("구종 상점", "storefront", content, 0.0, "PITCH SHOP")
+	var p := panel("구종 습득", "storefront", content, 0.0, "PITCHES")
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var head := UiKit.hbox(8)
 	p.body.add_child(head)
@@ -809,7 +809,7 @@ func _build_pitch_shop(cs: CareerSeason) -> void:
 		var t := UiKit.tile(str(pair[0]), str(pair[1]), 0.0, 24)
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(t)
-	var about := UiKit.label("새 구종은 처음엔 약함 · 던질수록 성장", 15, UiTheme.DIM, 500)
+	var about := UiKit.label("새 구종 · 실전에서 던지며 성장", 15, UiTheme.DIM, 500)
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	p.body.add_child(about)
 	if message != "":
@@ -973,7 +973,7 @@ func _pitch_detail(parent: Control, cs: CareerSeason, t: PitchType, id: StringNa
 	var buy := UiKit.hbox(8)
 	side.add_child(buy)
 	var price := cs.rules.pitch_gp(id)
-	var with_points := UiKit.button("투구 포인트로 익히기 · %d GP" % roundi(price), func() -> void:
+	var with_points := UiKit.button("%d GP로 익히기" % roundi(price), func() -> void:
 		if PitchEvolution.learn(c, id, cs.rules, catalog):
 			message = "%s 습득" % label
 		refresh(), "", "primary")
@@ -985,7 +985,7 @@ func _pitch_detail(parent: Control, cs: CareerSeason, t: PitchType, id: StringNa
 	buy.add_child(with_points)
 	if not cs.season.school:
 		var fee := CareerContract.lesson_price(cs.rules, id)
-		var lesson := UiKit.button("레슨 · %s 원" % FreeAgency.money(fee), func() -> void:
+		var lesson := UiKit.button("레슨으로 익히기 · %s 원" % FreeAgency.money(fee), func() -> void:
 			if CareerContract.lesson(cs, id):
 				message = "%s 습득 (레슨)" % label
 			refresh(), "", "gold")
@@ -1292,7 +1292,7 @@ func next_day() -> void:
 	cs.next_day()
 	# A starter's days between his turns go by on their own (the user, 2026-11-23).
 	var skipped := cs.skip_rest_days()
-	message = "선발 로테이션  ·  비등판 %d일 진행" % skipped if skipped > 0 else ""
+	message = "선발 로테이션  ·  다음 등판까지 %d일 진행" % skipped if skipped > 0 else ""
 	refresh()
 
 
@@ -1321,7 +1321,7 @@ func _fa_hub_active(cs: CareerSeason) -> bool:
 
 
 const GRADE_COLOURS := {"A": Color(0.93, 0.33, 0.3), "B": Color(0.35, 0.62, 1.0), "C": Color(0.62, 0.65, 0.7)}
-const ROLE_COLOURS := {"주전 보장": Color(0.34, 0.82, 0.45), "주전 경쟁": Color(0.35, 0.62, 1.0), "백업 역할": Color(0.62, 0.65, 0.7)}
+const ROLE_COLOURS := {"주전 유력": Color(0.34, 0.82, 0.45), "주전 경쟁": Color(0.35, 0.62, 1.0), "백업": Color(0.62, 0.65, 0.7)}
 
 
 ## The stove league: his free agency as a screen of its own (as sports games give theirs) —
@@ -1399,7 +1399,7 @@ func _build_extension(body: Control, cs: CareerSeason) -> void:
 func _build_fa_choice(body: Control, cs: CareerSeason) -> void:
 	var c := cs.career
 	if cs.fa_grade != "C":
-		body.add_child(UiKit.label("%s등급 FA  ·  영입 구단이 보상선수 · 보상금 부담  ·  관심 구단이 줄 수 있음" % cs.fa_grade, 15, UiTheme.DIM, 500))
+		body.add_child(UiKit.label("%s등급 FA  ·  영입 구단이 보상선수 · 보상금 부담  ·  보상 부담으로 영입 구단 감소 가능" % cs.fa_grade, 15, UiTheme.DIM, 500))
 	var row := UiKit.hbox(14)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(row)
@@ -1409,7 +1409,7 @@ func _build_fa_choice(body: Control, cs: CareerSeason) -> void:
 	row.add_child(_choice_card("house", "잔류", "연봉 %s 원 1년 재계약 · FA 자격 유지" % FreeAgency.money(c.salary), "1년 재계약", "button", func() -> void:
 		CareerFA.stay(cs)
 		refresh(), false))
-	row.add_child(_choice_card("user", "에이전트", "수수료 %d%% · 더 좋은 조건" % roundi(CareerFA.AGENT_FEE * 100.0), "에이전트 선임 완료" if cs.agent else "에이전트 선임", "button", func() -> void:
+	row.add_child(_choice_card("user", "에이전트", "수수료 %d%% · 협상 지원" % roundi(CareerFA.AGENT_FEE * 100.0), "에이전트 선임 완료" if cs.agent else "에이전트 선임", "button", func() -> void:
 		CareerFA.hire_agent(cs)
 		message = "에이전트 선임 완료"
 		refresh(), cs.agent))
@@ -1515,7 +1515,7 @@ func _fa_card(cs: CareerSeason, o: Dictionary, index: int) -> PanelContainer:
 	words.add_child(UiKit.label(club.name, 21, Color.WHITE, 800))
 	words.add_child(UiKit.label("%s지난 시즌 %d위" % ["원소속 구단 · " if own else "", int(o["rank"])], 14, Color(1, 1, 1, 0.75), 600))
 	if str(o.get("role", "")) != "":
-		top.add_child(UiKit.badge(str(o["role"]), ROLE_COLOURS.get(str(o["role"]), UiTheme.DIM)))
+		top.add_child(UiKit.badge("예상 기용 · " + str(o["role"]), ROLE_COLOURS.get(str(o["role"]), UiTheme.DIM)))
 	var inner := MarginContainer.new()
 	for side: String in ["left", "right", "top", "bottom"]:
 		inner.add_theme_constant_override("margin_" + side, 14)
@@ -1550,7 +1550,7 @@ func _fa_card(cs: CareerSeason, o: Dictionary, index: int) -> PanelContainer:
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tiles.add_child(t)
 	if not option.is_empty():
-		col.add_child(UiKit.label(CareerFA.option_text(option), 14, UiTheme.DIM, 500))
+		col.add_child(UiKit.label(CareerFA.option_text(option, cs.season.games_per_team), 14, UiTheme.DIM, 500))
 	if index < 0:
 		return well
 	# The answers, and the agent's word on how far it can still go.
@@ -1588,7 +1588,7 @@ func _fa_card(cs: CareerSeason, o: Dictionary, index: int) -> PanelContainer:
 
 
 const INVEST_KINDS: Array = [["training", "트레이닝", "barbell", "성장 포인트 증가"],
-	["conditioning", "컨디셔닝", "shield", "부상 기간 · 노쇠 감소"],
+	["conditioning", "컨디셔닝", "shield", "부상 기간 · 나이에 따른 하락 완화"],
 	["donations", "사회 공헌", "gift", "인기도 상승 · 올스타 · FA 유리"]]
 
 
@@ -1632,12 +1632,13 @@ func _build_money(cs: CareerSeason) -> void:
 		if not c.contract_option.is_empty():
 			left.body.add_child(UiKit.rule())
 			left.body.add_child(UiKit.caption("옵션"))
-			left.body.add_child(UiKit.label(CareerFA.option_text(c.contract_option), 16, UiTheme.INK, 600))
-			left.body.add_child(UiKit.label("이번 시즌 달성 (겨울에 지급)" if CareerFA.option_met(cs, c.contract_option) else "아직 미달성 (시즌 종료 후 확정)", 15, UiTheme.GREEN if CareerFA.option_met(cs, c.contract_option) else UiTheme.DIM, 600))
+			left.body.add_child(UiKit.label(CareerFA.option_text(c.contract_option, cs.season.games_per_team), 16, UiTheme.INK, 600))
+			# (Met now, it may not be at the season's end: an ERA can rise, an OPS fall.)
+			left.body.add_child(UiKit.label("현재 기준 충족 · 시즌 최종 성적으로 지급 결정" if CareerFA.option_met(cs, c.contract_option) else "현재 기준 미달 · 시즌 최종 성적으로 지급 결정", 15, UiTheme.GREEN if CareerFA.option_met(cs, c.contract_option) else UiTheme.DIM, 600))
 	# What his money buys.
 	var middle := panel("개인 투자", "coins", columns, 0.0, "INVEST")
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.body.add_child(UiKit.label("연봉이 높을수록 상위 등급  ·  시즌 단위", 16, UiTheme.INK, 500))
+	middle.body.add_child(UiKit.label("선수 자금 · 이번 시즌 훈련·컨디셔닝", 16, UiTheme.INK, 500))
 	var goal := CareerMoney.next_goal(cs)
 	if goal != "":
 		middle.body.add_child(UiKit.label("다음 목표: %s" % goal, 15, UiTheme.ACCENT, 700))

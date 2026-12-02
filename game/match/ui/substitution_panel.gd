@@ -113,10 +113,10 @@ func _toggle_warm(id: String) -> void:
 
 static func _warm_text(warmth: float) -> String:
 	if warmth >= 0.95:
-		return "준비 완료"
+		return "등판 준비 완료"
 	if warmth <= 0.02:
-		return "몸 안 풂"
-	return "몸 %d%%" % roundi(warmth * 100.0)
+		return "준비 전"
+	return "준비도 %d%%" % roundi(warmth * 100.0)
 
 
 func _pitcher_note(p: Player) -> String:

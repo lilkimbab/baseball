@@ -190,7 +190,7 @@ static func winter(cs: CareerSeason, rng: Rng) -> PackedStringArray:
 	var recent := c.first_days.slice(maxi(c.first_days.size() - 2, 0))
 	var low := recent.size() == 2 and recent.all(func(d: int) -> bool: return float(d) / maxi(cs.season.total_days(), 1) < RELEASE_SHARE)
 	if low and age >= RELEASE_AGE and not under:
-		lines.append("방출: %s이(가) 재계약하지 않았습니다." % team.name)
+		lines.append("방출 · %s 재계약 제안 없음" % team.name)
 		c.salary = MINIMUM
 		c.released = true
 		return lines

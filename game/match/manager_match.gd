@@ -176,7 +176,7 @@ func help_keys() -> String:
 	if intervening:
 		return super.help_keys()
 	var left := "∞" if interventions_left < 0 else str(interventions_left)
-	return "F 작전  Enter 개입(%s)  1·2·4 속도  Space 멈춤  → 타석 넘기기  Shift+→ 이닝 넘기기" % left
+	return "F 작전  Enter 직접 조작(%s)  1·2·4 속도  Space 멈춤  → 타석 넘기기  Shift+→ 이닝 넘기기" % left
 
 
 ## Played out on the field pitch by pitch: the player's own plate appearance, a key moment,
@@ -212,7 +212,7 @@ func situation_text() -> String:
 ## The line at the right of the board's footer: the interventions left and what is reserved (the
 ## design review: what he had set was not to be seen while he waited for it).
 func board_note() -> String:
-	var note := "개입 %s회 남음" % ("∞" if interventions_left < 0 else str(interventions_left))
+	var note := "직접 조작 무제한" if interventions_left < 0 else "직접 조작 %d회 남음" % interventions_left
 	var waiting := PackedStringArray()
 	for r: Reservation in reservations:
 		if not (r.once and r.used):
@@ -391,7 +391,8 @@ func _note_plate_appearance() -> void:
 
 
 func _notify(label: String) -> void:
-	alert = "예약: %s   Enter 개입 · Space 계속" % label
+	# (With none left, only what can be done: text.md, 2026-12-02.)
+	alert = ("예약: %s   Enter 직접 조작 · Space 계속" if interventions_left != 0 else "예약: %s   Space 계속") % label
 	banner = ""
 	banner_time = 0.0
 	paused = true

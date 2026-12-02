@@ -126,7 +126,7 @@ func _build_career(parent: Control, c: CareerPlayer, bat: BattingLine, pitch: Pi
 
 ## His honours as cards, his clubs, his money, the tour's gifts and the hall of fame.
 func _build_honours(parent: Control, c: CareerPlayer, cs: CareerSeason, met: PackedStringArray) -> void:
-	var p := panel("영광의 기록", "trophy", parent, 620.0, "HONOURS")
+	var p := panel("주요 기록과 수상", "trophy", parent, 620.0, "HONOURS")
 	var scroll := UiKit.scroll()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.body.add_child(scroll)
@@ -209,7 +209,7 @@ func _build_honours(parent: Control, c: CareerPlayer, cs: CareerSeason, met: Pac
 	body.add_child(hall)
 	var col := UiKit.vbox(4)
 	hall.get_child(1).add_child(col)
-	col.add_child(UiKit.heading("명예의 전당 헌액" if not met.is_empty() else "명예의 전당 · 기준 미달", 24, Color.WHITE))
+	col.add_child(UiKit.heading("명예의 전당 헌액" if not met.is_empty() else "명예의 전당 헌액 기준", 24, Color.WHITE))
 	if not met.is_empty():
 		var chips := HFlowContainer.new()
 		chips.add_theme_constant_override("h_separation", 6)

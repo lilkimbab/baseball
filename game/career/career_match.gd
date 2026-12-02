@@ -274,7 +274,7 @@ func step(delta: float) -> void:
 	# once to the final (the user, 2026-11-29: he had to sit through the innings after).
 	elif not game.over and _skip == 0 and not paused and not broadcast.holding() and _left_game == false and _started and not in_game():
 		_left_game = true
-		banner = "교체  ·  남은 경기 빠른 진행"
+		banner = "교체  ·  남은 경기 자동 진행"
 		banner_time = 2.0
 		skip_ahead()
 	super.step(delta)

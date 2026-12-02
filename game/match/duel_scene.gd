@@ -1134,6 +1134,14 @@ func _dress(puppet: Puppet, style: UniformStyle, number: int, player_name: Strin
 	style.player_name = player_name
 	model.uniform = style
 	model.gloves = with_gloves
+	# A player's own photographed face, beard and hair, as in a game (the practice field's men
+	# had kept the model's painted face: 2026-12-02). Not the umpires (no name: their own).
+	if player_name != "":
+		var man := Player.new()
+		man.id = "practice:%s" % player_name
+		model.set_face(man.id)
+		var g := PlayerLooks.drawn(man)
+		model.set_grooming(int(g["beard"]), float(g["size"]), float(g["stubble"]), float(g["crop"]), float(g["reach"]))
 	if paint:
 		model.repaint()
 

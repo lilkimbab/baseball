@@ -32,7 +32,7 @@ static func order_name(o: Order) -> String:
 		Order.SWING_AWAY:
 			return "강공"
 		Order.TAKE:
-			return "기다리기"
+			return "첫 스트라이크까지 대기"
 		Order.BUNT:
 			return "번트"
 		Order.SQUEEZE:

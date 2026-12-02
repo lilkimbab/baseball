@@ -48,6 +48,13 @@ func test_the_situation_picks_its_own_lines() -> void:
 	assert_eq(c.best_key("single", 1, true, true, false, false), "single_walk_off", "a walk-off single has its own lines")
 	assert_eq(c.best_key("fielders_choice", 1, true, true, false, false), "walk_off", "any other walk-off")
 	assert_eq(c.best_key("double", 2, false, true, false, false), "hit_go_ahead")
+	# (text.md, 2026-12-02: a 0-0 game's first run had been called a comeback.)
+	assert_eq(c.best_key("home_run", 1, false, true, false, false, false, true), "home_run_first", "the first run of a scoreless game")
+	assert_eq(c.best_key("home_run", 2, false, true, false, false, true, false), "home_run_comeback", "from behind")
+	assert_eq(c.best_key("home_run", 1, false, true, false, false, false, false), "home_run_go_ahead", "breaking a tie")
+	assert_eq(c.best_key("single", 1, false, true, false, false, false, true), "hit_first")
+	for line: String in c.templates["home_run_go_ahead"] + c.templates["hit_go_ahead"] + c.templates["home_run_first"]:
+		assert_false(line.contains("역전") or line.contains("뒤집"), "no comeback words without a comeback: " + line)
 	assert_eq(c.best_key("single", 1, false, false, true, false), "hit_tying")
 	assert_eq(c.best_key("single", 1, false, false, false, false), "single_rbi")
 	assert_eq(c.best_key("home_run", 1, false, false, false, false), "home_run_solo")

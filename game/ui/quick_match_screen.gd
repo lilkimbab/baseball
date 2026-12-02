@@ -83,10 +83,10 @@ func _build_options(parent: Control) -> void:
 	p.body.add_child(UiKit.selector("이닝", ["1", "3", "6", "9"], ["1이닝", "3이닝", "6이닝", "9이닝"], str(Settings.innings), func(v: String) -> void:
 		Settings.innings = int(v)
 		refresh()))
-	p.body.add_child(UiKit.selector("플레이", ["away", "home", "watch"], ["원정 팀", "홈 팀", "관전"], side, func(v: String) -> void:
+	p.body.add_child(UiKit.selector("조작할 팀", ["away", "home", "watch"], ["원정 팀", "홈 팀", "관전"], side, func(v: String) -> void:
 		side = v
 		refresh()))
-	p.body.add_child(UiKit.selector("방식", ["action", "manager"], ["풀 액션", "감독 지휘"], style, func(v: String) -> void:
+	p.body.add_child(UiKit.selector("경기 방식", ["action", "manager"], ["직접 조작", "감독 지휘"], style, func(v: String) -> void:
 		style = v
 		refresh()))
 	var park_ids: Array = [""]
@@ -103,7 +103,7 @@ func _build_options(parent: Control) -> void:
 	# Today's starters, as a broadcast's pre-game card; then the park in a picture, so the column
 	# is not left empty above the button (the user, 2026-11-23).
 	p.body.add_child(UiKit.rule())
-	p.body.add_child(UiKit.caption("예고 선발"))
+	p.body.add_child(UiKit.caption("선발 투수"))
 	var catalog := PitchCatalogIO.load_default()
 	for t: Team in [_clubs[away_index], _clubs[home_index]]:
 		var who := t.starter_ahead(0)

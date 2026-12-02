@@ -120,7 +120,8 @@ func _poster_match(parent: Control, s: Season) -> void:
 					g = each
 	var d := s.division_of(s.my_team)
 	var colour: Color = UiTheme.MODE_COLOURS["league"]
-	var caption := UiKit.latin(("MATCH DAY · DAY %d" % (s.day + 1)) if today else ("NEXT GAME · DAY %d" % (g.day + 1) if g != null else "SEASON OVER"), 22, colour, true)
+	# (In Korean: whether there is a game to play today comes first — text.md, 2026-12-02.)
+	var caption := UiKit.label("오늘 경기 · 시즌 %d일차" % (s.day + 1) if today else ("다음 경기 · 시즌 %d일차" % (g.day + 1) if g != null else "시즌 종료"), 22, colour, 700)
 	parent.add_child(caption)
 	parent.add_child(UiKit.label("%s · %d년 시즌" % [LeagueScreen.league_name(s, d), s.season_year], 18, UiTheme.DIM, 600))
 	parent.add_child(UiKit.spacer(0.0, 18.0))
@@ -255,7 +256,7 @@ func _poster_name(parent: Control, team: Team, player: Player, season: Season) -
 	var words := UiKit.vbox(-4)
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(words)
-	words.add_child(UiKit.latin("FRANCHISE PLAYER", 17, UiTheme.ACCENT, true))
+	words.add_child(UiKit.label("대표 선수", 17, UiTheme.ACCENT, 700))
 	words.add_child(UiKit.heading(player.name, 50))
 	var ovr := ClubRules.overall_of(player, season)
 	words.add_child(UiKit.label("%s  ·  %s  ·  OVR %s" % [team.name, Position.name_of(player.primary_position()), UiTheme.shown_text(ovr)], 18, UiTheme.DIM, 600))

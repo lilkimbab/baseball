@@ -466,7 +466,7 @@ func _build_today(parent: Control, s: Season) -> void:
 		actions.add_child(UiKit.button("감독 모드", func() -> void:
 			ManagerMatch.full_control_next = false
 			play_on_screen(), "strategy"))
-		actions.add_child(UiKit.button("빠른 결과", quick_result, "fast-forward"))
+		actions.add_child(UiKit.button("자동 진행", quick_result, "fast-forward"))
 		# Today's lineup a press away, before playing it (the design review, 2026-12-01).
 		actions.add_child(UiKit.button("라인업 확인", func() -> void:
 			_tab = "lineup"
@@ -491,7 +491,7 @@ func _build_today(parent: Control, s: Season) -> void:
 			actions.add_child(UiKit.button("취소", func() -> void:
 				_armed_season_end = false
 				refresh(), "x"))
-			var what := "남은 %d경기 빠른 결과로 진행" % left if s.phase == Season.Phase.REGULAR else "남은 포스트시즌 빠른 결과로 진행"
+			var what := "남은 %d경기 자동 진행" % left if s.phase == Season.Phase.REGULAR else "남은 포스트시즌 자동 진행"
 			p.body.add_child(_centered(what + "  ·  되돌릴 수 없음  ·  한 번 더 누르면 진행", UiTheme.RED))
 	if message != "":
 		p.body.add_child(_centered(message, UiTheme.ACCENT))
@@ -594,7 +594,7 @@ func _build_form(parent: Control, s: Season) -> void:
 ## The club's leaders this season in six tiles: average (qualified), home runs, runs batted in,
 ## wins, earned-run average (qualified), saves.
 func _build_team_leaders(parent: Control, s: Season, team: Team) -> void:
-	var p := panel("팀 기록", "trophy", parent, 0.0, "TEAM LEADERS")
+	var p := panel("팀 내 부문별 1위", "trophy", parent, 0.0, "TEAM LEADERS")
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var games := LeagueRecords.games_played(s, s.my_team)
 	var need_pa := maxi(roundi(games * 3.1), 1)
@@ -1059,7 +1059,7 @@ static func _season_words(s: Season, p: Player) -> String:
 		var q: PitchingLine = s.book.pitching.get(p.id)
 		if q == null or q.outs == 0:
 			return "-"
-		return "%d승 %d패%s · %.2f" % [q.wins, q.losses, " %d세" % q.saves if q.saves > 0 else "", q.era()]
+		return "%d승 %d패%s · 평균자책점 %.2f" % [q.wins, q.losses, " %d세이브" % q.saves if q.saves > 0 else "", q.era()]
 	var b: BattingLine = s.book.batting.get(p.id)
 	if b == null or b.pa == 0:
 		return "-"
@@ -1119,7 +1119,7 @@ static func rules_line(pack: SeasonPack) -> String:
 	if pack.asia_quota > 0:
 		parts.append("아시아쿼터 %d명" % pack.asia_quota)
 	if pack.ties_as_losses:
-		parts.append("무승부는 패")
+		parts.append("승률 계산 시 무승부는 패")
 	return " · ".join(parts)
 
 
@@ -1289,7 +1289,7 @@ func _build_scout(s: Season, team: Team) -> void:
 	note.clip_text = true
 	desk.add_child(note)
 	var price := s.club.scout_upgrade_price(s.club_rules)
-	var upgrade := UiKit.button("레벨 업  %d" % price if price > 0 else "최고 레벨", func() -> void:
+	var upgrade := UiKit.button("스카우트 레벨 업 · %d" % price if price > 0 else "최고 레벨", func() -> void:
 		message = "스카우트 Lv.%d 달성" % (s.club.scout_level + 1) if s.club.upgrade_scout(s.club_rules) else "구단 포인트 부족"
 		if message.begins_with("스카우트"):
 			s.refresh_candidates(1 + int(s.club.reported_today))
@@ -1297,11 +1297,12 @@ func _build_scout(s: Season, team: Team) -> void:
 	upgrade.disabled = price == 0 or s.club.points < price
 	desk.add_child(upgrade)
 	var report_price := int(s.club_rules.points.get("scout_report", 60))
-	var report := UiKit.button("새 후보  %d" % report_price, func() -> void:
+	# (A new report replaces the whole list; it signs no one more.)
+	var report := UiKit.button("후보 교체 · %d" % report_price, func() -> void:
 		if s.club.buy_report(s.club_rules):
 			s.refresh_candidates(2)
 			_picked = ""
-			message = "새 보고서 도착"
+			message = "후보 명단 교체"
 		refresh(), "arrows-clockwise")
 	report.disabled = s.club.reported_today or s.club.points < report_price
 	desk.add_child(report)
@@ -1458,9 +1459,12 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 			var info := UiKit.vbox(4)
 			side.body.add_child(info)
 			side.body.move_child(info, actions.get_index())
-			info.add_child(UiKit.caption("우리 팀 같은 포지션"))
+			# (By group, 1군 and 2군 together: a shortstop and a first baseman are both infield —
+			# text.md, 2026-12-02; an empty place does not by itself make him ready.)
+			var group_name: String = {"SP": "선발진", "RP": "불펜", "C": "포수진", "IF": "내야진", "OF": "외야진"}.get(group, "같은 포지션")
+			info.add_child(UiKit.caption("우리 팀 " + group_name))
 			if ours == null:
-				info.add_child(UiKit.label("이 포지션 선수 없음  ·  즉시 전력", 16, UiTheme.GREEN, 600))
+				info.add_child(UiKit.label("팀 내 %s 없음" % {"SP": "선발 투수", "RP": "구원 투수", "C": "포수", "IF": "내야수", "OF": "외야수"}.get(group, "같은 포지션 선수"), 16, UiTheme.GREEN, 600))
 			else:
 				var diff := roundi(UiTheme.shown(ClubRules.player_ovr(p, s.ovr, s.catalog)) - UiTheme.shown(ClubRules.player_ovr(ours, s.ovr, s.catalog)))
 				var count := 0
@@ -1477,7 +1481,7 @@ func _build_picked(parent: Control, kind: String, p: Player, s: Season, team: Te
 				row.add_child(UiKit.button("비교", func() -> void: PlayerCompare.open_for(self, against, p, s), "chart-polar"))
 			var room := s.club_rules.second_team_size - team.second_team().size()
 			var today := "오늘 영입 완료" if s.club.signed_today else "오늘 영입 가능"
-			info.add_child(UiKit.label("2군 %d / %d명 · %s" % [team.second_team().size(), s.club_rules.second_team_size, today if room > 0 else "정원 초과"], 15, UiTheme.DIM if room > 0 and not s.club.signed_today else UiTheme.ORANGE, 600))
+			info.add_child(UiKit.label("2군 %d / %d명 · %s" % [team.second_team().size(), s.club_rules.second_team_size, today if room > 0 else "빈자리 없음"], 15, UiTheme.DIM if room > 0 and not s.club.signed_today else UiTheme.ORANGE, 600))
 			var sign := UiKit.button("영입", func() -> void:
 				var signed := s.club.sign(s.club.candidates.find(p), team, s.club_rules)
 				message = "%s 영입 (2군)" % signed.name if signed != null else "영입 불가  ·  2군 정원 %d명" % s.club_rules.second_team_size
@@ -1518,7 +1522,7 @@ func _build_farm(s: Season, team: Team) -> void:
 		advised[m.up.id] = true
 		var row := UiKit.hbox(10)
 		row.add_child(UiKit.icon("arrow-u-up-left", 20.0, UiTheme.GREEN))
-		row.add_child(UiKit.label("콜업 추천: %s ↔ %s (%s)" % [m.up.name, m.down.name, m.reason], 16, UiTheme.GREEN, 600))
+		row.add_child(UiKit.label("1군 등록 추천 · %s 등록 · %s 말소 (%s)" % [m.up.name, m.down.name, m.reason], 16, UiTheme.GREEN, 600))
 		row.add_child(UiKit.spacer(0.0, 0.0, true))
 		var move := m
 		row.add_child(UiKit.button("맞바꾸기", func() -> void:
@@ -1862,17 +1866,17 @@ func _build_lineup_card(s: Season, team: Team) -> void:
 	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	note.clip_text = true
 	top.add_child(note)
-	top.add_child(UiKit.button("타순 추천", func() -> void:
+	top.add_child(UiKit.button("추천 타순·수비 적용", func() -> void:
 		team.batting_plan = []
 		team.batting_plan = LineupPlan.current(team, AiManager.new(s.env, s.catalog, s.ovr), s.rules)
 		message = "추천 타순 적용"
 		refresh(), "sparkle"))
-	top.add_child(UiKit.button("투수진 추천", func() -> void:
+	top.add_child(UiKit.button("추천 투수진 적용", func() -> void:
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = _recommended_bullpen(s, team)
 		message = "추천 투수진 적용"
 		refresh(), "sparkle"))
-	top.add_child(UiKit.button("매 경기 자동", func() -> void:
+	top.add_child(UiKit.button("매 경기 자동 편성", func() -> void:
 		team.batting_plan = []
 		team.rotation_plan = PackedStringArray()
 		team.bullpen_plan = {}
@@ -2343,7 +2347,7 @@ func _build_trade(s: Season, team: Team) -> void:
 			meter.add_theme_stylebox_override("background", UiTheme.flat(Color(1.0, 1.0, 1.0, 0.08), 4))
 			meter.add_theme_stylebox_override("fill", UiTheme.flat(UiTheme.GREEN if share >= 0.5 else (UiTheme.ACCENT if share >= 0.44 else UiTheme.RED), 4))
 			middle.body.add_child(meter)
-			middle.body.add_child(UiKit.label("받아들일 만함" if share >= 0.5 else ("조금 부족함" if share >= 0.44 else "크게 부족함"), 15, UiTheme.INK, 600))
+			middle.body.add_child(UiKit.label("상대 평가 · 긍정적" if share >= 0.5 else ("상대 평가 · 조건 보강 필요" if share >= 0.44 else "상대 평가 · 조건 차이 큼"), 15, UiTheme.INK, 600))
 		middle.body.add_child(UiKit.spacer(0.0, 0.0, true))
 		var offer := UiKit.button("제안하기", func() -> void:
 			var w := Trade.weigh(s, team, theirs, _trade_give, _trade_get)
@@ -2728,7 +2732,7 @@ func quick_result() -> void:
 	var sim := s.prepare(g)
 	sim.play()
 	s.record(g, sim.state, sim.scorer.book)
-	message = "빠른 결과: %d-%d %s" % [g.runs_of(s.my_team), g.runs_against(s.my_team), _result_word(g)]
+	message = "자동 진행: %d-%d %s" % [g.runs_of(s.my_team), g.runs_against(s.my_team), _result_word(g)]
 	refresh()
 
 
@@ -2749,7 +2753,7 @@ func _build_all_star(parent: Control, s: Season) -> void:
 	if game.is_empty():
 		row.add_child(UiKit.button("올스타전 직접 플레이", func() -> void:
 			go(ALL_STAR_MATCH, {"title": "올스타전", "away": LeagueAllStar.teams(s)[0], "home": LeagueAllStar.teams(s)[1]}), "play", "primary"))
-		row.add_child(UiKit.button("올스타전 빠른 결과", func() -> void:
+		row.add_child(UiKit.button("올스타전 자동 진행", func() -> void:
 			LeagueAllStar.quick_game(s)
 			LeagueSession.autosave()
 			refresh(), "fast-forward"))
@@ -2763,7 +2767,7 @@ func _build_all_star(parent: Control, s: Season) -> void:
 			row.add_child(UiKit.button("홈런 더비 (%s) 직접" % man.name, func() -> void:
 				HomeRunDerby.league_batter = man
 				go(DERBY, {"title": "홈런 더비"}), "fire"))
-		row.add_child(UiKit.button("홈런 더비 빠른 결과", func() -> void:
+		row.add_child(UiKit.button("홈런 더비 자동 진행", func() -> void:
 			LeagueAllStar.quick_derby(s)
 			LeagueSession.autosave()
 			refresh(), "fast-forward"))

@@ -48,7 +48,7 @@
   "헛칩니다! {name} 스윙 삼진",
   "{pitch} 헛스윙! {pitcher}, 오늘 {k}번째 삼진",
   "{pitcher}, 삼진을 또 하나 추가합니다. 오늘만 {k}개",
-  "스윙 스트라이크 아웃! {name}, 고개를 떨굽니다",
+  "헛스윙! {name}, 삼진입니다",
   "떨어지는 공에 방망이가 나옵니다. {name} 헛스윙 삼진",
   "{name}, 마지막 공을 건드리지 못합니다. 삼진",
   "{pitcher}, 힘으로 {name}을 이겨 냅니다. 헛스윙 삼진"
@@ -58,9 +58,9 @@
   "{name}, 서서 삼진을 당합니다",
   "꼼짝 못 합니다! {name} 루킹 삼진",
   "스트라이크 아웃! {name}, 그대로 지켜봅니다",
-  "{pitch}, 바깥쪽 꽉 찬 공! {name} 루킹 삼진",
+  "{pitch}! 방망이가 나오지 않습니다. {name} 루킹 삼진",
   "{pitch}, 몸쪽! 그대로 들어옵니다. 루킹 삼진",
-  "{pitcher}, 존 끝에 걸치는 공으로 {name}을 얼립니다",
+  "{pitcher}, {name}을 루킹 삼진으로 돌려세웁니다",
   "{name}, 볼이라고 봤지만 주심의 손이 올라갑니다",
   "{pitcher}의 완벽한 제구! {name} 서서 삼진",
   "{name}, 방망이가 나오지 않습니다. 루킹 삼진",
@@ -73,7 +73,7 @@
   "{pitch}, 살짝 스친 공을 포수가 놓치지 않습니다"
  ],
  "dropped_third_strike": [
-  "{name}, 스트라이크 아웃 낫아웃으로 1루에 나갑니다",
+  "삼진이지만 공이 빠졌습니다! {name}, 1루에서 살았습니다",
   "공이 빠졌습니다! {name}, 낫아웃으로 1루에",
   "삼진이지만 포수가 놓칩니다. {name} 1루까지 살아 나갑니다",
   "공이 뒤로 빠집니다! {name}, 낫아웃으로 1루로 뜁니다"
@@ -111,7 +111,7 @@
   "{play}! {name} 1루에 나갑니다",
   "{name}, 깨끗한 {play}",
   "빠져나갑니다! {name}의 {play}",
-  "{name}의 방망이가 빛납니다. {play}",
+  "{name}, {play}! 1루에 나갑니다",
   "{field} 앞에 떨어집니다! {name}의 {play}",
   "{swing}! {side}으로 빠지는 {play}",
   "{name}, {pitch}를 받아쳐 {play}",
@@ -189,7 +189,7 @@
   "{swing}! {field} 뒤로! 넘어갔습니다! {homer} 홈런!"
  ],
  "home_run_grand_slam": [
-  "만루 홈런! {name}의 그랜드슬램!",
+  "넘어갑니다! {name}, 만루 홈런입니다!",
   "주자 일소! {name}, 만루에서 담장을 넘깁니다!",
   "{name}의 만루포! 단숨에 네 점입니다",
   "그랜드슬램! {name}, 경기장이 들썩입니다",
@@ -199,15 +199,11 @@
   "{name}, 시즌 {hr}호를 만루 홈런으로!"
  ],
  "home_run_go_ahead": [
-  "역전 홈런! {name}의 {play}!",
-  "{name}, 경기를 뒤집는 한 방! {play}",
-  "{name}의 역전포! 리드를 가져옵니다",
-  "뒤집었습니다! {name}의 {play}",
-  "균형을 무너뜨립니다! {name}의 {play}",
-  "{wall} 넘어갑니다! 역전 {homer} 홈런!",
-  "{name}의 한 방에 점수 {score}! 뒤집었습니다",
-  "{team}, {name}의 홈런으로 리드를 가져옵니다",
-  "{inning}, {name}의 역전 홈런!"
+  "균형을 깹니다! {name}의 {play}!",
+  "{name}의 홈런! {team}이 앞서갑니다",
+  "{wall} 넘어갑니다! {name}의 {homer} 홈런, 다시 앞서갑니다",
+  "{name}, 리드를 가져오는 한 방! {play}",
+  "{inning}, {name}의 홈런으로 균형이 깨집니다"
  ],
  "home_run_tying": [
   "동점 홈런! {name}의 {play}",
@@ -466,13 +462,10 @@
   "{field} 키를 넘겼습니다! 주자 홈으로! {name} 3루까지!"
  ],
  "hit_go_ahead": [
-  "역전! {name}의 {play}로 앞서 나갑니다",
-  "{name}, 경기를 뒤집는 {play}!",
-  "{name} {play}, 리드를 가져옵니다",
-  "{name}, 결승타가 될지도 모를 {play}! {runs}점",
   "균형을 깨는 {name}의 {play}!",
-  "{name}의 {play}! 점수 {score}, 뒤집었습니다!",
-  "{team}, 드디어 앞서 나갑니다! {name}의 적시타",
+  "{name} {play}, 리드를 가져옵니다",
+  "{name}의 {play}! {team}이 한 점 앞서갑니다",
+  "{name}, 결승타가 될지도 모를 {play}! {runs}점",
   "{inning}, 리드를 가져오는 {name}의 {play}!"
  ],
  "hit_tying": [
@@ -520,7 +513,7 @@
  "strikeout_looking_escape": [
   "루킹 삼진! {name}을 얼려 놓고 위기를 넘깁니다",
   "{name}, 서서 삼진. 주자를 남기고 이닝 끝",
-  "꽉 찬 공에 {name} 꼼짝 못 합니다. 위기 탈출",
+  "{name} 루킹 삼진! 위기 탈출",
   "{pitcher}, 마지막 공을 존 끝에 꽂습니다! 위기 탈출"
  ],
  "pitching_change": [
@@ -549,5 +542,32 @@
   "{team} 교체: {name}",
   "{team}, 수비를 바꿉니다. {name} 들어갑니다",
   "{out} 대신 {name}이 들어갑니다"
+ ],
+ "home_run_comeback": [
+  "역전 홈런! {name}의 {play}!",
+  "{name}, 경기를 뒤집는 한 방! {play}",
+  "{name}의 역전포! 리드를 가져옵니다",
+  "뒤집었습니다! {name}의 {play}",
+  "{wall} 넘어갑니다! 역전 {homer} 홈런!",
+  "{name}의 한 방에 점수 {score}! 뒤집었습니다",
+  "{inning}, {name}의 역전 홈런!"
+ ],
+ "hit_comeback": [
+  "역전! {name}의 {play}로 앞서 나갑니다",
+  "{name}, 경기를 뒤집는 {play}!",
+  "{name}의 {play}! 점수 {score}, 뒤집었습니다!",
+  "뒤집었습니다! {name}의 역전 적시타"
+ ],
+ "home_run_first": [
+  "넘어갑니다! {name}의 선제 {homer} 홈런!",
+  "{name}, 선취점을 홈런으로! {play}",
+  "첫 득점은 {name}의 홈런! {team}이 먼저 앞서갑니다",
+  "{inning}, {name}의 선제 홈런!"
+ ],
+ "hit_first": [
+  "{name}의 {play}! {team}, 선취점을 냅니다",
+  "선취점! {name}의 적시타",
+  "{name}, 먼저 앞서가는 {play}!",
+  "{inning}, {name}의 선제 적시타!"
  ]
 }

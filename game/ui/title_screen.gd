@@ -148,7 +148,7 @@ func _open() -> void:
 	var latest := SaveIO.slots()
 	if not latest.is_empty():
 		var m := latest[0]
-		var what := "이어하기 · %s %d년 %d일차" % [m.get("team", ""), int(m.get("year", 0)), int(m.get("day", 0))]
+		var what := "이어하기 · %s · %d 시즌 %d일차" % [m.get("team", ""), int(m.get("year", 0)), int(m.get("day", 0))]
 		_menu.add_child(UiKit.button(what, func() -> void: HubScreen.load_slot(self, str(m["slot"]), str(m["mode"])), "fast-forward", "menu", 520.0))
 	_menu.add_child(UiKit.button("환경 설정", func() -> void: go(SETTINGS), "gear-six", "menu", 520.0))
 	_menu.add_child(UiKit.button("게임 종료", func() -> void: get_tree().quit(), "power", "menu", 520.0))

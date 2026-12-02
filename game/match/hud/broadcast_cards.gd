@@ -58,7 +58,7 @@ func _draw_hud() -> void:
 ## names, every man's name and the figures, at the sizes the cards set them in.
 static func warm_for(game: GameState) -> void:
 	var t0 := Time.get_ticks_msec()
-	var names := PackedStringArray(["선발 라인업", "선발 투수", "투수 교체", "오늘의 선발 라인업", "좌투", "우투", "좌타", "우타", "양타"])
+	var names := PackedStringArray(["원정 · 선발 라인업", "홈 · 선발 라인업", "선발 투수", "투수 교체", "상대", "포지션", "좌투", "우투", "좌타", "우타", "양타"])
 	for side: int in 2:
 		var team := game.teams[side]
 		names.append(team.name)
@@ -179,15 +179,15 @@ func _order(side: int, t: float, a: float) -> void:
 	if club != null and a > 0.3:
 		Emblem.draw_emblem(self, club, Rect2(rect.position + Vector2(26.0, 12.0), Vector2(68.0, 68.0)))
 	text(rect.position + Vector2(110.0, 50.0), team.name, 36, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 800)
-	text(rect.position + Vector2(112.0, 78.0), "선발 라인업", 19, Color(1.0, 1.0, 1.0, 0.82 * a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 600)
+	# (Home or away is the club introduced: it had stood by the opponent's name — text.md.)
+	text(rect.position + Vector2(112.0, 78.0), "%s · 선발 라인업" % ("원정" if side == 0 else "홈"), 19, Color(1.0, 1.0, 1.0, 0.82 * a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 600)
 	var other := scene.game.teams[1 - side]
 	var other_club := scene.club(1 - side)
 	var other_w := text_width(other.name, 24, 700)
 	text(Vector2(rect.end.x - 28.0 - other_w, rect.position.y + 58.0), other.name, 24, Color(UiTheme.INK, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 700)
 	if other_club != null and a > 0.3:
 		Emblem.draw_emblem(self, other_club, Rect2(Vector2(rect.end.x - 28.0 - other_w - 62.0, rect.position.y + 22.0), Vector2(50.0, 50.0)))
-	var where := "원정" if side == 0 else "홈"
-	text(Vector2(rect.end.x - 28.0 - other_w - 200.0, rect.position.y + 58.0), where + "  vs", 20, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, 120.0, 500)
+	text(Vector2(rect.end.x - 28.0 - other_w - 200.0, rect.position.y + 58.0), "상대", 20, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, 120.0, 500)
 
 	# The one being introduced: each of the order in turn, then the pitcher; then none (the
 	# whole held).
@@ -379,7 +379,7 @@ func _say(f: Font, at: Vector2, line: String, font_size: int, color: Color, alig
 func _lineup_table(r: Rect2, team: TeamInGame, lit: int, colour: Color, a: float) -> void:
 	panel(r, Color(1.0, 1.0, 1.0, 0.035 * a), 10.0)
 	_say(name_face(true), r.position + Vector2(26.0, 50.0), "타순", 30, Color(Color.WHITE, a))
-	text(Vector2(r.position.x, r.position.y + 48.0), "수비", 18, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 26.0, 500)
+	text(Vector2(r.position.x, r.position.y + 48.0), "포지션", 18, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 26.0, 500)
 	draw_rect(Rect2(r.position + Vector2(22.0, 72.0), Vector2(r.size.x - 44.0, 2.0)), Color(1.0, 1.0, 1.0, 0.18 * a))
 	var count := team.lineup.size()
 	var top := r.position.y + 82.0

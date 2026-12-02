@@ -73,5 +73,6 @@ static func text(entry: Array) -> String:
 		return " ".join(parts)
 	var line := PitchingLine.new()
 	line.outs = int(n[0])
-	var out := "%s이닝 %d실점 %d삼진" % [line.innings_text(), int(n[2]), int(n[5])]
+	# (A pitcher's strikeouts are 탈삼진; a hitter's 삼진 — text.md, 2026-12-02.)
+	var out := "%s이닝 %d실점 %d탈삼진" % [line.innings_text(), int(n[2]), int(n[5])]
 	return out + (" " + str(n[6]) if str(n[6]) != "" else "")

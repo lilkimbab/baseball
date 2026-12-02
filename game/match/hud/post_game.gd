@@ -104,7 +104,7 @@ func _hero(r: Rect2, g: GameState, a: float) -> void:
 		word_colour = UiTheme.GOLD if g.winner == mine else Color(0.82, 0.42, 0.4)
 	shout(Vector2(mid - 200.0, r.position.y + 58.0), word, 38, Color(word_colour, a), HORIZONTAL_ALIGNMENT_CENTER, 400.0)
 	figure(Vector2(mid - 60.0, r.position.y + 160.0), ":", 80, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, 120.0)
-	text(Vector2(mid - 200.0, r.position.y + 222.0), "FINAL · %d이닝" % maxi(g.line[0].size(), g.line[1].size()), 17, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, 400.0, 600)
+	# (No "FINAL · 9이닝": the line score under it already counts the innings — text.md.)
 
 
 func _line_score(r: Rect2, g: GameState, book: StatBook, a: float) -> void:
@@ -285,7 +285,7 @@ func _hide_stage() -> void:
 
 ## The pitchers of record: a mark (승, 패, 세), the man, his line.
 func _pitchers(r: Rect2, g: GameState, book: StatBook, a: float) -> void:
-	_card(r, "투수 기록", UiTheme.ACCENT, a)
+	_card(r, "승리·패전·세이브 투수", UiTheme.ACCENT, a)
 	var rows: Array = []
 	if book.winner_id != "":
 		rows.append(["승", UiTheme.GOLD, book.winner_id])

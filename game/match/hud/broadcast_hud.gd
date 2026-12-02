@@ -238,7 +238,7 @@ func batter_today(p: Player) -> String:
 ## The pitcher's day: "3⅔이닝 1실점 4삼진".
 func pitcher_today(p: Player) -> String:
 	var line := scene.scorer.book.pitch(p.id)
-	return "%s이닝 %d실점 %d삼진" % [line.innings_text(), line.runs, line.strikeouts]
+	return "%s이닝 %d실점 %d탈삼진" % [line.innings_text(), line.runs, line.strikeouts]
 
 
 ## His plate appearances today, as a broadcast lists them.

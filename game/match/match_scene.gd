@@ -613,7 +613,7 @@ func _run_pitch_clock(delta: float) -> void:
 		return
 	pitch_clock = -1.0
 	_apply(GameEvent.pitch(GameEvent.Call.BALL))
-	banner = "투구 시간 위반 · 볼"
+	banner = "투구 시간 초과 · 볼"
 	banner_time = 2.0
 	_enter(State.RESULT)
 
@@ -635,8 +635,9 @@ func trot_showing() -> bool:
 
 func help_keys() -> String:
 	if steal_base() > 0:
-		return "Shift 도루(투수가 움직일 때 떼기)   Space 번트   F 작전·교체   Esc 종료"
-	return "Space 번트   F 작전·교체   F3 관전   Esc 종료"
+		return "Shift 도루   Space 번트   F 작전·교체   Esc 일시정지"
+	# (Esc opens the pause menu: "종료" had said it ended the game — text.md, 2026-12-02.)
+	return "Space 번트   F 작전·교체   F3 관전   Esc 일시정지"
 
 
 func selected_type() -> PitchType:
@@ -1167,7 +1168,7 @@ func leave() -> void:
 ## What the screen after the game says the keys do (key, then what it does; PostGame shows
 ## them as key caps, and what the game paid above them).
 func post_game_hint() -> String:
-	return "Enter 다시 하기   Esc 끝내기"
+	return "Enter 다시 경기   Esc 홈으로" if from_menu else "Enter 다시 경기   Esc 끝내기"
 
 
 ## The game is over: points and experience for the person playing (Profile), once. Not when
@@ -1961,7 +1962,9 @@ func _describe(e: GameEvent, out: FlowOutcome, batter_id: String) -> String:
 			var lead_before := out.score_before[side] - out.score_before[1 - side]
 			var lead_after := game.score[side] - game.score[1 - side]
 			var runs := out.scored.size()
-			key = commentary.best_key(key, runs, out.walk_off, lead_before <= 0 and lead_after > 0, lead_before < 0 and lead_after == 0, out.half_over and out.left_on_base >= 2)
+			var scoreless := out.score_before[0] == 0 and out.score_before[1] == 0
+			key = commentary.best_key(key, runs, out.walk_off, lead_before <= 0 and lead_after > 0, lead_before < 0 and lead_after == 0, out.half_over and out.left_on_base >= 2,
+				lead_before < 0 and lead_after > 0, scoreless)
 			var play := _play if _play != null and _play.result == e.result else null
 			if key == "home_run" and wind > 2.5:
 				key = "home_run_wind"
