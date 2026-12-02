@@ -30,6 +30,9 @@ static var quality := 2
 ## 2 balanced (67%), 3 native (full size, for its anti-aliasing alone). FSR 2's temporal
 ## anti-aliasing also calms the shimmer of thin lines far off: seats, nets, chalk.
 static var upscale := 1
+## Dynamic resolution in the games (DynamicResolution): fewer pixels drawn in a heavy shot to
+## hold the frame rate, with FSR 2 on.
+static var dynamic_resolution := true
 ## Frames a second (0 no limit).
 static var fps_limit := 0
 ## Sound: the whole, and each part of it (GameAudio's buses).
@@ -83,6 +86,7 @@ static func load_file() -> void:
 	resolution = clampi(int(s.get("resolution", resolution)), 0, RESOLUTIONS.size() - 1)
 	quality = clampi(int(s.get("quality", quality)), 0, 2)
 	upscale = clampi(int(s.get("upscale", upscale)), 0, 3)
+	dynamic_resolution = bool(s.get("dynamic_resolution", dynamic_resolution))
 	fps_limit = int(s.get("fps_limit", fps_limit))
 	volume = float(s.get("volume", volume))
 	music_volume = float(s.get("music_volume", music_volume))
@@ -106,7 +110,7 @@ static func save_file() -> Error:
 		"format": 2, "innings": innings, "pitch_clock": pitch_clock, "auto_changes": auto_changes,
 		"interventions": interventions, "pitch_all": pitch_all, "manual_fielding": manual_fielding, "fielding_view": fielding_view,
 		"highlights": highlights, "fullscreen": fullscreen,
-		"resolution": resolution, "quality": quality, "upscale": upscale, "fps_limit": fps_limit, "volume": volume,
+		"resolution": resolution, "quality": quality, "upscale": upscale, "dynamic_resolution": dynamic_resolution, "fps_limit": fps_limit, "volume": volume,
 		"music_volume": music_volume, "crowd_volume": crowd_volume, "sfx_volume": sfx_volume, "voice_volume": voice_volume, "voices": voices, "broadcast": broadcast,
 		"landing_spot": landing_spot, "commentary": commentary, "pitch_marker": pitch_marker,
 		"menu_font": menu_font, "difficulty": difficulty,
@@ -120,7 +124,7 @@ static func save_file() -> Error:
 
 ## Puts the screen settings into effect (not in headless runs).
 static func apply(tree: SceneTree) -> void:
-	Engine.max_fps = fps_limit
+	cap_frames(false)
 	if DisplayServer.get_name() == "headless":
 		return
 	if fullscreen:
@@ -129,6 +133,16 @@ static func apply(tree: SceneTree) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		DisplayServer.window_set_size(RESOLUTIONS[resolution])
 	apply_rendering(tree)
+
+
+## Frames a second: the limit set for the games; the menus never more than 60 (their 3D figures
+## and stages turning at a 120 Hz screen's rate only warmed a laptop up, as released games cap
+## their menus).
+static func cap_frames(in_game: bool) -> void:
+	Engine.max_fps = fps_limit if in_game else (MENU_FPS if fps_limit <= 0 else mini(fps_limit, MENU_FPS))
+
+
+const MENU_FPS := 60
 
 
 ## The 3D drawing settings alone (a scene started on its own, without the title screen).
@@ -145,4 +159,19 @@ static func apply_rendering(tree: SceneTree) -> void:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = 1.0
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
-	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][quality], true)
+	RenderingServer.directional_shadow_atlas_set_size(SHADOW_ATLAS[quality], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(SHADOW_FILTER[quality] as RenderingServer.ShadowQuality)
+
+
+## What each quality draws, weighed on an integrated GPU (Intel Arc 140V, 1080p, FSR 2 at 88%;
+## tools/perf_probe.gd --ab, the change switched on and off every two seconds in one run,
+## 2026-12-02). GPU time a frame each cost: contact shade (SSAO) 3.1 ms; the sun's shadows
+## 4.0 ms, of which its soft filter at "high" 1.9 ms over "low" and the 4096 atlas 0.9 ms over
+## 2048. High kept the look and came to 60 fps; medium and low give up the most for the least seen.
+const SHADOW_FILTER: Array[int] = [1, 2, 3]
+const SHADOW_ATLAS: Array[int] = [1024, 2048, 2048]
+
+
+## Contact shade (SSAO) in the parks at this quality.
+static func contact_shade() -> bool:
+	return quality >= 2

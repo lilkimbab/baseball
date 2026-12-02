@@ -12,7 +12,7 @@ enum Phase { IDLE, LOAD, SWING, FINISH }
 ## Typical time from release to the plate, used to time the stride before the pitch is thrown.
 const NOMINAL_FLIGHT := 0.44
 const LOAD_BLEND := 0.25
-const RETURN_BLEND := 0.7
+const RETURN_BLEND := 0.95
 const FINISH_HOLD := 0.35
 ## The waiting motion. The recorded swings start well before the stride, and that stretch is
 ## not a stance: in many of them the hitter is still settling, rocking, waving the bat or
@@ -27,6 +27,16 @@ const IDLE_BAT := 0.06
 const IDLE_FEET := 0.01
 const IDLE_MOST := 0.4
 const IDLE_PERIOD := 2.6
+## On the way back from the finish the hands and the bat come down in front of him and up
+## again (blend_turning): how far down and how far out in front at the middle (m), and how much
+## of that the elbows follow. Straight from the finish to the stance the bat went across his
+## face at the height of his helmet (the user, 2026-12-02).
+const RETURN_DROP := 0.38
+const RETURN_OUT := 0.2
+const ELBOWS_FOLLOW := 0.5
+## The upper body's joints: back from the finish they turn with the chest (blend_turning).
+const UPPER: Array[StringName] = [&"ThoraxTop", &"ThoraxRight", &"RightUpperArm", &"RightLowerArm", &"RightHand", &"RightHandTip",
+	&"LeftUpperArm", &"LeftLowerArm", &"LeftHand", &"LeftHandTip", &"BatGrip", &"BatSweetSpot"]
 ## Joints watched for stillness.
 const STILL_JOINTS: Array[StringName] = [&"ThoraxTop", &"BatGrip", &"BatSweetSpot", &"LeftFoot", &"RightFoot"]
 
@@ -53,6 +63,12 @@ var _held := 0.0
 var _from: Dictionary[StringName, Vector3] = {}
 var _blend := 1.0
 var _blend_length := 0.1
+## The blend under way is the way back from the finish (blend_turning).
+var _turning := false
+## How far the chest turns from the stance to the finish (radians, the way it turns): the way
+## back is the same turn undone. (More than half a turn in some swings: taken the short way
+## round he came back through facing the catcher.)
+var swing_turn := 0.0
 ## The clip blended toward and how far (0 none, 1 all of it).
 var _other: JointClip
 var _other_weight := 0.0
@@ -66,6 +82,12 @@ func _init(source: JointClip) -> void:
 	finish = clip.event(&"finish", clip.duration)
 	_idle_length = maxf(stride - 0.05, 0.05)
 	_find_stance()
+	var steps := 60
+	var last := _chest_heading(clip.sample(set_time))
+	for i: int in range(1, steps + 1):
+		var now := _chest_heading(clip.sample(lerpf(set_time, finish, float(i) / steps)))
+		swing_turn += angle_difference(last, now)
+		last = now
 
 
 ## The stillest moment before the stride (joint movement summed over a fifth of a second,
@@ -224,7 +246,7 @@ func advance(delta: float) -> void:
 			if _time >= finish:
 				_held += delta
 				if _held >= FINISH_HOLD:
-					_start_blend(RETURN_BLEND)
+					_start_blend(RETURN_BLEND, true)
 					phase = Phase.IDLE
 
 
@@ -233,8 +255,56 @@ func frame() -> Dictionary[StringName, Vector3]:
 	if _other != null and _other_weight > 0.0 and (phase == Phase.SWING or phase == Phase.FINISH):
 		pose = JointClip.blend(pose, _other.sample(_other_time(_time)), _other_weight)
 	if _blend < 1.0:
-		pose = JointClip.blend(_from, pose, smoothstep(0.0, 1.0, _blend))
+		var w := smoothstep(0.0, 1.0, _blend)
+		pose = blend_turning(_from, pose, w, -swing_turn) if _turning else JointClip.blend(_from, pose, w)
 	return pose
+
+
+## A mix of two poses in which the upper body turns between them about the foot of the spine —
+## its shape mixed as seen from the chest, the chest's heading turned — rather than each joint
+## going in a straight line: back from the finish (the chest turned to the pitcher, the bat
+## round the far shoulder) straight lines drew the shoulders in, bent him over and swept his
+## hands and the bat across his head (the user, 2026-12-02: "at the end, after he hits, he
+## twists his body grotesquely coming back").
+## The legs go straight, as before: the feet stay where they are.
+## `around`: about how far the chest should turn on the way (radians, signed); the way round
+## nearest it is taken (by default the shorter).
+static func blend_turning(from: Dictionary[StringName, Vector3], to: Dictionary[StringName, Vector3], weight: float, around: float = 0.0) -> Dictionary[StringName, Vector3]:
+	var out := JointClip.blend(from, to, weight)
+	for joint: StringName in [&"ThoraxBottom", &"RightUpperArm", &"LeftUpperArm"]:
+		if not from.has(joint) or not to.has(joint):
+			return out
+	var turn_from := _chest_heading(from)
+	var turn_to := _chest_heading(to)
+	var way := angle_difference(turn_from, turn_to)
+	for other: float in [way + TAU, way - TAU]:
+		if absf(other - around) < absf(way - around):
+			way = other
+	var turn := turn_from + way * weight
+	var base_from: Vector3 = from[&"ThoraxBottom"]
+	var base_to: Vector3 = to[&"ThoraxBottom"]
+	var base := base_from.lerp(base_to, weight)
+	# (In front of the chest is -z once its turn is taken off: the shoulders' line along +x.)
+	var dip := sin(PI * weight) * Vector3(0.0, -RETURN_DROP, -RETURN_OUT)
+	for joint: StringName in UPPER:
+		if not from.has(joint) or not to.has(joint):
+			continue
+		var a := (from[joint] - base_from).rotated(Vector3.UP, -turn_from)
+		var b := (to[joint] - base_to).rotated(Vector3.UP, -turn_to)
+		var local := a.lerp(b, weight)
+		var name := String(joint)
+		if name.ends_with("Hand") or name.ends_with("HandTip") or name.begins_with("Bat"):
+			local += dip
+		elif name.ends_with("LowerArm"):
+			local += dip * ELBOWS_FOLLOW
+		out[joint] = base + local.rotated(Vector3.UP, turn)
+	return out
+
+
+## Which way the chest faces: the turn of the line across the shoulders (as Puppet reads it).
+static func _chest_heading(pose: Dictionary[StringName, Vector3]) -> float:
+	var across: Vector3 = pose[&"RightUpperArm"] - pose[&"LeftUpperArm"]
+	return atan2(-across.z, across.x)
 
 
 ## How strongly the hands should be drawn toward the point the batter swings at: nothing
@@ -253,10 +323,11 @@ func clip_time() -> float:
 	return _idle_time() if phase == Phase.IDLE else _time
 
 
-func _start_blend(seconds: float) -> void:
+func _start_blend(seconds: float, turning: bool = false) -> void:
 	_from = frame()
 	_blend = 0.0
 	_blend_length = seconds
+	_turning = turning
 
 
 func _idle_time() -> float:

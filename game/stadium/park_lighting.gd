@@ -250,7 +250,9 @@ func _environment() -> Environment:
 	# the picture is not pushed (the reference is muted, not saturated).
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.12 if time == &"day" or indoor() else 1.3
-	env.ssao_enabled = true
+	# (Not at medium and low quality: the costliest thing on the screen, 3 ms a frame on an
+	# integrated GPU; Settings.contact_shade.)
+	env.ssao_enabled = Settings.contact_shade()
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 2.0
 	# Fine contact shade (under the cap brim, in the folds, between the arm and the body), a

@@ -119,6 +119,7 @@ func _process(delta: float) -> void:
 			# Covered, and drawn at least once: change now (this is where it stops a moment).
 			if _frames >= 2:
 				get_tree().paused = false
+				Settings.cap_frames(not is_menu(_target))
 				get_tree().change_scene_to_file(_target)
 				_stage = 2
 				_clock = 0.0

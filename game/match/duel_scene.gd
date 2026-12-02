@@ -498,7 +498,9 @@ static func gauge_accuracy(at: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	var t := FrameProbe.now()
 	step(delta)
+	FrameProbe.add(&"step", t)
 
 
 ## Advances the duel by one physics tick. Public so tests and tools can drive the scene
@@ -516,8 +518,10 @@ func step(delta: float) -> void:
 	match state:
 		State.PRE_PITCH:
 			if not human_pitches() and state_time >= AI_PITCH_DELAY:
+				var t := FrameProbe.now()
 				decision = _ai_pitch_decision()
 				_begin_windup()
+				FrameProbe.add(&"step_ai_pitch", t)
 		State.CHARGE:
 			ring += delta / gauge_time
 			# He reaches his full speed as the ring reaches the circle.
@@ -532,7 +536,9 @@ func step(delta: float) -> void:
 				_load_started = true
 				swing_motion.begin_load()
 			if _pitch_clock >= release_time():
+				var t := FrameProbe.now()
 				_release()
+				FrameProbe.add(&"step_release", t)
 		State.LIVE:
 			for i: int in roundi(delta / TICK):
 				duel.tick(TICK)
@@ -542,13 +548,17 @@ func step(delta: float) -> void:
 			var following := duel.phase == PitchDuel.Phase.IN_PLAY and state_time > MAX_FOLLOW_TIME
 			var hit := duel.phase == PitchDuel.Phase.IN_PLAY and _finish_on_contact()
 			if duel.is_over() or following or hit:
+				var t := FrameProbe.now()
 				_finish_pitch()
+				FrameProbe.add(&"step_finish_pitch", t)
 		State.RESULT:
 			var hold := 2.6 if duel.result == PitchDuel.Result.HOME_RUN else 1.5
 			hold = maxf(hold, result_hold())
 			_result_tick(delta)
 			if state_time >= hold:
+				var t := FrameProbe.now()
 				_after_result()
+				FrameProbe.add(&"step_after_result", t)
 
 
 ## How long the result stays (a game's walk to first is longer: MatchScene).
@@ -651,12 +661,20 @@ func _show_aim_props() -> void:
 ## Updates everything that is only for show: poses, ball, camera, HUD.
 func refresh(delta: float) -> void:
 	_frame_time = delta
+	var t := FrameProbe.now()
 	_update_pointer()
 	_update_preview()
 	_show_aim_props()
+	FrameProbe.add(&"aim", t)
+	t = FrameProbe.now()
 	_pose_players()
+	FrameProbe.add(&"pose_players", t)
+	t = FrameProbe.now()
 	_show_ball()
+	FrameProbe.add(&"ball", t)
+	t = FrameProbe.now()
 	_move_camera(delta)
+	FrameProbe.add(&"camera", t)
 	hud.queue_redraw()
 
 

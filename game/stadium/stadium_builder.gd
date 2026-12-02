@@ -691,7 +691,10 @@ func _build_stands() -> void:
 	seat_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	seat_material.albedo_texture = seat_picture()
 	seat_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_node(seats.commit(), seat_material, "Seats")
+	# The seats throw no shadow of their own (the stands' concrete and roofs do): rows of chairs
+	# shading the rows behind them were not to be seen from the field, and drawing them into the
+	# sun's shadow maps cost half a millisecond a frame on an integrated GPU (2026-12-02).
+	_node(seats.commit(), seat_material, "Seats").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	steps.generate_normals()
 	var step_material := _material(Color.WHITE, 0.9)
 	step_material.vertex_color_use_as_albedo = true

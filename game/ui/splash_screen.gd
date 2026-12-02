@@ -179,7 +179,7 @@ func _notice(view: Vector2, k: float, a: float) -> void:
 	var mid := view * 0.5
 	var heading := UiTheme.display(800)
 	var body := UiTheme.font(600)
-	var rows: Array = [["floppy-disk", "자동 저장", "리그 · 전설의 시작 진행 상황 자동 저장  ·  저장 중에는 게임을 끄지 마세요"],
+	var rows: Array = [["floppy-disk", "자동 저장", "리그 · 커리어 진행 상황 자동 저장  ·  저장 중에는 게임을 끄지 마세요"],
 		["speaker-high", "소리", "헤드폰 사용 권장"]]
 	var widest := 0.0
 	for row: Array in rows:

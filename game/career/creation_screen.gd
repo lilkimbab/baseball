@@ -166,7 +166,7 @@ func build() -> void:
 	# 2026-12-01).
 	_start_why = UiKit.label("", 16, UiTheme.ORANGE, 600)
 	where.body.add_child(_start_why)
-	_start = UiKit.button("전설의 시작", begin, "play", "primary")
+	_start = UiKit.button("커리어 시작", begin, "play", "primary")
 	_start.add_theme_font_size_override("font_size", 26)
 	where.body.add_child(_start)
 	_update_start()

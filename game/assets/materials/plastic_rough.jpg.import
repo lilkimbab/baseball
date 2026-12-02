@@ -3,25 +3,26 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cify8fhmkwmmm"
-path="res://.godot/imported/plastic_rough.jpg-f795cd5d8d4c935bc8c18a4fd6dcb7ab.ctex"
+path.s3tc="res://.godot/imported/plastic_rough.jpg-f795cd5d8d4c935bc8c18a4fd6dcb7ab.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/materials/plastic_rough.jpg"
-dest_files=["res://.godot/imported/plastic_rough.jpg-f795cd5d8d4c935bc8c18a4fd6dcb7ab.ctex"]
+dest_files=["res://.godot/imported/plastic_rough.jpg-f795cd5d8d4c935bc8c18a4fd6dcb7ab.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

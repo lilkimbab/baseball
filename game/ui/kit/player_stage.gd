@@ -8,6 +8,9 @@ extends SubViewportContainer
 ## top of the shoulders, as the reference games' lists show a player), or a poster's (head to
 ## belt, from a little below, for the home's match-day poster: ArtLook).
 enum Framing { FULL, BUST, HEAD, POSTER }
+## A headshot's reach above the head bone (to the top of a cap) and below the neck bone (m).
+const HEAD_TOP := 0.25
+const NECK_BELOW := 0.04
 
 var framing: Framing = Framing.FULL
 var turning := true
@@ -198,8 +201,7 @@ func _frame(height: float) -> void:
 		_camera.look_at_from_position(Vector3(0.0, height * 0.5, 4.9), Vector3(0.0, height * 0.5, 0.0))
 		return
 	if framing == Framing.HEAD:
-		_camera.fov = 16.0
-		_camera.look_at_from_position(Vector3(0.0, height - 0.1, 1.45), Vector3(0.0, height - 0.15, 0.0))
+		_frame_head(height)
 	elif framing == Framing.POSTER:
 		_camera.fov = 18.5
 		_camera.look_at_from_position(Vector3(0.0, height * 0.74, 2.9), Vector3(0.0, height * 0.8, 0.0))
@@ -211,10 +213,32 @@ func _frame(height: float) -> void:
 		_camera.look_at_from_position(Vector3(0.0, height * 0.56, 4.6), Vector3(0.0, height * 0.52, 0.0))
 
 
+## A headshot: from the foot of his neck to the top of his cap, by where his head and neck are
+## (the user, 2026-12-02: by a height, a tall man's picture showed his neck and a short one's
+## his face alone — a head does not grow with the body). Before his skeleton is posed, by his
+## height.
+func _frame_head(height: float) -> void:
+	_camera.fov = 16.0
+	var head := _puppet.bone_world(&"Head") if _puppet != null else Vector3.ZERO
+	var neck := _puppet.bone_world(&"Neck") if _puppet != null else Vector3.ZERO
+	if head.y < 1.0 or neck.y < 0.9 or head.y <= neck.y:
+		if height > 0.0:
+			_camera.look_at_from_position(Vector3(0.0, height - 0.1, 1.45), Vector3(0.0, height - 0.15, 0.0))
+		return
+	var top := head.y + HEAD_TOP
+	var bottom := neck.y - NECK_BELOW
+	var middle := Vector3(head.x, (top + bottom) * 0.5, head.z)
+	var away := (top - bottom) * 1.08 * 0.5 / tan(deg_to_rad(_camera.fov * 0.5))
+	_camera.look_at_from_position(middle + Vector3(0.0, 0.02, away), middle)
+
+
 func _process(delta: float) -> void:
 	if _puppet == null:
 		return
 	_clock += delta
+	# (A headshot follows his head as he settles into the pose.)
+	if framing == Framing.HEAD and not pitching and not swinging:
+		_frame_head(0.0)
 	if pitching and _pitch != null:
 		_pitch_pose()
 		return

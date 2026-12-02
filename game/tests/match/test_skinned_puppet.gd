@@ -84,10 +84,19 @@ func test_team_colours_are_applied_to_the_uniform() -> void:
 	var textured := {}
 	for mesh: MeshInstance3D in puppet.find_children("*", "MeshInstance3D", true, false):
 		for surface: int in mesh.mesh.get_surface_count():
+			var source := mesh.mesh.surface_get_material(surface).resource_name
+			var cloth := mesh.get_surface_override_material(surface) as ShaderMaterial
+			if cloth != null and cloth.shader == SkinnedPuppet.GARMENT_SHADER:
+				textured[source] = cloth.get_shader_parameter(&"art") != null and cloth.get_shader_parameter(&"relief") != null
+				continue
+			if cloth != null and cloth.shader == SkinnedPuppet.BELT_SHADER:
+				# A leather belt with the trousers' loops over it.
+				plain[source] = cloth.get_shader_parameter(&"leather")
+				assert_eq(cloth.get_shader_parameter(&"cloth"), puppet.uniform.pants, "the loops in the trousers' cloth")
+				continue
 			var material := mesh.get_surface_override_material(surface) as StandardMaterial3D
 			if material == null:
 				continue
-			var source := mesh.mesh.surface_get_material(surface).resource_name
 			plain[source] = material.albedo_color
 			textured[source] = material.albedo_texture != null
 	assert_eq(plain["Cap"], Color(0.8, 0.1, 0.1))

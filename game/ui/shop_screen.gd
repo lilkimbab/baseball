@@ -32,6 +32,8 @@ const FUNDS_PRICES: Array[int] = [FUNDS_PRICE, 550, 1300, 0]
 ## The product picked (its base id) and the grade shown.
 static var picked := ""
 static var picked_grade := 0
+## A grade was just picked: the showcase goes in close on it for a moment (a bat's barrel).
+static var glance := false
 
 var message := ""
 var _rules: CareerRules
@@ -99,7 +101,7 @@ func problem(item: Dictionary, with_money: bool = false) -> String:
 		return "포인트 부족" if Profile.points < int(item["price"]) else ""
 	var c := CareerSession.career
 	if CareerSession.career_season == null or c == null:
-		return "전설의 시작 진행 중에만 구매 가능"
+		return "커리어 진행 중에만 구매 가능"
 	var pitching := str(item.get("field", "")) == "pitching"
 	if pitching != c.is_pitcher():
 		return "투수 전용" if pitching else "타자 전용"
@@ -194,7 +196,7 @@ const MODELS := {"가벼운 배트": "light_bat", "묵직한 배트": "heavy_bat
 	"투수 글러브": "pitcher_glove", "로진백": "rosin"}
 const KIND_COLOURS := {"장비": Color(0.95, 0.55, 0.12), "훈련": Color(0.2, 0.78, 0.42), "구단": Color(1.0, 0.78, 0.25)}
 
-## Which side of the shop is open: what is bought for the 전설의 시작 player (&"player": gear and
+## Which side of the shop is open: what is bought for the career's player (&"player": gear and
 ## training) or for the league club (&"club": its funds). The points are one purse for every
 ## mode; what each item goes to was not said anywhere (the user, 2026-12-01: "I can't tell
 ## whether what I buy applies to the league or to my legend"). Entering from a mode opens its
@@ -287,14 +289,17 @@ func _build_catalogue() -> void:
 	row.add_child(left)
 	var mine := receiver(&"player")
 	var ours := receiver(&"club")
-	left.add_child(UiKit.segmented(["player", "club"], ["내 선수" + (" · " + mine if mine != "" else ""), "내 구단" + (" · " + ours if ours != "" else "")], String(side_now), func(id: String) -> void:
+	# The two sides by the mode each goes to, and whom (the user, 2026-12-02: "my player" and "my
+	# club" read oddly).
+	left.add_child(UiKit.segmented(["player", "club"], ["커리어" + (" · " + mine if mine != "" else ""), "리그" + (" · " + ours if ours != "" else "")], String(side_now), func(id: String) -> void:
 		destination = StringName(id)
 		picked = ""
 		picked_grade = 0
 		message = ""
 		refresh()))
 	var who := mine if side_now == &"player" else ours
-	left.add_child(UiKit.label(("적용 대상  %s" % who) if who != "" else "적용 대상 없음", 16, UiTheme.DIM, 600))
+	if who == "":
+		left.add_child(UiKit.label("진행 중인 커리어 없음" if side_now == &"player" else "진행 중인 리그 없음", 16, UiTheme.DIM, 600))
 	left.add_child(UiKit.spacer(0.0, 6.0))
 	var scroll := UiKit.scroll()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -302,14 +307,14 @@ func _build_catalogue() -> void:
 	var rows := UiKit.vbox(0)
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(rows)
-	if side_now == &"club" and families.has("club"):
-		for item: Dictionary in families["club"]:
-			rows.add_child(_catalogue_row(item, [item], picked == "club" and picked_grade == int(item["grade"]), str(item["name"])))
-	else:
-		for base: String in families:
-			var family: Array = families[base]
-			var shown: Dictionary = family[opening_grade(family)]
-			rows.add_child(_catalogue_row(shown, family, base == picked, str(shown["base_name"])))
+	# Each product once, at the grade it opens at — the one picked at the grade chosen on the
+	# right, so its row, the price and what it is bought for name the same grade (the row had
+	# kept the opening grade's price: ui.md, 2026-12-02). The club's funds too: one product, its
+	# grades chosen in one place, under the product, as the gear's are.
+	for base: String in families:
+		var family: Array = families[base]
+		var shown: Dictionary = family[clampi(picked_grade, 0, family.size() - 1)] if base == picked else family[opening_grade(family)]
+		rows.add_child(_catalogue_row(shown, family, base == picked, str(shown["base_name"])))
 	# The product.
 	var right := UiKit.vbox(10)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -329,6 +334,9 @@ func _build_catalogue() -> void:
 	stage.pull_back(1.12)
 	stage.show_item(model_of(chosen), int(chosen.get("grade", 0)))
 	holder.add_child(stage)
+	if glance and model_of(chosen).ends_with("bat"):
+		stage.glance_close()
+	glance = false
 	# The finishes.
 	var samples := UiKit.hbox(10)
 	samples.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -349,7 +357,20 @@ func _build_catalogue() -> void:
 	tag.add_child(UiKit.latin(str({"장비": "GEAR", "훈련": "TRAINING", "구단": "CLUB"}[chosen["kind"]]), 16, UiTheme.DIM, true))
 	words.add_child(UiKit.heading(str(chosen["name"]), 38))
 	var gain := gear_gain(chosen)
-	if not gain.is_empty() and owned_grade(str(chosen["base_name"])) < int(chosen["grade"]):
+	if str(chosen["kind"]) == "구단":
+		# What is given and what comes for it, on one line (ui.md: "points used → the club's points").
+		var trade := UiKit.hbox(14)
+		words.add_child(trade)
+		if int(chosen["grade"]) != SIGNATURE:
+			trade.add_child(UiKit.number("%d P" % int(chosen["price"]), 30, UiTheme.INK))
+			trade.add_child(UiKit.label("사용", 20, UiTheme.DIM, 600))
+			trade.add_child(UiKit.label("→", 24, UiTheme.DIM, 600))
+		trade.add_child(UiKit.label("구단 포인트", 24, UiTheme.INK, 700))
+		trade.add_child(UiKit.number("+%d" % int(chosen["funds"]), 34, UiTheme.GREEN))
+		var s := LeagueSession.season
+		if s != null and s.club != null:
+			words.add_child(UiKit.label("%d → %d" % [s.club.points, s.club.points + int(chosen["funds"])], 18, UiTheme.DIM, 600))
+	elif not gain.is_empty() and owned_grade(str(chosen["base_name"])) < int(chosen["grade"]):
 		words.add_child(_gain_bar(str(chosen["effect"]).get_slice(" +", 0), float(gain[0]), float(gain[1])))
 	else:
 		words.add_child(UiKit.label(_change_line(chosen), 22, UiTheme.GREEN, 700))
@@ -368,12 +389,18 @@ func _build_catalogue() -> void:
 		price.add_child(UiKit.label("보유 %d" % Profile.points, 16, UiTheme.DIM, 600))
 	else:
 		price.add_child(UiKit.label("업적 보상", 22, UiTheme.ACCENT, 700))
-	var b := UiKit.button("구매" if int(chosen["grade"]) != SIGNATURE else "받기", func() -> void:
+	# The way to buy it: a light, matte price tag (the gold is the price's own), and beside it who
+	# gets it (ui.md, 2026-12-02).
+	var b := TicketButton.make("구매" if int(chosen["grade"]) != SIGNATURE else "받기", func() -> void:
 		message = buy(str(chosen["id"]))
-		refresh(), "shopping-cart", "gold", 320.0)
-	b.add_theme_font_size_override("font_size", 28)
+		refresh(), 320.0, "shopping-cart")
 	b.disabled = why != ""
 	buy_box.add_child(b)
+	var to := receiver(side_now)
+	if to != "":
+		var who_line := UiKit.label(("받는 선수  %s" if side_now == &"player" else "받는 구단  %s") % to, 16, UiTheme.DIM, 500)
+		who_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		buy_box.add_child(who_line)
 	# Gear for the career's player may be paid from his own money instead (CareerMoney).
 	if str(chosen["id"]).begins_with("gear:") and int(chosen["grade"]) != SIGNATURE and CareerSession.career_season != null and CareerSession.career != null:
 		var with_money := problem(chosen, true)
@@ -454,12 +481,14 @@ func _catalogue_row(item: Dictionary, family: Array, on: bool, title: String) ->
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var box := StyleBoxFlat.new()
-		box.bg_color = Color(tint, 0.16) if on else Color(1, 1, 1, 0.05 if state.begins_with("hover") else 0.0)
+		# (The one picked in a neutral light, its edge white: the shop's colour, the grades' and
+		# the price's gold had all been on the list at once — ui.md, 2026-12-02.)
+		box.bg_color = Color(1, 1, 1, 0.09) if on else Color(1, 1, 1, 0.05 if state.begins_with("hover") else 0.0)
 		box.border_width_bottom = 1
 		box.border_color = Color(1, 1, 1, 0.08)
 		if on:
 			box.border_width_left = 4
-			box.border_color = tint
+			box.border_color = Color(1, 1, 1, 0.9)
 		if state == "focus":
 			box.bg_color = Color(0, 0, 0, 0)
 			box.border_width_left = 0
@@ -467,8 +496,10 @@ func _catalogue_row(item: Dictionary, family: Array, on: bool, title: String) ->
 		b.add_theme_stylebox_override(state, box)
 	var grade := int(item["grade"])
 	b.pressed.connect(func() -> void:
+		# (Picked again, it keeps the grade chosen.)
+		if picked != str(item["base"]):
+			picked_grade = opening_grade(family)
 		picked = str(item["base"])
-		picked_grade = grade if str(item["base"]) == "club" else opening_grade(family)
 		message = ""
 		refresh())
 	var line := UiKit.hbox(12)
@@ -491,11 +522,18 @@ func _catalogue_row(item: Dictionary, family: Array, on: bool, title: String) ->
 	top.add_child(UiKit.heading(title, 21))
 	var had := owned_grade(str(item.get("base_name", ""))) if str(item["kind"]) == "장비" else -1
 	if had >= 0:
-		top.add_child(UiKit.latin(GRADE_LATIN[had], 13, ProductStage.GRADE_RINGS[had], true))
+		top.add_child(UiKit.label("%s 보유" % GRADES[had], 13, UiTheme.DIM, 600))
 	words.add_child(UiKit.label(_change_line(item), 16, UiTheme.GREEN, 600))
+	# The grade this row's price is for, over the price.
+	var price_col := UiKit.vbox(-2)
+	price_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(price_col)
+	var grade_tag := UiKit.latin(GRADE_LATIN[grade], 12, UiTheme.DIM, true)
+	grade_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	price_col.add_child(grade_tag)
 	var price := UiKit.hbox(6)
-	price.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	line.add_child(price)
+	price.alignment = BoxContainer.ALIGNMENT_END
+	price_col.add_child(price)
 	if grade != SIGNATURE:
 		price.add_child(GradeCoin.make("P", 20.0))
 		price.add_child(UiKit.number("%d" % int(item["price"]), 24, UiTheme.ACCENT if Profile.points >= int(item["price"]) else UiTheme.DIM))
@@ -525,6 +563,7 @@ func _finish_sample(grade: int, on: bool, held: bool) -> Button:
 			box.set_border_width_all(0)
 		b.add_theme_stylebox_override(state, box)
 	b.pressed.connect(func() -> void:
+		glance = picked_grade != grade
 		picked_grade = grade
 		message = ""
 		refresh())

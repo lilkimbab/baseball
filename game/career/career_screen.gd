@@ -23,7 +23,7 @@ var _pitch_against: StringName = &""
 
 
 func setup() -> void:
-	heading = "전설의 시작"
+	heading = "커리어"
 	heading_latin = "CAREER"
 	vantage = &"field"
 	dock_id = "career"
@@ -64,7 +64,7 @@ func build() -> void:
 		var row := UiKit.hbox(20)
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content.add_child(row)
-		var p := panel("전설의 시작", "user-circle", row, 0.0, "CAREER")
+		var p := panel("커리어", "user-circle", row, 0.0, "CAREER")
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if cs != null:
 			p.body.add_child(UiKit.heading("%s 은퇴" % cs.career.player.name, 26, UiTheme.ACCENT))
@@ -1271,7 +1271,7 @@ func _build_futures_table(cs: CareerSeason, parent: Control) -> void:
 func play_on_screen() -> void:
 	var cs := CareerSession.career_season
 	var g := cs.club_game()
-	var info := {"title": "전설의 시작 · %s" % cs.career.player.name}
+	var info := {"title": "커리어 · %s" % cs.career.player.name}
 	if g != null:
 		info["away"] = cs.side_team(g.away)
 		info["home"] = cs.side_team(g.home)

@@ -60,6 +60,19 @@ static func load_file(path: String, preset: String = "") -> LeagueEnv:
 
 
 static func load_overall(path: String = OVR_PATH) -> Overall:
+	# Read once: lists and cards ask for it for every man they show, every frame (the line-ups
+	# before the first pitch read and parsed the file a dozen times a frame: 27 ms).
+	if _overall.has(path):
+		return _overall[path]
+	var ovr := _read_overall(path)
+	_overall[path] = ovr
+	return ovr
+
+
+static var _overall: Dictionary[String, Overall] = {}
+
+
+static func _read_overall(path: String) -> Overall:
 	var root := JsonIO.read_object(path)
 	var ovr := Overall.new()
 	var positions: Dictionary = root.get("positions", {})

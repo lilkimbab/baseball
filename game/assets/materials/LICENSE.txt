@@ -3,6 +3,8 @@ Surface textures: ambientCG (ambientcg.com), Creative Commons CC0 1.0.
   plastic Plastic010, metal PaintedMetal004, fence Fence007A; building fronts Facade018A,
   Facade006, Facade019A, Facade013, Facade005 and (lit windows at night) Facade011; containers
   CorrugatedSteel007A; forested hills Ground068; Bricks105, Rock064,
-  sand Ground054, Asphalt033.
+  sand Ground054, Asphalt033; the paper of the home's ticket button Paper001.
 Skies (../sky): Poly Haven (polyhaven.com), CC0: kloofendal_48d_partly_cloudy_puresky (day),
   kloppenheim_06_puresky (dusk), kloppenheim_02_puresky (night).
+Cloth (knit_*, twill_*): Poly Haven (polyhaven.com), CC0: cotton_jersey (the uniform's knit),
+  denim_fabric_03 (the twill of its lettering).

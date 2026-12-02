@@ -28,7 +28,7 @@ var detail := false
 var _ovr: Overall
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene.game == null:
 		return
 	# Before the first pitch the broadcast has the screen (the match-up, the line-ups): no

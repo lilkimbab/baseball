@@ -20,7 +20,7 @@ const BOTTOM := AT.y + HEIGHT + 4.0 + STRIP
 var scene: MatchScene
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene.game == null or HudCanvas.look != &"classic":
 		return
 	if scene.pregame_showing() or scene.post_game_showing():

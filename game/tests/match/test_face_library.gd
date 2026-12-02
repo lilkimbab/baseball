@@ -77,3 +77,26 @@ func test_the_face_group_is_kept_in_the_roster_file() -> void:
 	p.face_group = "white"
 	var back := RosterIO.player_from(RosterIO.player_to(p, true))
 	assert_eq(back.face_group, "white")
+
+
+func test_men_who_chose_nothing_wear_their_beards_and_hair_differently() -> void:
+	# (The user, 2026-12-02: "the faces all look alike — beards, the length of the hair".)
+	var beards := {}
+	var clean := 0
+	var reaches: Array[float] = []
+	for i: int in 300:
+		var p := Player.new()
+		p.id = "k%04d" % i
+		var g := PlayerLooks.drawn(p)
+		beards[int(g["beard"])] = true
+		if int(g["beard"]) == 0:
+			clean += 1
+		reaches.append(float(g["reach"]))
+		assert_between(float(g["stubble"]), 0.0, 1.0)
+	assert_gte(beards.size(), 4, "several kinds of beard")
+	assert_between(clean, 150, 240, "most Korean players clean-shaven")
+	reaches.sort()
+	assert_lt(reaches[30], 0.2, "some with the hair cut close")
+	assert_gt(reaches[270], 0.75, "some with it grown down")
+	var again := PlayerLooks.drawn(Player.new())
+	assert_eq(again, PlayerLooks.drawn(Player.new()), "the same man always the same")

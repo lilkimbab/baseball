@@ -16,7 +16,7 @@ var _ovr: Overall
 ## As a broadcast's game cast (the user, 2026-11-23: "crude, all text"): the clubs in their own
 ## colours, the bases and the count as lamps, the man at bat against the man on the mound as the
 ## card in the middle, the last play big, and only the last few plays in short lines.
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene.game == null or scene.game.over or not scene.board_visible():
 		return
 	begin()

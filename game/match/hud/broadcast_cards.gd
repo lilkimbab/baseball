@@ -10,7 +10,7 @@ const SLIDE := 0.25
 var scene: MatchScene
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene.game == null or scene.broadcast.current == null:
 		return
 	if scene.pause_menu.visible or scene.menu.visible:
@@ -52,6 +52,39 @@ func _draw() -> void:
 			keycaps(Vector2(view.x - 260.0, view.y - 28.0), "Space 건너뛰기", 240.0, 15)
 		else:
 			keycaps(Vector2(0.0, view.y - BottomBar.HEIGHT - 34.0), "Space 건너뛰기", view.x, 15)
+
+
+## The cards' lettering rendered ahead (HudCanvas.warm), behind the loading screen: the clubs'
+## names, every man's name and the figures, at the sizes the cards set them in.
+static func warm_for(game: GameState) -> void:
+	var t0 := Time.get_ticks_msec()
+	var names := PackedStringArray(["선발 라인업", "선발 투수", "투수 교체", "오늘의 선발 라인업", "좌투", "우투", "좌타", "우타", "양타"])
+	for side: int in 2:
+		var team := game.teams[side]
+		names.append(team.name)
+		for p: Player in team.players.values():
+			names.append(p.name)
+	for k: Position.Kind in Position.Kind.values():
+		names.append(Position.name_of(k))
+	for weight: int in [500, 600, 700, 800]:
+		var face := HudCanvas.hud_face(weight)
+		for line: String in names:
+			for size: int in [14, 17, 19, 21, 24, 26, 36, 46]:
+				HudCanvas.warm(face, line, size)
+	# The line-up's own faces (_order).
+	names.append("타순")
+	for bold: bool in [false, true]:
+		for line: String in names:
+			for size: int in [23, 30, 34]:
+				HudCanvas.warm(name_face(bold), line, size)
+	for size: int in [22, 28, 34]:
+		HudCanvas.warm(code_face(), "0123456789PC1B2B3BSSLFCFRFDH", size)
+	var digits := "0123456789.-:%VSNo"
+	for slanted: bool in [true, false]:
+		var figures := HudCanvas.hud_figures(true, slanted)
+		for size: int in [22, 24, 26, 30, 52, 64, 220]:
+			HudCanvas.warm(figures, digits, size)
+	print("broadcast_cards: lettering warmed in %d ms" % (Time.get_ticks_msec() - t0))
 
 
 ## Before the first pitch: the two clubs, their records and the park.
@@ -99,15 +132,37 @@ func _person(id: String, side: int, label: String, a: float) -> void:
 
 
 ## A club's line-up before the first pitch, as a broadcast shows it (the user: "like the KBO's
-## broadcasts, the players on the shape of a ballpark, in order"; and "less empty, more to look
-## at"): a header in the club's colour with the opponent; a ballpark on the left where the men
-## come out to their places one after another in batting order — face, name, position, number
-## in the order — the designated hitter beside the plate and the starting pitcher last; on the
-## right the man just announced on a card (face, number, what he plays, four figures of his
-## season) and under it the batting order filling in line by line.
-const ORDER_STEP := 0.6
-const TAG := Vector2(236.0, 60.0)
-const BATS := {&"L": "좌타", &"R": "우타", &"S": "양타"}
+## broadcasts, the players on the shape of a ballpark, in order"; ui.md, 2026-12-02: the map
+## says where each man stands, the table where he bats, and only the man being introduced is lit
+## in both): the park drawn from above to its own fences, each fielder's place and name on it;
+## the batting order whole from the first moment on the right; the starting pitcher along the
+## foot. The men are lit one after another in batting order, the pitcher last, and the whole
+## line-up is then held still for its last two seconds.
+const ORDER_STEP := 0.47
+const ORDER_FROM := 0.35
+## Where each fielder stands (field metres: x toward first base, y out toward centre field); the
+## outfielders by their share of the fence's distance at their bearing.
+const STANDS := {Position.Kind.P: Vector2(0.0, 18.4), Position.Kind.C: Vector2(0.0, -2.6), Position.Kind.B1: Vector2(17.5, 25.0),
+	Position.Kind.B2: Vector2(9.0, 37.0), Position.Kind.SS: Vector2(-9.0, 37.0), Position.Kind.B3: Vector2(-17.5, 25.0)}
+const OUT_BEARING := {Position.Kind.LF: -27.0, Position.Kind.CF: 0.0, Position.Kind.RF: 27.0}
+const TAG_H := 46.0
+
+static var _name_faces: Dictionary = {}
+
+
+## The faces of the line-up (ui.md): the men's names in S-Core Dream (medium, the one introduced
+## bold), the order and the places in Barlow Condensed; the clubs' names stay the HUD's own.
+static func name_face(bold: bool) -> Font:
+	var key := "bold" if bold else "medium"
+	if not _name_faces.has(key):
+		var path := "res://ui/fonts/SCoreDream-%s.woff" % ("Bold" if bold else "Medium")
+		var loaded := load(path) as Font if ResourceLoader.exists(path) else null
+		_name_faces[key] = loaded if loaded != null else HudCanvas.hud_face(700 if bold else 500)
+	return _name_faces[key]
+
+
+static func code_face() -> Font:
+	return UiTheme.numeric(false, true)
 
 
 func _order(side: int, t: float, a: float) -> void:
@@ -131,198 +186,220 @@ func _order(side: int, t: float, a: float) -> void:
 	text(Vector2(rect.end.x - 28.0 - other_w, rect.position.y + 58.0), other.name, 24, Color(UiTheme.INK, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 700)
 	if other_club != null and a > 0.3:
 		Emblem.draw_emblem(self, other_club, Rect2(Vector2(rect.end.x - 28.0 - other_w - 62.0, rect.position.y + 22.0), Vector2(50.0, 50.0)))
-	figure(Vector2(rect.end.x - 28.0 - other_w - 128.0, rect.position.y + 58.0), "VS", 26, Color(UiTheme.ACCENT, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, true)
+	var where := "원정" if side == 0 else "홈"
+	text(Vector2(rect.end.x - 28.0 - other_w - 200.0, rect.position.y + 58.0), where + "  vs", 20, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, 120.0, 500)
 
-	var body := Rect2(rect.position + Vector2(20.0, head + 14.0), Vector2(rect.size.x - 40.0, rect.size.y - head - 32.0))
-	var field := Rect2(body.position, Vector2(minf(980.0, body.size.x * 0.55), body.size.y))
-	var home := Vector2(field.position.x + field.size.x * 0.5, field.end.y - 80.0)
-	var reach := minf(field.size.x * 0.5 / 0.7071 - 8.0, field.size.y - 90.0)
-	_field(field, home, reach, colour, a)
-	# The men, one after another in batting order; the starting pitcher last.
+	# The one being introduced: each of the order in turn, then the pitcher; then none (the
+	# whole held).
 	var count := team.lineup.size()
-	var shown := mini(int(t / ORDER_STEP), count + 1)
-	for i: int in mini(shown, count):
-		var slot := team.lineup[i]
-		var pop := clampf((t - i * ORDER_STEP) / 0.22, 0.0, 1.0)
-		_tag(home + _spot(slot.position, reach) + Vector2(0.0, (1.0 - pop) * 12.0), team.player(slot.player_id), "%d" % (i + 1), Position.name_of(slot.position), colour, club, a * pop, i == shown - 1)
-	if shown > count:
-		var pop := clampf((t - count * ORDER_STEP) / 0.22, 0.0, 1.0)
-		_tag(home + _spot(Position.Kind.P, reach) + Vector2(0.0, (1.0 - pop) * 12.0), team.player(team.pitcher_id), "P", "선발 투수", colour, club, a * pop, true)
-
-	# The man just announced.
-	var col := Rect2(Vector2(field.end.x + 20.0, body.position.y), Vector2(body.end.x - field.end.x - 20.0, body.size.y))
-	var card := Rect2(col.position, Vector2(col.size.x, 286.0))
-	var latest := mini(shown, count + 1) - 1
-	var p: Player = null
-	var role := ""
-	var line := ""
-	if latest >= count:
-		p = team.player(team.pitcher_id)
-		role = "선발 투수"
-		line = "투수 · %s" % ("좌투" if p != null and p.throws == &"L" else "우투")
-	elif latest >= 0:
-		var slot := team.lineup[latest]
-		p = team.player(slot.player_id)
-		role = "%d번 타자" % (latest + 1)
-		line = "%s · %s" % [Position.name_of(slot.position), BATS.get(p.bats, "우타") if p != null else ""]
-	_feature(card, p, role, line, colour, club, a)
-
-	# The order, filling in.
-	var rows := count + 1
-	var top := card.end.y + 12.0
-	var step := (col.end.y - top) / rows
-	for i: int in rows:
-		var row := Rect2(Vector2(col.position.x, top + step * i), Vector2(col.size.x, step - 4.0))
-		var is_pitcher := i >= count
-		var out := shown > i
-		var now := i == latest
-		draw_rect(row, Color(colour, 0.34 * a) if now else Color(1.0, 1.0, 1.0, (0.05 if out else 0.025) * a))
-		draw_rect(Rect2(row.position, Vector2(46.0, row.size.y)), Color(colour.darkened(0.15), (0.95 if out else 0.3) * a))
-		figure(Vector2(row.position.x, row.position.y + row.size.y * 0.5 + 9.0), "P" if is_pitcher else "%d" % (i + 1), 24, Color(1.0, 1.0, 1.0, (1.0 if out else 0.4) * a), HORIZONTAL_ALIGNMENT_CENTER, 46.0, true)
-		if now:
-			draw_rect(Rect2(row.position + Vector2(46.0, 0.0), Vector2(4.0, row.size.y)), Color(UiTheme.ACCENT, a))
-		if not out:
-			continue
-		var who := team.player(team.pitcher_id) if is_pitcher else team.player(team.lineup[i].player_id)
-		if who == null:
-			continue
-		var mid := row.position.y + row.size.y * 0.5 + 7.0
-		text(Vector2(row.position.x + 64.0, mid), who.name, 21, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_LEFT, 210.0, 700)
-		var place := "선발 투수" if is_pitcher else Position.name_of(team.lineup[i].position)
-		text(Vector2(row.position.x + 290.0, mid), place, 17, Color(UiTheme.INK, 0.85 * a), HORIZONTAL_ALIGNMENT_LEFT, 120.0, 500)
-		var hand := ("좌투" if who.throws == &"L" else "우투") if is_pitcher else str(BATS.get(who.bats, "우타"))
-		text(Vector2(row.position.x + 420.0, mid), hand, 17, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_LEFT, 70.0, 500)
-		var figures := scene.season_figures(who)
-		if not figures.is_empty():
-			var first: Array = figures[0]
-			figure(Vector2(row.position.x, mid + 1.0), str(first[1]), 22, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 16.0)
-			var value_w := text_width(str(first[1]), 22, 700) + 12.0
-			text(Vector2(row.position.x, mid), str(first[0]), 15, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 16.0 - value_w, 500)
+	var lit := int(floor((t - ORDER_FROM) / ORDER_STEP)) if t >= ORDER_FROM else -1
+	if lit > count:
+		lit = -1
+	var strip_h := 70.0
+	var body := Rect2(rect.position + Vector2(24.0, head + 18.0), Vector2(rect.size.x - 48.0, rect.size.y - head - 18.0 - strip_h - 8.0))
+	var table_w := minf(600.0, body.size.x * 0.34)
+	var map := Rect2(body.position, Vector2(body.size.x - table_w - 36.0, body.size.y))
+	var table := Rect2(Vector2(map.end.x + 36.0, body.position.y), Vector2(table_w, body.size.y))
+	_lineup_map(map, team, club, colour, lit, t, a)
+	_lineup_table(table, team, lit, colour, a)
+	# The starting pitcher along the foot.
+	var strip := Rect2(Vector2(rect.position.x + 24.0, rect.end.y - strip_h), Vector2(rect.size.x - 48.0, strip_h))
+	draw_rect(Rect2(strip.position, Vector2(strip.size.x, 1.0)), Color(1.0, 1.0, 1.0, 0.12 * a))
+	var pitcher := team.player(team.pitcher_id)
+	if pitcher != null:
+		var mid := strip.position.y + strip.size.y * 0.5 + 9.0
+		text(Vector2(strip.position.x + 8.0, mid), "선발 투수", 20, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 500)
+		var on := lit == count
+		var name_w := shaped(name_face(true), pitcher.name, 34).get_line_width()
+		_say(name_face(true), Vector2(strip.position.x + 140.0, mid + 3.0), pitcher.name, 34, Color(UiTheme.ACCENT if on else Color.WHITE, a))
+		text(Vector2(strip.position.x + 140.0 + name_w + 26.0, mid), "좌투" if pitcher.throws == &"L" else "우투", 20, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 500)
 
 
-## The man just announced, on a card: his face large, the number on his back faint behind, what
-## he is in the order, his name, where he plays and how he bats, and four figures of his season.
-func _feature(card: Rect2, p: Player, role: String, line: String, colour: Color, club: Team, a: float) -> void:
-	panel(card, Color(0.045, 0.05, 0.065, 0.92 * a), 12.0)
-	var wash := PackedVector2Array([card.position + Vector2(12.0, 0.0), card.position + Vector2(card.size.x * 0.6, 0.0), card.position + Vector2(card.size.x * 0.42, card.size.y), card.position + Vector2(0.0, card.size.y), card.position + Vector2(0.0, 12.0)])
-	draw_polygon(wash, PackedColorArray([Color(colour, 0.5 * a), Color(colour, 0.0), Color(colour, 0.0), Color(colour, 0.5 * a), Color(colour, 0.5 * a)]))
-	if p == null:
-		text(card.position + Vector2(0.0, card.size.y * 0.5 + 8.0), "오늘의 선발 라인업", 24, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, card.size.x, 600)
-		return
-	figure(Vector2(card.position.x, card.position.y + 196.0), "%d" % p.number, 220, Color(1.0, 1.0, 1.0, 0.06 * a), HORIZONTAL_ALIGNMENT_RIGHT, card.size.x - 18.0, true)
-	var face := PortraitStudio.cached(p, club)
-	if face != null:
-		draw_texture_rect(face, Rect2(Vector2(card.position.x + 14.0, card.end.y - 252.0), Vector2(252.0, 252.0)), false, Color(1, 1, 1, a))
-	var x := card.position.x + 286.0
-	var chip_w := text_width(role, 17, 700) + 24.0
-	draw_rect(Rect2(Vector2(x, card.position.y + 26.0), Vector2(chip_w, 30.0)), Color(UiTheme.ACCENT, a))
-	text(Vector2(x + 12.0, card.position.y + 47.0), role, 17, Color(0.06, 0.06, 0.08, a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 700)
-	text(Vector2(x, card.position.y + 112.0), p.name, 46, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_LEFT, card.end.x - x - 16.0, 800)
-	text(Vector2(x, card.position.y + 146.0), "No.%d · %s" % [p.number, line], 20, Color(UiTheme.INK, 0.9 * a), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 600)
-	# Four figures of his season (or of what he is, before it has begun).
-	var figures := scene.season_figures(p)
-	var n := figures.size()
-	if n == 0:
-		return
-	var gap := 10.0
-	var w := (card.end.x - 16.0 - x - gap * (n - 1)) / n
-	for i: int in n:
-		var entry: Array = figures[i]
-		var tile := Rect2(Vector2(x + (w + gap) * i, card.end.y - 100.0), Vector2(w, 82.0))
-		draw_rect(tile, Color(1.0, 1.0, 1.0, 0.06 * a))
-		draw_rect(Rect2(tile.position, Vector2(tile.size.x, 3.0)), Color(colour.lightened(0.2), 0.9 * a))
-		text(tile.position + Vector2(0.0, 28.0), str(entry[0]), 15, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, w, 500)
-		figure(tile.position + Vector2(0.0, 66.0), str(entry[1]), 30, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_CENTER, w)
-
-
-## Where a man stands on the drawn ballpark, from home plate (px): the fielders at their
-## places, the designated hitter beside the plate.
-static func _spot(kind: Position.Kind, reach: float) -> Vector2:
-	var base := reach * 0.3
-	match kind:
-		Position.Kind.P:
-			return Vector2(0.0, -base * 0.72)
-		Position.Kind.C:
-			return Vector2(0.0, 44.0)
-		Position.Kind.B1:
-			return Vector2(base * 1.1, -base * 0.93)
-		Position.Kind.B3:
-			return Vector2(-base * 1.1, -base * 0.93)
-		Position.Kind.B2:
-			return Vector2.from_angle(deg_to_rad(-70.0)) * reach * 0.52
-		Position.Kind.SS:
-			return Vector2.from_angle(deg_to_rad(-110.0)) * reach * 0.52
-		Position.Kind.LF:
-			return Vector2.from_angle(deg_to_rad(-123.0)) * reach * 0.74
-		Position.Kind.CF:
-			return Vector2(0.0, -reach * 0.84)
-		Position.Kind.RF:
-			return Vector2.from_angle(deg_to_rad(-57.0)) * reach * 0.74
-	return Vector2(-base * 1.55, 14.0)
-
-
-## A ballpark seen from above: the wall in the club's colour, the warning track, the grass
-## mown in bands, the infield's dirt and grass, the lines, the mound, the bags.
-func _field(r: Rect2, home: Vector2, reach: float, colour: Color, a: float) -> void:
-	draw_rect(r, Color(0.02, 0.03, 0.04, 0.45 * a))
-	var arc := func(radius: float, steps: int) -> PackedVector2Array:
+## The park from above, drawn to its own fences (FenceProfile), and the nine on it.
+func _lineup_map(r: Rect2, team: TeamInGame, club: Team, colour: Color, lit: int, t: float, a: float) -> void:
+	var fence: FenceProfile = scene.resolver.fence if scene.resolver != null else null
+	var reach := func(az: float) -> float:
+		return fence.distance_at(az) if fence != null else (99.0 + (122.0 - 99.0) * (1.0 - absf(az) / 45.0))
+	var far := 0.0
+	var wide := 0.0
+	for i: int in 37:
+		var az := -45.0 + 2.5 * i
+		var d: float = reach.call(az)
+		far = maxf(far, d * cos(deg_to_rad(az)))
+		wide = maxf(wide, d * absf(sin(deg_to_rad(az))))
+	# Metres to pixels: the whole fair ground in, room below the plate for the catcher's name.
+	var scale := minf((r.size.x - 40.0) / (2.0 * wide), (r.size.y - 16.0 - TAG_H - 20.0) / far)
+	var home := Vector2(r.position.x + r.size.x * 0.5, r.end.y - TAG_H - 20.0)
+	var at := func(f: Vector2) -> Vector2:
+		return home + Vector2(f.x, -f.y) * scale
+	var fan := func(radius_of: Callable) -> PackedVector2Array:
 		var points := PackedVector2Array([home])
-		for i: int in steps + 1:
-			points.append(home + Vector2.from_angle(deg_to_rad(-135.0 + 90.0 * i / steps)) * radius)
+		for i: int in 37:
+			var az := deg_to_rad(-45.0 + 2.5 * i)
+			var d: float = radius_of.call(rad_to_deg(az))
+			points.append(home + Vector2(sin(az), -cos(az)) * d * scale)
 		return points
-	# The warning track, and the grass inside it in bands as it is mown.
-	draw_colored_polygon(arc.call(reach, 32), Color(0.5, 0.36, 0.24, 0.95 * a))
-	var grass := reach * 0.955
-	var bands := 9
-	for i: int in bands:
-		var from := deg_to_rad(-135.0 + 90.0 * i / bands)
-		var to := deg_to_rad(-135.0 + 90.0 * (i + 1) / bands)
-		var wedge := PackedVector2Array([home])
-		for k: int in 5:
-			wedge.append(home + Vector2.from_angle(lerpf(from, to, k / 4.0)) * grass)
-		draw_colored_polygon(wedge, Color(0.15, 0.4, 0.21, 0.96 * a) if i % 2 == 0 else Color(0.18, 0.45, 0.24, 0.96 * a))
-	# The wall.
+	# The warning track, the grass inside it mown in stripes, the wall.
+	draw_colored_polygon(fan.call(func(az: float) -> float: return reach.call(az)), Color(0.42, 0.31, 0.22, 0.95 * a))
+	var grass: PackedVector2Array = fan.call(func(az: float) -> float: return reach.call(az) - 4.6)
+	draw_colored_polygon(grass, Color(0.13, 0.3, 0.19, 0.97 * a))
+	for k: int in 14:
+		var y0 := -8.0 + k * 9.0
+		if k % 2 == 0:
+			continue
+		var stripe := PackedVector2Array([at.call(Vector2(-80.0, y0 + 30.0)), at.call(Vector2(80.0, y0 - 10.0)), at.call(Vector2(80.0, y0 - 1.0)), at.call(Vector2(-80.0, y0 + 39.0))])
+		var clipped := Geometry2D.intersect_polygons(stripe, grass)
+		for piece: PackedVector2Array in clipped:
+			draw_colored_polygon(piece, Color(1.0, 1.0, 1.0, 0.035 * a))
 	var wall := PackedVector2Array()
-	for i: int in 33:
-		wall.append(home + Vector2.from_angle(deg_to_rad(-135.0 + 90.0 * i / 32.0)) * reach)
-	draw_polyline(wall, Color(colour.lightened(0.15), a), 6.0, true)
-	# The infield: its dirt, the grass inside the bases, the mound and the circle at the plate.
-	draw_colored_polygon(arc.call(reach * 0.5, 20), Color(0.6, 0.42, 0.27, 0.97 * a))
-	var base := reach * 0.3
-	var first := home + Vector2.from_angle(deg_to_rad(-45.0)) * base
-	var third := home + Vector2.from_angle(deg_to_rad(-135.0)) * base
-	var second := home + Vector2(0.0, -base * sqrt(2.0))
-	var centre := (home + second) * 0.5
+	for i: int in 37:
+		var az := deg_to_rad(-45.0 + 2.5 * i)
+		wall.append(home + Vector2(sin(az), -cos(az)) * float(reach.call(rad_to_deg(az))) * scale)
+	draw_polyline(wall, Color(colour.lightened(0.25), 0.9 * a), 4.0, true)
+	# The infield: the dirt to its arc (Field.INFIELD_ARC_RADIUS from the rubber), the grass inside
+	# the base paths, the circles at the plate and the mound.
+	var dirt := PackedVector2Array([home])
+	for i: int in 41:
+		var ang := deg_to_rad(-45.0 + 90.0 * i / 40.0)
+		var dir := Vector2(sin(ang), cos(ang))
+		# Where the ray from the plate meets the arc round the rubber.
+		var b := -2.0 * dir.y * Field.RUBBER_Y
+		var c := Field.RUBBER_Y * Field.RUBBER_Y - Field.INFIELD_ARC_RADIUS * Field.INFIELD_ARC_RADIUS
+		var d := (-b + sqrt(b * b - 4.0 * c)) * 0.5
+		dirt.append(at.call(dir * d))
+	draw_colored_polygon(dirt, Color(0.55, 0.39, 0.26, 0.97 * a))
+	var corners: Array[Vector2] = [Vector2.ZERO, Vector2(Field.BASE_DIAGONAL, Field.BASE_DIAGONAL), Vector2(0.0, 2.0 * Field.BASE_DIAGONAL), Vector2(-Field.BASE_DIAGONAL, Field.BASE_DIAGONAL)]
+	var middle := Vector2(0.0, Field.BASE_DIAGONAL)
 	var inner := PackedVector2Array()
-	for corner: Vector2 in [home, first, second, third]:
-		inner.append(corner.lerp(centre, 0.24))
-	draw_colored_polygon(inner, Color(0.17, 0.44, 0.23, 0.97 * a))
-	draw_circle(home + Vector2(0.0, -base * 0.72), reach * 0.04, Color(0.6, 0.42, 0.27, a))
-	draw_circle(home, reach * 0.055, Color(0.6, 0.42, 0.27, a))
-	# The foul lines out to the wall.
-	for angle: float in [-45.0, -135.0] as Array[float]:
-		draw_line(home, home + Vector2.from_angle(deg_to_rad(angle)) * reach, Color(1.0, 1.0, 1.0, 0.75 * a), 2.0, true)
-	for bag: Vector2 in [first, second, third]:
-		draw_colored_polygon(PackedVector2Array([bag + Vector2(0.0, -8.0), bag + Vector2(8.0, 0.0), bag + Vector2(0.0, 8.0), bag + Vector2(-8.0, 0.0)]), Color(1, 1, 1, a))
+	for corner: Vector2 in corners:
+		inner.append(at.call(corner.lerp(middle, 0.2)))
+	draw_colored_polygon(inner, Color(0.15, 0.34, 0.21, 0.98 * a))
+	draw_circle(at.call(Vector2.ZERO), 4.0 * scale, Color(0.55, 0.39, 0.26, a))
+	draw_circle(at.call(Vector2(0.0, Field.MOUND_CENTER_Y)), Field.MOUND_RADIUS * scale, Color(0.55, 0.39, 0.26, a))
+	for side_az: float in [-45.0, 45.0] as Array[float]:
+		var ang := deg_to_rad(side_az)
+		draw_line(home, home + Vector2(sin(ang), -cos(ang)) * float(reach.call(side_az)) * scale, Color(1.0, 1.0, 1.0, 0.8 * a), 2.0, true)
+	for corner: Vector2 in corners.slice(1):
+		var c := at.call(corner) as Vector2
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0.0, -7.0), c + Vector2(7.0, 0.0), c + Vector2(0.0, 7.0), c + Vector2(-7.0, 0.0)]), Color(1, 1, 1, a))
 	draw_colored_polygon(PackedVector2Array([home + Vector2(-7.0, -6.0), home + Vector2(7.0, -6.0), home + Vector2(7.0, 1.0), home + Vector2(0.0, 8.0), home + Vector2(-7.0, 1.0)]), Color(1, 1, 1, a))
 
+	# The nine: a small plate over each one's place (his place's code, his name), kept clear of
+	# one another and of the bags; the one introduced lit.
+	var tags: Array[Dictionary] = []
+	for i: int in team.lineup.size():
+		var slot := team.lineup[i]
+		if slot.position == Position.Kind.DH or not Position.is_field(slot.position):
+			continue
+		tags.append({"kind": slot.position, "p": team.player(slot.player_id), "on": lit == i, "order": i})
+	tags.append({"kind": Position.Kind.P, "p": team.player(team.pitcher_id), "on": lit == team.lineup.size(), "order": team.lineup.size()})
+	for tag: Dictionary in tags:
+		var kind: Position.Kind = tag["kind"]
+		var spot: Vector2
+		if OUT_BEARING.has(kind):
+			var az := float(OUT_BEARING[kind])
+			var d := float(reach.call(az)) * (0.8 if kind == Position.Kind.CF else 0.74)
+			spot = at.call(Vector2(sin(deg_to_rad(az)), cos(deg_to_rad(az))) * d)
+		else:
+			spot = at.call(STANDS[kind])
+		var p: Player = tag["p"]
+		var name := p.name if p != null else ""
+		var w := 16.0 + shaped(code_face(), Position.code(kind), 22).get_line_width() + 10.0 + shaped(name_face(bool(tag["on"])), name, 23).get_line_width() + 16.0
+		var box := Rect2(Vector2(spot.x - w * 0.5, spot.y - 12.0 - TAG_H), Vector2(w, TAG_H))
+		match kind:
+			Position.Kind.B1:
+				box.position.x = spot.x + 6.0
+			Position.Kind.B3:
+				box.position.x = spot.x - 6.0 - w
+			Position.Kind.B2:
+				box.position.x = spot.x - 26.0
+			Position.Kind.SS:
+				box.position.x = spot.x + 26.0 - w
+			Position.Kind.C:
+				box.position.y = spot.y + 12.0
+		tag["spot"] = spot
+		tag["box"] = box
+	# Plates that overlap are moved apart up and down.
+	for _pass: int in 8:
+		var moved := false
+		for i: int in tags.size():
+			for j: int in range(i + 1, tags.size()):
+				var bi: Rect2 = tags[i]["box"]
+				var bj: Rect2 = tags[j]["box"]
+				var grown := bi.grow(4.0)
+				if not grown.intersects(bj):
+					continue
+				var push := (grown.intersection(bj).size.y + 1.0) * 0.5
+				var down := 1.0 if bj.get_center().y >= bi.get_center().y else -1.0
+				bi.position.y -= push * down
+				bj.position.y += push * down
+				tags[i]["box"] = bi
+				tags[j]["box"] = bj
+				moved = true
+		if not moved:
+			break
+	for tag: Dictionary in tags:
+		var pop := clampf((t - 0.04 * float(tag["order"])) / 0.2, 0.0, 1.0) * a
+		_tag(tag, colour, pop)
 
-## A man on the field: his face, his name, where he plays, and his number in the order.
-func _tag(at: Vector2, p: Player, mark: String, place: String, colour: Color, club: Team, a: float, latest: bool) -> void:
+
+## A fielder's plate: the code of his place and his name; a dot where he stands; lit when he is
+## the one introduced.
+func _tag(tag: Dictionary, colour: Color, a: float) -> void:
+	var p: Player = tag["p"]
 	if p == null or a <= 0.0:
 		return
-	var r := Rect2(at - TAG * 0.5, TAG)
-	draw_rect(Rect2(r.position + Vector2(0.0, 4.0), r.size), Color(0.0, 0.0, 0.0, 0.35 * a))
-	draw_rect(r, Color(0.05, 0.06, 0.08, 0.94 * a))
-	draw_rect(Rect2(r.position, Vector2(5.0, r.size.y)), Color(colour.lightened(0.1), a))
-	if latest:
-		draw_rect(r.grow(2.0), Color(UiTheme.ACCENT, a), false, 3.0)
-	var face := PortraitStudio.cached(p, club)
-	if face != null:
-		draw_texture_rect(face, Rect2(r.position + Vector2(9.0, 4.0), Vector2(52.0, 52.0)), false, Color(1, 1, 1, a))
-	text(r.position + Vector2(68.0, 27.0), p.name, 19, Color(Color.WHITE, a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 104.0, 700)
-	text(r.position + Vector2(68.0, 49.0), place, 14, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 104.0, 500)
-	figure(Vector2(r.position.x, r.position.y + 43.0), mark, 30, Color(UiTheme.ACCENT, a), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 10.0, true)
+	var box: Rect2 = tag["box"]
+	var spot: Vector2 = tag["spot"]
+	var on := bool(tag["on"])
+	# (A plate moved off its place keeps a thin line to it.)
+	var near := Vector2(clampf(spot.x, box.position.x, box.end.x), clampf(spot.y, box.position.y, box.end.y))
+	if near.distance_to(spot) > 14.0:
+		draw_line(spot, near, Color(1.0, 1.0, 1.0, 0.35 * a), 1.5, true)
+	draw_circle(spot, 4.5, Color(UiTheme.ACCENT if on else Color(0.92, 0.94, 0.9), a))
+	draw_rect(Rect2(box.position + Vector2(0.0, 3.0), box.size), Color(0.0, 0.0, 0.0, 0.3 * a))
+	draw_rect(box, Color(UiTheme.ACCENT, a) if on else Color(0.07, 0.08, 0.1, 0.92 * a))
+	if not on:
+		draw_rect(Rect2(box.position, Vector2(4.0, box.size.y)), Color(colour.lightened(0.15), a))
+	var ink := Color(0.06, 0.06, 0.08, a) if on else Color(Color.WHITE, a)
+	var code := Position.code(tag["kind"])
+	var code_w := shaped(code_face(), code, 22).get_line_width()
+	var base_y := box.position.y + box.size.y * 0.5 + 8.0
+	_say(code_face(), Vector2(box.position.x + 16.0, base_y), code, 22, Color(ink, 0.75 * a) if not on else ink)
+	_say(name_face(on), Vector2(box.position.x + 26.0 + code_w, base_y + 1.0), p.name, 23, ink)
+
+
+## A line in one of the line-up's own faces (no edge: it sits on a plate).
+func _say(f: Font, at: Vector2, line: String, font_size: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
+	line_at(f, at, line, align, width, font_size, color)
+
+
+## The batting order, whole: each man's number in it, his name, his place; the one introduced
+## lit, with a short bar of the same colour at its edge.
+func _lineup_table(r: Rect2, team: TeamInGame, lit: int, colour: Color, a: float) -> void:
+	panel(r, Color(1.0, 1.0, 1.0, 0.035 * a), 10.0)
+	_say(name_face(true), r.position + Vector2(26.0, 50.0), "타순", 30, Color(Color.WHITE, a))
+	text(Vector2(r.position.x, r.position.y + 48.0), "수비", 18, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 26.0, 500)
+	draw_rect(Rect2(r.position + Vector2(22.0, 72.0), Vector2(r.size.x - 44.0, 2.0)), Color(1.0, 1.0, 1.0, 0.18 * a))
+	var count := team.lineup.size()
+	var top := r.position.y + 82.0
+	var step := minf(72.0, (r.end.y - 14.0 - top) / maxf(count, 1))
+	for i: int in count:
+		var slot := team.lineup[i]
+		var who := team.player(slot.player_id)
+		var row := Rect2(Vector2(r.position.x + 12.0, top + step * i), Vector2(r.size.x - 24.0, step - 2.0))
+		var on := lit == i
+		if on:
+			draw_rect(row, Color(colour.lightened(0.2), 0.22 * a))
+			draw_rect(Rect2(row.position, Vector2(5.0, row.size.y)), Color(UiTheme.ACCENT, a))
+		elif i > 0:
+			draw_rect(Rect2(row.position + Vector2(10.0, -1.0), Vector2(row.size.x - 20.0, 1.0)), Color(1.0, 1.0, 1.0, 0.08 * a))
+		var mid := row.position.y + row.size.y * 0.5 + 11.0
+		var ink := Color(UiTheme.ACCENT, a) if on else Color(Color.WHITE, a)
+		_say(code_face(), Vector2(row.position.x + 20.0, mid + 1.0), "%d" % (i + 1), 34, ink)
+		if who != null:
+			_say(name_face(on), Vector2(row.position.x + 82.0, mid), who.name, 30, ink)
+		_say(code_face(), Vector2(row.position.x, mid + 1.0), Position.code(slot.position), 28, Color(ink, 0.85 * a) if not on else ink, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 16.0)
 
 
 ## The inning coming up in big letters with its batting club, and the half just over.

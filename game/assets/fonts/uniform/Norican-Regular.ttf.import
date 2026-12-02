@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dgh3aesa6x4hm"
-path="res://.godot/imported/Damion-Regular.ttf-eb0c861bdc146587d6292d139c93397b.fontdata"
+uid="uid://cq688kap1ti8"
+path="res://.godot/imported/Norican-Regular.ttf-fd43c222ec587666d281ce6bb0620b2a.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/uniform/Damion-Regular.ttf"
-dest_files=["res://.godot/imported/Damion-Regular.ttf-eb0c861bdc146587d6292d139c93397b.fontdata"]
+source_file="res://assets/fonts/uniform/Norican-Regular.ttf"
+dest_files=["res://.godot/imported/Norican-Regular.ttf-fd43c222ec587666d281ce6bb0620b2a.fontdata"]
 
 [params]
 

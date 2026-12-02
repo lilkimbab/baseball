@@ -80,6 +80,18 @@ var k := 1.0
 var view := Vector2(1920.0, 1080.0)
 
 
+## Each layer draws itself in `_draw_hud` (timed here for tools/perf_probe.gd --sections).
+func _draw() -> void:
+	var t := FrameProbe.now()
+	_draw_hud()
+	if FrameProbe.enabled:
+		FrameProbe.add(StringName("hud " + str((get_script() as Script).get_global_name())), t)
+
+
+func _draw_hud() -> void:
+	pass
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -115,6 +127,22 @@ static func shaped(f: Font, line: String, font_size: int) -> TextLine:
 		t.add_string(line, f, font_size)
 		_lines[key] = t
 	return t
+
+
+## Renders a line's glyphs into its font's cache now (behind the loading screen), so the frame it
+## is first drawn in is not held up rasterising them: the broadcast's first cards, their names
+## and a 220-point number, took 20 to 230 ms the first time (2026-12-02).
+static func warm(f: Font, line: String, font_size: int, outline: int = 0) -> void:
+	if line == "" or f == null:
+		return
+	var server := TextServerManager.get_primary_interface()
+	for g: Dictionary in server.shaped_text_get_glyphs(shaped(f, line, font_size).get_rid()):
+		var rid: RID = g["font_rid"]
+		if not rid.is_valid():
+			continue
+		server.font_render_glyph(rid, Vector2i(int(g["font_size"]), 0), int(g["index"]))
+		if outline > 0:
+			server.font_render_glyph(rid, Vector2i(int(g["font_size"]), outline), int(g["index"]))
 
 
 ## Draws a shaped line as draw_string would (`at` on the baseline, aligned within `width`), with

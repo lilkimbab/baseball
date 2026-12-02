@@ -52,11 +52,17 @@ instance uniform float sweat = 0.3;
 instance uniform float veins = 0.5;
 instance uniform float vein_seed = 0.0;
 instance uniform vec3 hair_tint : source_color = vec3(0.05, 0.045, 0.04);
-// A beard grown (the career's player's choice, PlayerLooks): 0 none (stubble only), 1 a
-// moustache (between the nose and the mouth), 2 a full beard (all of the beard area).
+// A beard grown (PlayerLooks): 0 none (stubble only), 1 a moustache (between the nose and the
+// mouth), 2 a short full beard (all of the beard area), 3 a goatee and moustache, 4 a goatee
+// alone (the chin), 5 a soul patch (a tuft under the lower lip), 6 along the jaw (the chin,
+// its sides and under the jaw); and how large and thick it is (0 to 1).
 instance uniform float beard_style = 0.0;
+instance uniform float beard_size = 0.6;
 // How much of the cropped hair on the scalp shows: 1 a crop, less down to a shaved head.
 instance uniform float crop = 1.0;
+// How far the hair comes down below the cap, at the sides and the back (0 cut close, 1 grown
+// long: the hairline lower, the sideburns longer).
+instance uniform float hair_reach = 0.0;
 // A long-sleeved undershirt: 1 covers the arms to the wrists in its colour.
 instance uniform float sleeve = 0.0;
 instance uniform vec3 sleeve_tint : source_color = vec3(0.08, 0.1, 0.2);
@@ -77,6 +83,14 @@ varying vec2 limb_hand;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Smooth noise (0..1) between lattice points: patches of a beard thicker and thinner.
+float lumpy(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
 // Smooth irregular drift (about -1..1): what makes a vein meander and come and go.
@@ -159,18 +173,37 @@ void vertex() {
 	limb_hand = UV2;
 }
 
+// The UV map's rate of change across the screen, for choosing each texture's mip level: where
+// a 2x2 block of pixels straddles a seam of the map (round the neck where the head's part meets
+// the body's, along the cuts at the back of the head) the coordinate jumps, its derivative is
+// huge, and the smallest mip — the whole texture's average colour — was drawn as a thin line
+// down every seam (the user, 2026-12-02: "a black line round the neck"). A jump that large is no
+// surface's rate of change: it is let go of, and the other axis's rate stands for it.
+const float UV_JUMP = 0.02;
+
+vec2 tame(vec2 d, vec2 other) {
+	if (length(d) <= UV_JUMP) {
+		return d;
+	}
+	return length(other) <= UV_JUMP ? vec2(length(other)) * normalize(d) : vec2(0.0);
+}
+
 void fragment() {
-	vec3 base = texture(albedo_texture, UV).rgb;
+	vec2 uv_dx = dFdx(UV);
+	vec2 uv_dy = dFdy(UV);
+	vec2 dx = tame(uv_dx, uv_dy);
+	vec2 dy = tame(uv_dy, uv_dx);
+	vec3 base = textureGrad(albedo_texture, UV, dx, dy).rgb;
 	if (has_face) {
 		vec2 in_face = (UV - face_rect.xy) / face_rect.zw;
 		// (Both sampled everywhere: the texture's mip level is chosen from neighbouring pixels.)
-		vec3 face = texture(face_texture, clamp(in_face, vec2(0.0), vec2(1.0))).rgb;
+		vec3 face = textureGrad(face_texture, clamp(in_face, vec2(0.0), vec2(1.0)), dx / face_rect.zw, dy / face_rect.zw).rgb;
 		float inside = step(0.0, in_face.x) * step(in_face.x, 1.0) * step(0.0, in_face.y) * step(in_face.y, 1.0);
 		base = mix(base * skin_gain, face, inside);
 	}
 	// The painted skin is a little more saturated than skin in daylight.
 	base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.85) * tone;
-	vec4 d = has_detail ? texture(detail_texture, UV) : vec4(1.0, 0.5, 0.0, 1.0);
+	vec4 d = has_detail ? textureGrad(detail_texture, UV, dx, dy) : vec4(1.0, 0.5, 0.0, 1.0);
 	// (A photographed face carries its own creases and shade: the model's, over it, doubled them,
 	// a dark frown between the brows. Its stubble too.)
 	float photo = has_face ? 1.0 : 0.0;
@@ -185,21 +218,55 @@ void fragment() {
 	// the texture (the crown toward smaller U, the chin toward larger): the mouth is at about
 	// (0.908, 0.512) and the nose's tip at (0.876, 0.51), so a moustache is the beard area
 	// between the two, a little wider than the mouth.
+	float grown_cover = 0.0;
 	if (beard_style > 0.5) {
-		// The moustache thins toward the corners of the mouth and down from the nose.
+		float style = floor(beard_style + 0.5);
+		float size = clamp(beard_size, 0.0, 1.0);
+		// The moustache thins toward the corners of the mouth and down from the nose; wider
+		// and fuller with its size.
 		float across_lip = abs(UV.y - 0.512);
-		float lip = smoothstep(0.864, 0.884, UV.x) * (1.0 - smoothstep(0.898, 0.908, UV.x)) * (1.0 - smoothstep(0.018, 0.046, across_lip));
+		float lip = smoothstep(0.879 - 0.006 * size, 0.887 - 0.003 * size, UV.x) * (1.0 - smoothstep(0.897, 0.905, UV.x)) * (1.0 - smoothstep(0.012 + 0.01 * size, 0.028 + 0.014 * size, across_lip));
 		lip *= 1.0 - 0.45 * smoothstep(0.0, 0.04, across_lip) * smoothstep(0.885, 0.9, UV.x);
 		// (The beard area is fainter on the upper lip than on the chin: a moustache filled up.)
-		float grown = beard_style > 1.5 ? d.b : clamp(d.b * lip * 1.6, 0.0, 1.0);
-		// Its edge is hairs thinning out unevenly, as the hairline is; inside, single hairs
-		// close up, evening out to the hair's colour, the skin showing a little through.
-		vec2 whisker = UV * vec2(3072.0, 3072.0);
-		float small = clamp(length(fwidth(whisker)) - 0.5, 0.0, 1.0);
-		float whiskers = mix(step(0.3, hash(floor(whisker))), 0.8, small);
-		float ragged = grown + (hash(floor(UV * 900.0)) - 0.5) * 0.45 * (1.0 - clamp(length(fwidth(UV * 900.0)) - 0.5, 0.0, 1.0));
-		float cover = smoothstep(0.25, 0.85, ragged) * (0.55 + 0.3 * whiskers);
-		base = mix(base, hair_tint * 1.8 + vec3(0.02), clamp(cover, 0.0, 0.85));
+		float moustache = clamp(d.b * lip * 1.2, 0.0, 1.0);
+		// The goatee: round on the point of the chin (its foot at about U 0.94), larger with
+		// its size, joined to the lower lip by a narrow tuft (alone, a soul patch).
+		vec2 from_chin = vec2((UV.x - 0.932) / (0.012 + 0.007 * size), across_lip / (0.02 + 0.014 * size));
+		float chin = 1.0 - smoothstep(0.35, 1.0, length(from_chin));
+		float tuft = smoothstep(0.911, 0.917, UV.x) * (1.0 - smoothstep(0.005 + 0.004 * size, 0.011 + 0.005 * size, across_lip)) * (1.0 - smoothstep(0.921, 0.929, UV.x));
+		// (Not clamped full: a beard thickest in its middle, thinning to its edge; held at one it
+		// was a flat patch.)
+		float goatee = d.b * max(chin, tuft) * 1.2;
+		float patch = clamp(d.b * tuft * 1.2, 0.0, 1.0);
+		// Along the jaw: the beard area below the mouth (the chin, its sides and under the
+		// jaw), no moustache.
+		float jaw = d.b * smoothstep(0.913, 0.925, UV.x) * (0.7 + 0.3 * (1.0 - smoothstep(0.0, 0.07, across_lip)));
+		float grown = moustache;
+		if (style > 5.5) {
+			grown = max(jaw, goatee);
+		} else if (style > 4.5) {
+			grown = patch;
+		} else if (style > 3.5) {
+			grown = goatee;
+		} else if (style > 2.5) {
+			grown = max(goatee, moustache);
+		} else if (style > 1.5) {
+			// A short full beard, trimmed: all of the beard area, thinner up the cheeks than on
+			// the chin and the jaw (as East Asian beards grow).
+			grown = d.b * mix(0.45, 1.0, smoothstep(0.895, 0.93, UV.x));
+		}
+		// Short hairs growing down the face (toward larger U: the face lies on its side in the
+		// map), thicker in some patches than others, thinning out unevenly at the edge, the skin
+		// showing through; near black. (Drawn as one flat brown fill it read as a sticker.)
+		vec2 strand_cell = UV * vec2(700.0, 2600.0);
+		float strand_fade = 1.0 - clamp(length(fwidth(strand_cell)) - 0.5, 0.0, 1.0);
+		float hairs = mix(0.7, step(0.38, hash(floor(strand_cell))), strand_fade);
+		float thick = grown * (0.45 + 0.55 * lumpy(UV * 240.0));
+		float fray = (lumpy(UV * 1100.0) - 0.5) * 0.45 * (1.0 - clamp(length(fwidth(UV * 1100.0)) - 0.5, 0.0, 1.0));
+		// (A beard on an East Asian face is sparse: the skin shows through, more where it is short.)
+		float full = mix(0.6, 0.88, size);
+		grown_cover = smoothstep(0.1, 0.85, thick + fray) * (0.4 + 0.6 * hairs) * full;
+		base = mix(base, hair_tint * 1.05 + vec3(0.006), grown_cover);
 	}
 	// Creases are a little darker and redder (light goes deeper into the skin there).
 	base *= mix(vec3(0.82, 0.74, 0.72), vec3(1.0), ao);
@@ -237,22 +304,23 @@ void fragment() {
 	float strands = mix(step(0.2, hash(floor(strand))), 0.95, clamp(length(fwidth(strand)) - 0.5, 0.0, 1.0));
 	// The hairline is not a line: hairs thin out over a few millimetres, unevenly.
 	float edge = scalp + (hash(floor(UV * 1400.0)) - 0.5) * 0.3 * (1.0 - clamp(length(fwidth(UV * 1400.0)) - 0.5, 0.0, 1.0));
-	float hair = smoothstep(0.3, 0.62, edge) * (0.72 + 0.28 * strands) * crop;
+	float low = 0.2 * hair_reach;
+	float hair = smoothstep(0.3 - low, 0.62 - low, edge) * (0.72 + 0.28 * strands) * crop;
 	base = mix(base, hair_tint, hair);
 	base = mix(base, sleeve_tint * (0.92 + 0.08 * ao), cloth);
 	ALBEDO = base;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.5;
 
-	vec3 relief = has_relief ? texture(relief_texture, UV).xyz : vec3(0.5, 0.5, 1.0);
-	vec3 pores = texture(pore_texture, UV * pore_tiling).xyz * 2.0 - 1.0;
+	vec3 relief = has_relief ? textureGrad(relief_texture, UV, dx, dy).xyz : vec3(0.5, 0.5, 1.0);
+	vec3 pores = textureGrad(pore_texture, UV * pore_tiling, dx * pore_tiling, dy * pore_tiling).xyz * 2.0 - 1.0;
 	vec2 tilt = (relief.xy * 2.0 - 1.0) * relief_strength + pores.xy * pore_strength * relief.z;
 	NORMAL_MAP = normalize(vec3(tilt, 1.0)) * 0.5 + 0.5;
 
 	float rough = has_detail ? d.g : 0.55;
 	// (The arms and legs a little more matte than the face: with the face's sheen a forearm
 	// in the sun showed one long white streak, like plastic.)
-	ROUGHNESS = clamp(mix(rough, rough * 0.7, sweat) + (1.0 - ao) * 0.25 + beard * 0.15 + hair * 0.3 + (1.0 - relief.z) * 0.1, 0.42, 0.9);
+	ROUGHNESS = clamp(mix(rough, rough * 0.7, sweat) + (1.0 - ao) * 0.25 + beard * 0.15 + grown_cover * 0.3 + hair * 0.3 + (1.0 - relief.z) * 0.1, 0.42, 0.9);
 	// Skin reflects about 2.8% straight on (0.35 here; 0.5 is 4%), less in the creases.
 	SPECULAR = 0.35 * mix(0.4, 1.0, ao);
 	// No second (clear coat) highlight for sweat: the engine draws that layer mirror-sharp
@@ -260,7 +328,7 @@ void fragment() {
 	// and down the cheeks, like tears. Sweat is the lower roughness above.
 	ROUGHNESS = mix(ROUGHNESS, 0.82, cloth);
 	SPECULAR = mix(SPECULAR, 0.3, cloth);
-	SSS_STRENGTH = scatter * (1.0 - hair) * (1.0 - cloth);
+	SSS_STRENGTH = scatter * (1.0 - hair) * (1.0 - cloth) * (1.0 - 0.6 * grown_cover);
 	RIM = 0.18 * (1.0 - hair);
 	RIM_TINT = 0.7;
 }

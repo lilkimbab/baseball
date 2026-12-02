@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://ch0lt101i67yh"
-path="res://.godot/imported/Sancreek-Regular.ttf-b9de4496a5a2b5e20c1dfb5fda17078c.fontdata"
+uid="uid://bii7pq5gdy1vn"
+path="res://.godot/imported/Yellowtail-Regular.ttf-a76a194fd31c6180e0dc3374613193bd.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/uniform/Sancreek-Regular.ttf"
-dest_files=["res://.godot/imported/Sancreek-Regular.ttf-b9de4496a5a2b5e20c1dfb5fda17078c.fontdata"]
+source_file="res://assets/fonts/uniform/Yellowtail-Regular.ttf"
+dest_files=["res://.godot/imported/Yellowtail-Regular.ttf-a76a194fd31c6180e0dc3374613193bd.fontdata"]
 
 [params]
 

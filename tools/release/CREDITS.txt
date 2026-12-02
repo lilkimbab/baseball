@@ -15,8 +15,10 @@
 - Giants (롯데 자이언츠, T-Lab 제작) — 무료, 원본 그대로 동봉 허용, 글꼴 자체 판매 금지
 - NEXON Lv.2 고딕, NEXON 풋볼고딕 (넥슨코리아) — 넥슨 글꼴 정책, 원본 그대로 동봉 허용
 - Paperlogy, S-Core Dream, Gmarket Sans, Galmuri11, 나눔스퀘어 네오 — SIL Open Font License 1.1
-- Barlow Condensed, Black Han Sans, Do Hyeon, Lobster, Rye, Anton, Sancreek, Damion
-  (github.com/google/fonts) — SIL Open Font License 1.1
+- Barlow Condensed, Black Han Sans, Do Hyeon, Lobster, Rye, Anton, Russo One, Changa One,
+  Alfa Slab One, Kaushan Script, Norican (github.com/google/fonts) — SIL Open Font License 1.1
+- Pretendard (길형진) — SIL Open Font License 1.1
+- Yellowtail (Astigmatic) — Apache License 2.0
 - DOS 고딕, DOS 샘물, DOS 이야기, 삼삼 (이담허) — MIT 라이선스
 - College Block (Matthew Welch) — MIT 스타일 라이선스
 
@@ -27,7 +29,8 @@
 - 관중: Microsoft Rocketbox 아바타로 만든 그림 — MIT 라이선스
 - 선수 얼굴: SFHQ(Synthetic Faces High Quality, David Beniaguev) — 실존하지 않는 사람의 합성 얼굴
   사진을 선수 머리에 입힘. 얼굴 둘레·귀·목·피부는 Microsoft Rocketbox 아바타의 머리를 옮겨 만듦 — MIT 라이선스
-- 구장 재질 사진: ambientCG (ambientcg.com) — CC0
+- 구장·화면 재질 사진: ambientCG (ambientcg.com) — CC0
+- 유니폼 원단(저지 니트, 능직): Poly Haven (polyhaven.com) — CC0
 - 하늘: Poly Haven (polyhaven.com) — CC0
 - 구단 엠블럼 그림: game-icons.net (Lorc, Delapouite, Caro Asercion, Cathelineau)
   — CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), 그림 뒤 검은 사각형을 지워서 사용

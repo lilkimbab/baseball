@@ -1,44 +1,51 @@
 class_name UniformFonts
 extends RefCounted
-## The lettering sewn onto the uniforms (the user: "bring in the number and
-## letter faces real ballplayers wear"). Four kinds, as on real jerseys:
-##   block   full block, the numbers and names of most MLB and KBO clubs;
-##   tuscan  block with split serifs (Boston's and Detroit's kind);
-##   script  a baseball script, for a nickname across the chest with a tail under it;
-##   name    a heavy Korean face for the name on the back.
-## Recreations of the real faces are in the local content pack when it has them
-## (content-local/fonts/uniform/, fetched by tools/assets/fetch_uniform_fonts.sh; free for
-## private use, not passed on); otherwise open-licence faces of the same kinds, which are in
-## the game (game/assets/fonts/uniform/, licences beside them), chosen from a side-by-side sheet
-## as the nearest to the pack's (2026-11-23, tools/font_sheet.gd): Anton, Sancreek, Damion.
+## The lettering sewn onto the uniforms, in faces the game may carry (the user, 2026-12-02:
+## "fonts like real KBO players', as long as no copyright is broken"). Set side by side with
+## photographs of KBO uniforms (tools/font_sheet.gd): names on the back in Korean, in a heavy
+## gothic set wide; numbers in a block or a slanted athletic face, outlined; the nickname
+## across the chest mostly in a script.
+##   numbers  num_block   Giants Bold (the Lotte Giants' own face, free to pass on unaltered)
+##            num_inline  Giants Inline (the same, slanted with a line inside, as on their backs)
+##            num_italic  Changa One Italic
+##            num_wide    Russo One
+##            num_slab    Alfa Slab One
+##            num_tall    Anton
+##   chest    script      Yellowtail;  script_brush  Kaushan Script;  script_round  Norican
+##            block       Russo One;   slab          Alfa Slab One
+##   names    name        Giants Bold; name_gothic   Pretendard ExtraBold; name_square  Do Hyeon
+## (The personal-use recreations of MLB faces in the local pack are no longer worn.)
 
 const BUNDLED := "res://assets/fonts/uniform/"
+const GIANTS := "res://ui/fonts/giants/"
 const FACES := {
-	&"block": ["jersey_m54.ttf", "Anton-Regular.ttf"],
-	&"tuscan": ["mlb_tuscan.ttf", "Sancreek-Regular.ttf"],
-	&"script": ["ballpark_weiner.ttf", "Damion-Regular.ttf"],
-	&"name": ["", "BlackHanSans-Regular.ttf"],
-	&"name_square": ["", "DoHyeon-Regular.ttf"],
+	&"num_block": GIANTS + "Giants-Bold.woff2",
+	&"num_inline": GIANTS + "Giants-Inline.woff2",
+	&"num_italic": BUNDLED + "ChangaOne-Italic.ttf",
+	&"num_wide": BUNDLED + "RussoOne-Regular.ttf",
+	&"num_slab": BUNDLED + "AlfaSlabOne-Regular.ttf",
+	&"num_tall": BUNDLED + "Anton-Regular.ttf",
+	&"script": BUNDLED + "Yellowtail-Regular.ttf",
+	&"script_brush": BUNDLED + "KaushanScript-Regular.ttf",
+	&"script_round": BUNDLED + "Norican-Regular.ttf",
+	&"block": BUNDLED + "RussoOne-Regular.ttf",
+	&"slab": BUNDLED + "AlfaSlabOne-Regular.ttf",
+	&"name": GIANTS + "Giants-Bold.woff2",
+	&"name_gothic": BUNDLED + "Pretendard-ExtraBold.otf",
+	&"name_square": BUNDLED + "DoHyeon-Regular.ttf",
 }
+const NUMBERS: Array[StringName] = [&"num_block", &"num_inline", &"num_italic", &"num_wide", &"num_slab", &"num_tall"]
+const SCRIPTS: Array[StringName] = [&"script", &"script_brush", &"script_round"]
+const NAMES: Array[StringName] = [&"name", &"name_gothic", &"name_square"]
 
 static var _cache: Dictionary[StringName, Font] = {}
-static var _from_pack: Dictionary[StringName, bool] = {}
 
 
 static func face(kind: StringName) -> Font:
 	if _cache.has(kind):
 		return _cache[kind]
-	var names: Array = FACES.get(kind, FACES[&"block"])
-	var font: Font = null
-	var local := MotionLibrary.pack_root().path_join("fonts/uniform").path_join(str(names[0]))
-	if str(names[0]) != "" and FileAccess.file_exists(local):
-		var file := FontFile.new()
-		if file.load_dynamic_font(local) == OK:
-			font = file
-			_from_pack[kind] = true
-	if font == null:
-		font = load(BUNDLED + str(names[1])) as Font
-	# Korean falls back to the name face (a block or script face has Latin letters only).
+	var font := load(str(FACES.get(kind, FACES[&"num_block"]))) as Font
+	# Korean falls back to the name face (the number and script faces have Latin letters only).
 	if kind != &"name" and font is FontFile:
 		var with_korean := FontVariation.new()
 		with_korean.base_font = font
@@ -46,9 +53,3 @@ static func face(kind: StringName) -> Font:
 		font = with_korean
 	_cache[kind] = font
 	return font
-
-
-## Whether a face came from the local pack (for the tests and the credits).
-static func from_pack(kind: StringName) -> bool:
-	face(kind)
-	return _from_pack.get(kind, false)

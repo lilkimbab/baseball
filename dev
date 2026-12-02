@@ -374,6 +374,7 @@ case "$cmd" in
     cp "$GAME/ui/fonts/dos/LICENSE.txt" "$f/DOS-fonts.txt"
     cp "$GAME/assets/fonts/uniform/CollegeBlock-LICENSE.txt" "$f/CollegeBlock.txt"
     for x in "$GAME"/assets/fonts/uniform/*-OFL.txt; do b="$(basename "$x" -OFL.txt)"; cp "$x" "$f/$b.txt"; done
+    cp "$GAME/assets/fonts/uniform/yellowtail-Apache-2.0.txt" "$f/yellowtail.txt"
     { printf 'S-Core Dream: Copyright (c) S-Core Co., Ltd.\nGmarket Sans: Copyright (c) Gmarket Inc.\nGalmuri11: Copyright (c) Minseo Lee (quiple)\n\n'
       sed -n '3,$p' "$GAME/ui/fonts/BarlowCondensed-OFL.txt"; } > "$f/SCoreDream-GmarketSans-Galmuri.txt"
     cd "$rel"

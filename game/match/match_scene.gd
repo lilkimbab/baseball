@@ -357,6 +357,11 @@ func _ready() -> void:
 func _read_arguments() -> void:
 	Settings.ensure_loaded()
 	Settings.apply_rendering(get_tree())
+	# The frame rate held through heavy shots (fewer pixels drawn at a camera cut).
+	if DisplayServer.get_name() != "headless" and get_node_or_null("DynamicResolution") == null:
+		var drs := DynamicResolution.new()
+		drs.name = "DynamicResolution"
+		add_child(drs)
 	pitch_clock_on = Settings.pitch_clock
 	auto_changes = Settings.auto_changes
 	if QuickMatchScreen.pending:
@@ -409,6 +414,14 @@ func _warm_motions() -> void:
 					keys.append([&"swing", sf + "_low"])
 	keys.append([&"pitch", &"default"])
 	keys.append([&"swing", &"default"])
+	# The fielders' and the umpires' recorded moves too (read the first time a ball was fielded,
+	# they held that frame up).
+	for kind: String in ["fielding", "gestures"]:
+		var dir := MotionLibrary.pack_root().path_join("animations").path_join(kind)
+		if DirAccess.dir_exists_absolute(dir):
+			for file: String in DirAccess.get_files_at(dir):
+				if file.ends_with(".json"):
+					keys.append([StringName(kind), StringName(file.get_basename())])
 	MotionLibrary.warm(keys)
 
 
@@ -1177,8 +1190,17 @@ func cutaway_showing() -> bool:
 	return broadcast != null and broadcast.current != null and broadcast.current.kind in [Broadcast.Kind.BOARD, Broadcast.Kind.FANS, Broadcast.Kind.WALK_OFF, Broadcast.Kind.BENCH_CLEAR, Broadcast.Kind.INJURY, Broadcast.Kind.CHAMPION, Broadcast.Kind.FAREWELL]
 
 
+## Frames left in which the game's graphics are drawn under the loading screen (pregame_showing).
+var hud_warm_frames := 0
+
+
 ## The broadcast's introduction is on (the match-up, the line-ups): it has the screen alone.
+## (Not for the first frames, behind the loading screen: every layer of the game's own graphics
+## is drawn once there, so that its lettering is rendered before the show ends — drawn first as
+## the show ended, it held that frame up 124 ms.)
 func pregame_showing() -> bool:
+	if hud_warm_frames > 0:
+		return false
 	return broadcast != null and broadcast.current != null and broadcast.current.kind == Broadcast.Kind.PREGAME
 
 
@@ -2660,25 +2682,35 @@ static func _yaw_toward(from: Vector2, to: Vector2) -> float:
 
 
 func refresh(delta: float) -> void:
+	if hud_warm_frames > 0:
+		hud_warm_frames -= 1
+	var t := FrameProbe.now()
 	MotionLibrary.warm_step()
+	FrameProbe.add(&"motion_warm", t)
 	if _dissolve != null and _dissolve.visible:
 		_dissolve.modulate.a = maxf(_dissolve.modulate.a - delta / DISSOLVE, 0.0)
 		if _dissolve.modulate.a <= 0.0:
 			_dissolve.visible = false
 			_dissolve.texture = null
+	t = FrameProbe.now()
 	if broadcast.current != null and not broadcast.holding():
 		broadcast.step(delta)
 	broadcast_cards.queue_redraw()
 	var rushing := broadcast.showing(Broadcast.Kind.WALK_OFF) or broadcast.showing(Broadcast.Kind.BENCH_CLEAR) or broadcast.showing(Broadcast.Kind.INJURY) or broadcast.showing(Broadcast.Kind.CHAMPION) or broadcast.showing(Broadcast.Kind.FAREWELL)
 	if rushing or _rush_shown:
 		_show_rush(broadcast.time if rushing else -1.0)
+	FrameProbe.add(&"broadcast", t)
 	if broadcast.showing(Broadcast.Kind.REPLAY) and _replay_play != null:
 		_show_replay()
 		_crowd_react(delta)
 		_redraw_overlays()
 		return
+	t = FrameProbe.now()
 	_show_target()
+	FrameProbe.add(&"target", t)
+	t = FrameProbe.now()
 	_crowd_react(delta)
+	FrameProbe.add(&"crowd", t)
 	# The scoreboard redraws when what it shows changes (about once a pitch).
 	_board_clock -= delta
 	if board_screen != null and _board_clock <= 0.0:
@@ -2688,22 +2720,37 @@ func refresh(delta: float) -> void:
 			_board_shown = now
 			board_screen.queue_redraw()
 			park.scoreboard.render_target_update_mode = SubViewport.UPDATE_ONCE
+	t = FrameProbe.now()
 	_show_bullpen(delta)
+	FrameProbe.add(&"bullpen", t)
 	if _play_time >= 0.0 and _play != null:
 		_frame_time = delta * _pace
 		_motion_clock += _frame_time
 		_umpire_clock += _frame_time
 		_show_aim_props()
+		t = FrameProbe.now()
 		_show_play(_play_time)
+		FrameProbe.add(&"play", t)
+		t = FrameProbe.now()
 		_move_camera_play(delta)
+		FrameProbe.add(&"camera", t)
 		hud.queue_redraw()
+		t = FrameProbe.now()
 		_redraw_overlays()
+		FrameProbe.add(&"overlays", t)
 		return
+	t = FrameProbe.now()
 	super.refresh(delta)
+	FrameProbe.add(&"duel_refresh", t)
+	t = FrameProbe.now()
 	_pose_cast()
+	FrameProbe.add(&"pose_cast", t)
+	t = FrameProbe.now()
 	# What everyone looks like now, for easing into the next play.
 	for p: Puppet in _cast():
 		p.ease_step(delta)
+	FrameProbe.add(&"ease", t)
+	t = FrameProbe.now()
 	_umpire_clock += delta
 	for u: Puppet in base_umpires:
 		signal_call(u, &"")
@@ -2712,7 +2759,10 @@ func refresh(delta: float) -> void:
 		signal_call(umpire, &"time" if _time_called < TIME_SIGNAL else &"", _time_called)
 		if _time_called >= TIME_SIGNAL:
 			_time_called = -1.0
+	FrameProbe.add(&"umpires", t)
+	t = FrameProbe.now()
 	_redraw_overlays()
+	FrameProbe.add(&"overlays", t)
 
 
 func _redraw_overlays() -> void:
@@ -3774,6 +3824,31 @@ func _half_numbers() -> Vector3i:
 	return Vector3i(game.score[t], scorer.book.hits[t], scorer.book.left_on_base[t])
 
 
+## Behind the loading screen: what the game would otherwise make the first time it needs it — the
+## database of recorded running, the lettering of the broadcast's cards and of every man's name
+## and number on his back — so that none of it holds a frame up (as released games warm their
+## caches while loading).
+func _warm_lettering() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	hud_warm_frames = 3
+	var t0 := Time.get_ticks_msec()
+	# The database of recorded running the fielders and runners are matched against: built the
+	# first time a ball was put in play, it held that frame for two seconds.
+	MotionMatcher.shared()
+	print("match: motion matching ready in %d ms" % (Time.get_ticks_msec() - t0))
+	# The clubs' emblems (their mascots read from disk the first time one was drawn: 65 ms).
+	for side: int in 2:
+		Emblem.mascot(club(side))
+	BroadcastCards.warm_for(game)
+	ScoreboardScreen.warm_for(game)
+	for side: int in 2:
+		var men: Array[Player] = []
+		men.assign(game.teams[side].players.values())
+		UniformArt.prewarm(_style_for(side), men, SkinnedPuppet.JERSEY_PPM)
+	print("match: lettering warmed in %d ms" % (Time.get_ticks_msec() - t0))
+
+
 ## Before the first pitch: the park from the air with the match-up, the home starter on the
 ## mound, the visitors' order.
 func _push_pregame() -> void:
@@ -3784,6 +3859,7 @@ func _push_pregame() -> void:
 		data["weather"] = weather.describe((stadium if stadium != null else park.def).orientation_deg)
 	for side: int in 2:
 		data["record%d" % side] = _record_text(side)
+	_warm_lettering()
 	var seg := Broadcast.segment(Broadcast.Kind.PREGAME, data)
 	var centre := Vector3(0.0, 45.0, 0.0)
 	seg.shots = [

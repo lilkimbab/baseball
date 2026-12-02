@@ -31,7 +31,8 @@ forest:Ground068:Color,NormalGL
 bricks:Bricks105:Color,NormalGL
 rock:Rock064:Color,NormalGL
 sand:Ground054:Color,NormalGL
-asphalt:Asphalt033:Color,NormalGL"
+asphalt:Asphalt033:Color,NormalGL
+paper:Paper001:Color"
 while IFS=: read -r name id maps; do
   [ -f "$DL/acg/$id.zip" ] || curl -sL --max-time 180 -A "asset-fetch/1.0" -o "$DL/acg/$id.zip" "https://ambientcg.com/get?file=${id}_1K-JPG.zip"
   mkdir -p "$DL/acg/$id" && unzip -qo "$DL/acg/$id.zip" -d "$DL/acg/$id"
@@ -50,6 +51,18 @@ while IFS=: read -r time id; do
   [ -f "$DL/hdri/${id}_2k.hdr" ] || curl -sL --max-time 300 -A "asset-fetch/1.0" -o "$DL/hdri/${id}_2k.hdr" "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/${id}_2k.hdr"
   cp "$DL/hdri/${id}_2k.hdr" "$SKY/sky_$time.hdr"
 done <<< "$SKIES"
+# Cloth for the uniforms (Poly Haven, CC0, 1K): name in the game : Poly Haven id : maps
+CLOTH="knit:cotton_jersey:nor_gl,arm
+twill:denim_fabric_03:nor_gl"
+mkdir -p "$DL/ph"
+while IFS=: read -r name id maps; do
+  for map in ${maps//,/ }; do
+    f="$DL/ph/${id}_${map}_1k.jpg"
+    [ -f "$f" ] || curl -sL --max-time 180 -A "asset-fetch/1.0" -o "$f" "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/$id/${id}_${map}_1k.jpg"
+    short="$(echo "$map" | sed 's/nor_gl/normal/')"
+    cp "$f" "$OUT/${name}_${short}.jpg"
+  done
+done <<< "$CLOTH"
 cat > "$OUT/LICENSE.txt" <<'TXT'
 Surface textures: ambientCG (ambientcg.com), Creative Commons CC0 1.0.
   grass Grass001, dirt Ground103, gravel Gravel041, concrete Concrete034, leather Leather037,
@@ -57,6 +70,8 @@ Surface textures: ambientCG (ambientcg.com), Creative Commons CC0 1.0.
   Facade006, Facade019A, Facade013, Facade005 and (lit windows at night) Facade011; containers
   CorrugatedSteel007A; forested hills Ground068; Bricks105, Rock064,
   sand Ground054, Asphalt033.
+Cloth (knit_*, twill_*): Poly Haven (polyhaven.com), CC0: cotton_jersey (the uniform's knit),
+  denim_fabric_03 (the twill of its lettering).
 Skies (../sky): Poly Haven (polyhaven.com), CC0: kloofendal_48d_partly_cloudy_puresky (day),
   kloppenheim_06_puresky (dusk), kloppenheim_02_puresky (night).
 TXT

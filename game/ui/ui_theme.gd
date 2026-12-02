@@ -38,8 +38,11 @@ static var _theme: Theme
 const MENU_FAMILIES := {
 	# NEXON Lv.2 Gothic (Nexon's game face) for the text, headings in Giants Bold (the Lotte
 	# Giants' club face), as the broadcast graphics: the user, 2026-11-23, "game fonts, not ones
-	# that look made by an AI". Both free to bundle unmodified.
-	"nexon_lv2": [["nexon_lv2/NEXONLv2Gothic-Regular.woff", "nexon_lv2/NEXONLv2Gothic-Bold.woff", "nexon_lv2/NEXONLv2Gothic-Bold.woff"], "giants/Giants-Bold.woff2"],
+	# that look made by an AI". Both free to bundle unmodified. The text in its regular cut and
+	# only what must stand out (700: the product picked, a price, a total) in its bold (ui.md,
+	# 2026-12-02: 600 and 700 were the same bold file, and small Korean lines read as one heavy
+	# block).
+	"nexon_lv2": [["nexon_lv2/NEXONLv2Gothic-Regular.woff", "nexon_lv2/NEXONLv2Gothic-Regular.woff", "nexon_lv2/NEXONLv2Gothic-Bold.woff"], "giants/Giants-Bold.woff2"],
 	"paperlogy": [["Paperlogy-Medium.woff2", "Paperlogy-SemiBold.woff2", "Paperlogy-Bold.woff2"], "Paperlogy-ExtraBold.woff2"],
 	# NEXON Football Gothic: drawn for a football game (FIFA Online 4); free to bundle unmodified.
 	"football": [["football/NEXONFootballGothic-L.otf", "football/NEXONFootballGothic-B.otf", "football/NEXONFootballGothic-B.otf"], "football/NEXONFootballGothic-B.otf"],

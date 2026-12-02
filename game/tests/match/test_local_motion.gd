@@ -80,3 +80,27 @@ func test_the_player_model_follows_the_recordings_without_breaking() -> void:
 		assert_true(ok, "%s: every bone transform is finite" % clip.source)
 		assert_gt(lowest, -0.15, "%s: feet do not go through the ground" % clip.source)
 		assert_lt(worst_leg_turn, 12.0, "%s: the thigh never snaps round in one frame" % clip.source)
+
+
+func test_back_from_the_finish_the_body_turns_instead_of_folding() -> void:
+	# (The user, 2026-12-02: "after the swing he twists his body grotesquely to come back".)
+	var clip := MotionLibrary.find(&"swing")
+	if clip == null:
+		pending("no recorded swing in content-local/")
+		return
+	var motion := SwingMotion.new(clip)
+	var done := clip.sample(motion.finish)
+	var stance := clip.sample(motion.set_time)
+	var width := func(pose: Dictionary[StringName, Vector3]) -> float:
+		return pose[&"RightUpperArm"].distance_to(pose[&"LeftUpperArm"])
+	var ends := (float(width.call(done)) + float(width.call(stance))) * 0.5
+	var heading := func(pose: Dictionary[StringName, Vector3]) -> float:
+		var across: Vector3 = pose[&"RightUpperArm"] - pose[&"LeftUpperArm"]
+		return atan2(-across.z, across.x)
+	for w: float in [0.25, 0.5, 0.75]:
+		var mid := SwingMotion.blend_turning(done, stance, w, -motion.swing_turn)
+		assert_almost_eq(float(width.call(mid)), ends, 0.04, "shoulders keep their width at %.2f" % w)
+		assert_almost_eq(mid[&"LeftFoot"], done[&"LeftFoot"].lerp(stance[&"LeftFoot"], w), Vector3.ONE * 0.001, "the feet go straight")
+		# The chest turns back the way the swing turned it (not round through facing the catcher).
+		var want := float(heading.call(done)) - motion.swing_turn * w
+		assert_lt(absf(angle_difference(float(heading.call(mid)), want)), 0.35, "turning back the swing's way at %.2f" % w)

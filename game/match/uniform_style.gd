@@ -1,9 +1,12 @@
 class_name UniformStyle
 extends RefCounted
 ## What a team's uniform looks like, plus the player's own name and number.
-## The kinds of lettering and trim are those of real uniforms: a nickname in script with a tail
-## under it or in arched block capitals, block or Tuscan numbers with an outline in a second
-## colour, piping or bands at the sleeves, a club patch on one sleeve and a sponsor's on the other.
+## The kinds of lettering and trim are those of real uniforms, KBO's above all (photographs,
+## 2026-12-02): a nickname in script with a tail under it (most clubs), or in block or slab
+## capitals, often with the club's company name small above it; block or slanted athletic
+## numbers outlined in a second colour; the name on the back in Korean, in a heavy gothic set
+## wide; piping or bands at the sleeves; sponsors' patches on both sleeves and the chest; the
+## club's patch on one sleeve; the maker's small mark by the collar.
 
 var jersey := Color(0.93, 0.93, 0.95)
 var pants := Color(0.9, 0.9, 0.92)
@@ -19,15 +22,20 @@ var undershirt := Color(0.08, 0.12, 0.28)
 var jersey_pinstripes := false
 var pants_pinstripes := false
 var pinstripe := Color(0.25, 0.28, 0.4)
-## Word across the chest, and how it is lettered: &"block", &"tuscan" or &"script".
+## Word across the chest, and how it is lettered: &"block", &"slab" or &"script" (in the face
+## `script_face`: UniformFonts.SCRIPTS); a smaller word above it ("" none).
 var wordmark := ""
 var lettering: StringName = &"block"
+var script_face: StringName = &"script"
+var over_word := ""
+## The face of the numbers (UniformFonts.NUMBERS).
+var numbers: StringName = &"num_block"
 ## Block and Tuscan words may be arched; a script word may have a tail under it.
 var arch := false
 var tail := false
 ## A small number on the front, under the word.
 var front_number := true
-## The face of the name on the back: &"name" (heavy) or &"name_square".
+## The face of the name on the back (UniformFonts.NAMES).
 var name_face: StringName = &"name"
 var name_arch := false
 ## Thin piping round the neck, down the front and at the sleeve ends; bands at the sleeve ends
@@ -38,9 +46,14 @@ var sleeve_bands := 0
 var patch := ""
 var cap_letter := ""
 var pants_stripe := false
-## Sponsors (each as in data/sponsors.ko.json, or empty): a patch on the other sleeve, a small one on the chest.
+## Sponsors (each as in data/sponsors.ko.json, or empty): patches on the wearer's right sleeve
+## (one, or two stacked), under the club's patch on his left, high on his right chest, and
+## under the word across the chest.
 var sleeve_sponsor: Dictionary = {}
+var sleeve_sponsor_2: Dictionary = {}
+var left_sleeve_sponsor: Dictionary = {}
 var chest_sponsor: Dictionary = {}
+var belly_sponsor: Dictionary = {}
 var number := 0
 var player_name := ""
 ## An umpire's dress: a polo shirt with a chest pocket and the league's badge, his number on
@@ -114,17 +127,22 @@ static func for_team(t: Team, home: bool) -> UniformStyle:
 	# The club's own look, the same every game. (Drawn from a generator seeded by its id: the
 	# ids of a league differ by a digit, and their hashes alone fell into two or three looks.)
 	var rng := Rng.new(hash(t.id + ":look"))
-	var kind: StringName = [&"script", &"block", &"script", &"block", &"tuscan", &"block"][rng.next_int(6)]
+	# Most KBO clubs letter their nickname in a script.
+	var kind: StringName = [&"script", &"block", &"script", &"script", &"slab", &"block"][rng.next_int(6)]
+	var script_pick: StringName = UniformFonts.SCRIPTS[rng.next_int(UniformFonts.SCRIPTS.size())]
+	var number_pick: StringName = UniformFonts.NUMBERS[rng.next_int(UniformFonts.NUMBERS.size())]
+	var name_pick: StringName = [&"name", &"name", &"name_gothic", &"name_gothic", &"name_square"][rng.next_int(5)]
+	var with_over := rng.next_int(2) == 0
 	var with_tail := rng.next_int(3) != 0
 	var arched := rng.next_int(2) == 0
 	var small_number := rng.next_int(4) != 0
-	var square_names := rng.next_int(2) == 0
 	var arched_names := rng.next_int(3) == 0
 	var trim_kind := rng.next_int(4)
 	var pinstriped := rng.next_int(3) == 0
 	var striped_trousers := rng.next_int(2) == 0
 	var sleeve_pick := rng.next_int(1000)
 	var chest_pick := rng.next_int(1000)
+	var more_pick := rng.next_int(1000)
 	var s: UniformStyle
 	if home:
 		s = make(Color(0.95, 0.95, 0.96), Color(0.93, 0.93, 0.94), primary, primary, mark)
@@ -133,24 +151,29 @@ static func for_team(t: Team, home: bool) -> UniformStyle:
 		s.pinstripe = primary.lerp(Color.WHITE, 0.55)
 		s.lettering = kind
 		s.outline = _second(primary, s.jersey, t.accent, t.secondary)
+		# The club's company name small over a script nickname, as at home in the KBO.
+		if kind == &"script" and with_over and town.to_lower() != mark.to_lower():
+			s.over_word = town.to_upper()
 	elif primary.get_luminance() < 0.35:
 		s = make(primary, Color(0.62, 0.63, 0.66), t.accent, Color(0.97, 0.97, 0.97), town)
-		s.lettering = &"tuscan" if kind == &"tuscan" else &"block"
+		s.lettering = &"slab" if kind == &"slab" else &"block"
 		s.outline = _second(s.ink, primary, t.accent, t.secondary)
 	else:
 		# Road gray: the club colour, darkened if it is too near the gray to read on it.
 		var gray := Color(0.63, 0.64, 0.67)
 		var road_ink := primary if absf(primary.get_luminance() - gray.get_luminance()) > 0.28 else primary.darkened(0.55)
 		s = make(gray, Color(0.61, 0.62, 0.65), primary, road_ink, town)
-		s.lettering = &"tuscan" if kind == &"tuscan" else &"block"
+		s.lettering = &"slab" if kind == &"slab" else &"block"
 		s.outline = _second(road_ink, gray, t.accent, Color.WHITE)
 	if s.lettering == &"script":
 		s.tail = with_tail
 	else:
 		s.wordmark = s.wordmark.to_upper()
 		s.arch = arched
+	s.script_face = script_pick
+	s.numbers = &"num_slab" if kind == &"slab" else number_pick
 	s.front_number = small_number
-	s.name_face = &"name_square" if square_names else &"name"
+	s.name_face = name_pick
 	s.name_arch = arched_names
 	# Pinstripes carry no other trim; plain jerseys have piping or bands at the sleeves.
 	if not s.jersey_pinstripes:
@@ -164,11 +187,27 @@ static func for_team(t: Team, home: bool) -> UniformStyle:
 	s.pants_stripe = striped_trousers
 	var sponsors: Array = AdStrip.load_sponsors()
 	if not sponsors.is_empty():
-		s.sleeve_sponsor = sponsors[sleeve_pick % sponsors.size()]
+		# KBO jerseys carry several sponsors, each once: on the sleeves and the chest.
+		var order: Array[int] = []
+		for i: int in sponsors.size():
+			order.append(i)
+		var pick_rng := Rng.new(hash(t.id + ":sponsors"))
+		for i: int in range(order.size() - 1, 0, -1):
+			var j := pick_rng.next_int(i + 1)
+			var keep := order[i]
+			order[i] = order[j]
+			order[j] = keep
+		var next := func(at: int) -> Dictionary:
+			return sponsors[order[at % order.size()]] if at < order.size() else {}
+		s.sleeve_sponsor = next.call(0)
+		if sleeve_pick % 3 != 0:
+			s.sleeve_sponsor_2 = next.call(1)
 		if chest_pick % 2 == 0:
-			s.chest_sponsor = sponsors[(chest_pick / 2) % sponsors.size()]
-			if s.chest_sponsor == s.sleeve_sponsor:
-				s.chest_sponsor = {}
+			s.chest_sponsor = next.call(2)
+		if more_pick % 3 != 0:
+			s.left_sleeve_sponsor = next.call(3)
+		if more_pick % 2 == 0:
+			s.belly_sponsor = next.call(4)
 	return s
 
 

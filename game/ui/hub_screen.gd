@@ -90,14 +90,19 @@ func _build_poster() -> void:
 	left.custom_minimum_size.x = 860.0
 	row.add_child(left)
 	row.add_child(UiKit.spacer(0.0, 0.0, true))
+	# (A career alone in progress: the way back to it first, the modes after — ui.md, 2026-12-02:
+	# the home had shown a first visit's four modes beside the career's man.)
+	var career_only := LeagueSession.season == null and CareerSession.career_season != null
 	if LeagueSession.season != null:
 		_poster_match(left, LeagueSession.season)
+	elif career_only:
+		_poster_career(left, CareerSession.career_season)
 	else:
 		_poster_modes(left)
 	left.add_child(UiKit.spacer(0.0, 0.0, true))
-	if player != null:
+	if player != null and not career_only:
 		_poster_name(left, team, player, season)
-	if LeagueSession.season != null:
+	if LeagueSession.season != null or career_only:
 		_poster_nav(left)
 
 
@@ -132,11 +137,15 @@ func _poster_match(parent: Control, s: Season) -> void:
 		parent.add_child(UiKit.spacer(0.0, 6.0))
 		parent.add_child(UiKit.label("%s  ·  %s" % ["홈 경기" if g.home == mine.id else "원정 경기", MatchScene.home_def(s.teams[g.home]).name], 20, UiTheme.INK, 600))
 	parent.add_child(UiKit.spacer(0.0, 14.0))
-	var actions := UiKit.hbox(12)
+	var actions := UiKit.hbox(14)
 	parent.add_child(actions)
-	var play := UiKit.button("경기 준비" if today else "리그로 이동", func() -> void: go(LeagueSession.SCREEN), "play", "primary", 320.0)
-	play.add_theme_font_size_override("font_size", 28)
-	actions.add_child(play)
+	# On a game day the one thing to do, as a ticket into the park; on a day off, the league's
+	# menu, an ordinary button (ui.md, 2026-12-02: the glossy red "리그로 이동" was the loudest
+	# thing on the screen and only opened a menu).
+	if today:
+		actions.add_child(TicketButton.make("경기 준비", func() -> void: go(LeagueSession.SCREEN), 340.0))
+	else:
+		actions.add_child(UiKit.button("리그로 이동", func() -> void: go(LeagueSession.SCREEN), "caret-right"))
 	actions.add_child(UiKit.button("라인업", func() -> void:
 		LeagueScreen.open_tab = "lineup"
 		go(LeagueSession.SCREEN), "list-numbers"))
@@ -157,7 +166,26 @@ func _poster_club(team: Team, s: Season) -> Control:
 	return box
 
 
-## A first visit: the four ways to play, each with what it is and how it starts.
+## A career alone in progress: where it is, and the way back into it.
+func _poster_career(parent: Control, cs: CareerSeason) -> void:
+	var colour: Color = UiTheme.MODE_COLOURS["career"]
+	var c := cs.career
+	parent.add_child(UiKit.latin("CAREER · %d" % cs.season.season_year, 22, colour, true))
+	parent.add_child(UiKit.heading(c.player.name, 64))
+	var team: Team = cs.season.teams.get(c.team_id)
+	var where := team.name if team != null else ""
+	parent.add_child(UiKit.label("%s  ·  %s  ·  OVR %s" % [where, Position.name_of(c.player.primary_position()), UiTheme.shown_text(ClubRules.overall_of(c.player, cs.season))], 20, UiTheme.INK, 600))
+	parent.add_child(UiKit.spacer(0.0, 18.0))
+	var actions := UiKit.hbox(14)
+	parent.add_child(actions)
+	actions.add_child(TicketButton.make("커리어 계속", func() -> void: go(dock_path("career")), 360.0))
+	actions.add_child(UiKit.button("선수 카드", func() -> void: PlayerCard.open_for(self, c.player, cs.season), "identification-card"))
+
+
+## A first visit: the four ways to play, each with what it is and how it starts. The rows are
+## alike at rest — one plain line each — and the one under the pointer takes its mode's colour
+## and says what it is (ui.md, 2026-12-02: four colours, four small Latin words and four arrows
+## at once made four banners compete).
 func _poster_modes(parent: Control) -> void:
 	parent.add_child(UiKit.latin("PRO BASEBALL MONEYBALL", 22, UiTheme.BRAND, true))
 	parent.add_child(UiKit.heading("플레이 모드", 52))
@@ -166,7 +194,7 @@ func _poster_modes(parent: Control) -> void:
 	for spec: Array in [
 		["친선 경기", "EXHIBITION", "두 구단을 골라 바로 한 경기", "quick", QUICK],
 		["리그 모드", "LEAGUE", "구단을 맡아 한 시즌 운영", "league", dock_path("league")],
-		["전설의 시작", "CAREER", "선수 한 명으로 고교부터 은퇴까지", "career", dock_path("career")],
+		["커리어 모드", "CAREER", "선수 한 명으로 고교부터 은퇴까지", "career", dock_path("career")],
 		["연습 모드", "PRACTICE", "타격 · 투구 연습", "practice", PRACTICE]]:
 		var path := str(spec[4])
 		var colour: Color = colours[str(spec[3])]
@@ -175,9 +203,10 @@ func _poster_modes(parent: Control) -> void:
 		b.custom_minimum_size = Vector2(0.0, 92.0)
 		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 			var box := StyleBoxFlat.new()
-			box.bg_color = Color(colour, 0.16) if state.begins_with("hover") else Color(0.03, 0.035, 0.05, 0.55)
-			box.border_width_left = 6
-			box.border_color = colour
+			var lit := state.begins_with("hover") or state == "pressed"
+			box.bg_color = Color(colour, 0.16) if lit else Color(0.03, 0.035, 0.05, 0.55)
+			box.border_width_left = 6 if lit else 2
+			box.border_color = colour if lit else Color(1.0, 1.0, 1.0, 0.18)
 			if state == "focus":
 				box.bg_color = Color(0, 0, 0, 0)
 				box.border_width_left = 0
@@ -194,14 +223,23 @@ func _poster_modes(parent: Control) -> void:
 		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(words)
-		words.add_child(UiKit.latin(str(spec[1]), 16, colour, true))
+		var latin := UiKit.latin(str(spec[1]), 16, UiTheme.DIM, true)
+		words.add_child(latin)
 		words.add_child(UiKit.heading(str(spec[0]), 34))
-		var about := UiKit.label(str(spec[2]), 17, UiTheme.DIM, 600)
+		var about := UiKit.label(str(spec[2]), 17, UiTheme.INK, 600)
 		about.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		about.modulate.a = 0.0
 		line.add_child(about)
 		var go_mark := UiKit.icon("caret-right", 28.0, colour)
 		go_mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		go_mark.modulate.a = 0.0
 		line.add_child(go_mark)
+		var light := func(on: bool) -> void:
+			latin.add_theme_color_override("font_color", colour if on else UiTheme.DIM)
+			about.modulate.a = 1.0 if on else 0.0
+			go_mark.modulate.a = 1.0 if on else 0.0
+		b.mouse_entered.connect(light.bind(true))
+		b.mouse_exited.connect(light.bind(false))
 		for n: Node in line.find_children("*", "Control", true, false):
 			(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		parent.add_child(b)
@@ -233,7 +271,7 @@ func _poster_nav(parent: Control) -> void:
 	parent.add_child(row)
 	var colours := UiTheme.MODE_COLOURS
 	for spec: Array in [["친선 경기", "quick", QUICK, false], ["리그", "league", dock_path("league"), LeagueSession.season != null],
-		["전설의 시작", "career", dock_path("career"), CareerSession.career_season != null], ["연습", "practice", PRACTICE, false]]:
+		["커리어", "career", dock_path("career"), CareerSession.career_season != null], ["연습", "practice", PRACTICE, false]]:
 		var path := str(spec[2])
 		var words := str(spec[0]) + ("  ●" if bool(spec[3]) else "")
 		row.add_child(ArtLook.text_button(words, colours[str(spec[1])], func() -> void: go(path), 20))

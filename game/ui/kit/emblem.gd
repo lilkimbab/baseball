@@ -55,6 +55,12 @@ static func mascot(club: Team) -> Texture2D:
 
 ## Draws a club's emblem, from its colours, into a rectangle of any canvas item.
 static func draw_emblem(on: CanvasItem, club: Team, rect: Rect2) -> void:
+	var t := FrameProbe.now()
+	_draw_emblem(on, club, rect)
+	FrameProbe.add(&"emblem", t)
+
+
+static func _draw_emblem(on: CanvasItem, club: Team, rect: Rect2) -> void:
 	var primary := club.primary if club != null else Color(0.25, 0.3, 0.4)
 	var accent := club.accent if club != null else Color(0.9, 0.9, 0.9)
 	var id := club.id if club != null else "none"

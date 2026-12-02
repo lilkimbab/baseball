@@ -33,7 +33,7 @@
 
 | 넣지 않는다 | 이유 |
 |---|---|
-| `fonts/uniform/` (dafont 서체 3종) | 개인 사용만 허락. 배포판은 OFL 서체(Anton·Sancreek·Damion)로 그린다. 본인 PC용 `-full` 압축에만 넣는다 |
+| `fonts/uniform/` (dafont 서체 3종) | 개인 사용만 허락. 2026-12-02부터 게임은 쓰지 않는다(사용자: "실제 KBO 선수들처럼, 저작권 안 걸리는 한에서"). 유니폼 글자는 모두 배포 가능한 서체(자이언츠체, OFL·Apache 서체)로 그린다 |
 | `raw/`, `rocketbox/`, `cmu/` 원본, `backup-*` | 원자료. 게임은 읽지 않는다 |
 | `audio/voice_cache`, `voice.json` | 캐스터 음성은 이 PC의 음성 서버가 있어야 나온다 |
 | `kbo/history.json` | 팩을 만드는 도구만 읽는다 |

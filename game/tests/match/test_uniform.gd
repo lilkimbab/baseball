@@ -14,15 +14,36 @@ func _is_latin(text: String) -> bool:
 	return text != ""
 
 
-func test_the_four_kinds_of_lettering_are_there() -> void:
-	for kind: StringName in [&"block", &"tuscan", &"script", &"name", &"name_square"]:
+func test_every_kind_of_lettering_is_there() -> void:
+	for kind: StringName in UniformFonts.FACES:
 		assert_not_null(UniformFonts.face(kind), "%s face" % kind)
-	assert_true(UniformFonts.face(&"name").has_char("배".unicode_at(0)), "the name face has Korean letters")
-	assert_true(UniformFonts.face(&"block").has_char("7".unicode_at(0)), "the block face has numbers")
+	for kind: StringName in UniformFonts.NAMES:
+		assert_true(UniformFonts.face(kind).has_char("배".unicode_at(0)), "%s has Korean letters" % kind)
+	for kind: StringName in UniformFonts.NUMBERS:
+		assert_true(UniformFonts.face(kind).has_char("7".unicode_at(0)), "%s has numbers" % kind)
+
+
+func test_letters_are_cut_cloth_with_their_edges_stitched() -> void:
+	# The outlines of "80": the 8's two counters and the 0's one are holes in the letters.
+	var face := UniformFonts.face(&"num_block")
+	var contours := UniformArt.text_contours(face, "80", 100)
+	assert_gte(contours.size(), 5, "two outer edges and three counters")
+	var inside := UniformArt.layer_edge(contours, -2.0)
+	var outside := UniformArt.layer_edge(contours, 6.0)
+	var area := func(loops: Array[PackedVector2Array]) -> float:
+		var total := 0.0
+		for loop: PackedVector2Array in loops:
+			var a := 0.0
+			for i: int in loop.size():
+				a += loop[i].cross(loop[(i + 1) % loop.size()])
+			total += absf(a) * 0.5
+		return total
+	assert_lt(area.call(inside), area.call(contours), "the stitching runs inside the letter")
+	assert_gt(area.call(outside), area.call(contours), "and inside the outline, beyond it")
 
 
 func test_letters_are_sized_by_their_capitals() -> void:
-	for kind: StringName in [&"block", &"tuscan", &"script", &"name"]:
+	for kind: StringName in [&"num_block", &"num_inline", &"num_italic", &"block", &"slab", &"script", &"name"]:
 		assert_between(UniformArt.cap_ratio(UniformFonts.face(kind)), 0.45, 1.05, "%s: a capital's share of the font size" % kind)
 	assert_almost_eq(UniformArt.BACK_NUMBER, 0.2032, 0.001, "8 in on the back")
 	assert_almost_eq(UniformArt.FRONT_NUMBER, 0.1016, 0.001, "4 in on the front")
@@ -38,7 +59,8 @@ func test_every_club_wears_its_nickname_at_home_and_its_town_away() -> void:
 		assert_true(_is_latin(away.wordmark), "%s away: %s" % [t.name, away.wordmark])
 		assert_ne(home.wordmark.to_lower(), away.wordmark.to_lower(), "%s: nickname at home, town away" % t.name)
 		assert_true(_is_latin(home.cap_letter) and home.cap_letter.length() == 1, "%s: a letter on the cap" % t.name)
-		assert_true(home.lettering in [&"block", &"tuscan", &"script"], "a known kind of lettering")
+		assert_true(home.lettering in [&"block", &"slab", &"script"], "a known kind of lettering")
+		assert_true(home.numbers in UniformFonts.NUMBERS and home.name_face in UniformFonts.NAMES and home.script_face in UniformFonts.SCRIPTS)
 		assert_ne(away.lettering, &"script", "road jerseys carry block letters")
 		seen[home.wordmark] = true
 		kinds[home.lettering] = true
@@ -197,8 +219,8 @@ func test_guards_go_with_the_helmet_and_trousers_to_the_knee_show_the_socks() ->
 	assert_gt(leg.get_aabb().get_center().x, 0.02, "the left leg")
 	# Trousers to the knee: cut away below it, the calves under them dressed as socks.
 	var pants := puppet.find_child("Pants", true, false) as MeshInstance3D
-	var cloth := pants.get_surface_override_material(0) as StandardMaterial3D
-	assert_eq(cloth.transparency, BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
+	var cloth := pants.get_surface_override_material(0) as ShaderMaterial
+	assert_true(cloth.get_shader_parameter(&"cut"), "cut away below the knee")
 	var art := pants.get_node("Art").get_child(0) as UniformArt
 	assert_true(art.clip_contents)
 	assert_between(art.size.y / float((pants.get_node("Art") as SubViewport).size.y), 0.4, 0.7, "cut a little below the knee")
@@ -215,3 +237,33 @@ func test_guards_go_with_the_helmet_and_trousers_to_the_knee_show_the_socks() ->
 	puppet.uniform = UniformStyle.for_official(12)
 	puppet.repaint()
 	assert_false(puppet.high_socks or puppet.long_sleeves)
+
+
+func test_korean_names_are_set_wide_and_sized_by_the_syllable() -> void:
+	# (The user, 2026-12-02: "the letters are usually apart; now they are too close" and "isn't
+	# the number too big?": a Korean syllable stands taller than a Latin capital, and the names
+	# came out a fifth too large when sized by one.)
+	for kind: StringName in UniformFonts.NAMES:
+		var face := UniformFonts.face(kind)
+		assert_gt(UniformArt.letter_ratio(face, "한도윤"), UniformArt.cap_ratio(face), "%s: a syllable is taller than an H" % kind)
+	assert_between(UniformArt.NAME_GAP, 0.35, 0.7, "about half a syllable between syllables")
+	assert_between(UniformArt.NAME_HEIGHT / UniformArt.BACK_NUMBER, 0.25, 0.35, "a syllable about a third of the number")
+
+
+func test_the_jersey_is_sewn_where_its_model_is() -> void:
+	var puppet := SkinnedPuppet.new()
+	puppet.uniform = UniformStyle.for_team(_clubs()[0], true)
+	add_child_autofree(puppet)
+	puppet.repaint()
+	var jersey := puppet.find_child("Jersey", true, false) as MeshInstance3D
+	var lines := puppet.garment_lines(jersey, true)
+	assert_gt((lines["seams"] as PackedVector2Array).size(), 20, "the sleeves are set in with a seam")
+	assert_gt((lines["hems"] as PackedVector2Array).size(), 10, "and hemmed at their ends")
+	assert_eq((lines["seam_sides"] as PackedVector2Array).size() * 2, (lines["seams"] as PackedVector2Array).size())
+	var art := jersey.get_node("Art").get_child(0) as UniformArt
+	assert_eq(art.seams.size(), (lines["seams"] as PackedVector2Array).size(), "the painter is told")
+	var relief := jersey.get_node_or_null("Relief") as SubViewport
+	assert_not_null(relief, "the relief is painted beside the colours")
+	if relief != null:
+		assert_true((relief.get_child(0) as UniformArt).relief)
+		assert_almost_eq(float(relief.size.x) / (jersey.get_node("Art") as SubViewport).size.x, 0.5, 0.01, "at half the size")

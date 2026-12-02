@@ -75,7 +75,7 @@ func showing() -> bool:
 	return true
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if not showing():
 		return
 	begin()

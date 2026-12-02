@@ -33,7 +33,10 @@ const PLATE_UMPIRE_GEAR: Array[StringName] = [&"Mask", &"PoloCollar", &"BallBags
 const CATCHER_GEAR: Array[StringName] = [&"CatcherHelmet", &"CatcherCage", &"ThroatGuard", &"ChestProtector", &"ShinGuards"]
 ## Metres beyond which small parts are not drawn (A): the eyes, brows and lashes are a few
 ## pixels at 30 m on a 1080-line screen, the hair and the cap button a few more.
-const FAR_DETAIL := {"face": 30.0, "hair": 45.0, "button": 35.0}
+const FAR_DETAIL := {"face": 30.0, "hair": 45.0, "button": 35.0, "trim": 40.0}
+## Parts too small to throw a shadow anyone sees: each was drawn again into all four of the sun's
+## shadow maps, for every man on the field (2026-12-02, optimising for an integrated GPU).
+const NO_SHADOW: Array[String] = ["Eyes", "Buckle", "CapButton", "Collar", "PantsStripe", "Piping", "ThroatGuard", "BallBags"]
 
 
 static func _detail_kind(part: String) -> String:
@@ -43,6 +46,8 @@ static func _detail_kind(part: String) -> String:
 		return "hair"
 	if part == "CapButton":
 		return "button"
+	if part == "Buckle":
+		return "trim"
 	return ""
 const FINGERS: Array[String] = ["Index", "Middle", "Ring", "Little"]
 ## Curl in degrees for [finger base, middle, tip, thumb] per grip.
@@ -196,6 +201,13 @@ static func build_for(height_cm: float, weight_kg: float, position: Position.Kin
 ## Gives the figure another player's body: his build's model and his height.
 ## True when the figure took another model (and painted it in its uniform).
 func set_body(height_m: float, b: StringName) -> bool:
+	var t := FrameProbe.now()
+	var changed := _set_body(height_m, b)
+	FrameProbe.add(&"set_body" if changed else &"set_height", t)
+	return changed
+
+
+func _set_body(height_m: float, b: StringName) -> bool:
 	if _model == null:
 		height = height_m
 		build = b
@@ -217,10 +229,12 @@ func set_body(height_m: float, b: StringName) -> bool:
 				_worn.erase(oldest)
 		else:
 			old.queue_free()
+		var t_load := FrameProbe.now()
 		if again != null:
 			_adopt_model(again)
 		else:
 			_load_model()
+		FrameProbe.add(&"model_adopt" if again != null else &"model_load", t_load)
 		_measure()
 		_measure_fingers()
 		_curls_for = -1
@@ -349,6 +363,8 @@ func _adopt_model(model: Node3D) -> void:
 		if far > 0.0:
 			part.visibility_range_end = far
 			part.visibility_range_end_margin = 2.0
+		if NO_SHADOW.has(String(part.name)):
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_gear_parts.clear()
 	for piece: StringName in OPTIONAL_GEAR:
 		var part := model.find_child(piece, true, false) as MeshInstance3D
@@ -370,7 +386,9 @@ func set_colors(jersey_color: Color, pants_color: Color, cap_color: Color) -> vo
 ## Applies the current uniform style, lettering and gloves to the model.
 func repaint() -> void:
 	if _mesh != null:
+		var t := FrameProbe.now()
 		_paint()
+		FrameProbe.add(&"repaint", t)
 
 
 func set_back_lettering(number: int, player_name: String, ink: Color = Color.BLACK) -> void:
@@ -381,6 +399,12 @@ func set_back_lettering(number: int, player_name: String, ink: Color = Color.BLA
 
 
 func apply(pose: PuppetPose) -> void:
+	var t := FrameProbe.now()
+	_apply_pose(pose)
+	FrameProbe.add(&"puppet_pose", t)
+
+
+func _apply_pose(pose: PuppetPose) -> void:
 	solve(pose)
 	_show_gear()
 	_hinge_last.clear()
@@ -437,6 +461,12 @@ func apply(pose: PuppetPose) -> void:
 ## hips and shoulders, bending toward the recorded knees and elbows. Feet therefore stay where
 ## the recorded feet stood, and two hands on a bat stay together.
 func apply_joints(frame: Dictionary[StringName, Vector3], source: JointClip, hands_offset: Vector3 = Vector3.ZERO) -> void:
+	var t := FrameProbe.now()
+	_apply_joints(frame, source, hands_offset)
+	FrameProbe.add(&"puppet_joints", t)
+
+
+func _apply_joints(frame: Dictionary[StringName, Vector3], source: JointClip, hands_offset: Vector3 = Vector3.ZERO) -> void:
 	_show_gear()
 	var basis_for: Dictionary[int, Basis] = {}
 	var curl := _finger_curls()
@@ -1150,6 +1180,8 @@ func _paint_one(part: MeshInstance3D, surface: int, original: Material, source: 
 	elif String(part.name).begins_with("Eyebrows") or part.name == &"Eyelashes":
 		part.set_surface_override_material(surface, _brow_material(original, part.name == &"Eyelashes"))
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif source == "Belt" and _has_wrap_uv(part):
+		part.set_surface_override_material(surface, _belt_material(part, plain[source]))
 	elif source == "Cap" and part.name == &"Cap" and plain.has(source):
 		part.set_surface_override_material(surface, _cap_material(plain[source]))
 	elif plain.has(source):
@@ -1164,7 +1196,20 @@ func _light_mirror_image() -> void:
 		if part.mesh == null or part.material_override != null:
 			continue
 		for surface: int in part.mesh.get_surface_count():
-			var m := part.get_active_material(surface) as BaseMaterial3D
+			var active := part.get_active_material(surface)
+			if active is ShaderMaterial and (active as ShaderMaterial).shader in [GARMENT_SHADER, BELT_SHADER]:
+				var cloth := active as ShaderMaterial
+				var copy := cloth.get_meta(&"mirror_copy") as ShaderMaterial if cloth.has_meta(&"mirror_copy") else null
+				if copy == null:
+					copy = cloth.duplicate() as ShaderMaterial
+					copy.shader = one_sided(cloth.shader, 1)
+					var under := cloth.duplicate() as ShaderMaterial
+					under.shader = one_sided(cloth.shader, 2)
+					copy.next_pass = under
+					cloth.set_meta(&"mirror_copy", copy)
+				part.set_surface_override_material(surface, copy)
+				continue
+			var m := active as BaseMaterial3D
 			if m == null or m.cull_mode != BaseMaterial3D.CULL_DISABLED:
 				continue
 			var key := m.get_instance_id()
@@ -1374,9 +1419,18 @@ func _hair_material(original: Material) -> Material:
 ## the eyes may change too: their size, spacing, height and slant, the fold of the lid, the
 ## brows' angle and height; the jaw, lips, nose, forehead, cheeks, ears, the head's fullness
 ## and the neck. Returns the weights set, by key.
+## (The lower face: the model's own face already has a wider jaw and chin, cheekbones and a
+## squarer head — a man's, tools/blender/make_player.py — and these had only made it wider:
+## the jaw's bones, its drop and the neck only grew, the chin as often wider as narrower, a
+## square head as likely as any; together some came out broader at the jaw than at the
+## temples, the neck as wide as the head (the user, 2026-12-02: "some players' lower faces
+## look noticeably big"). Narrower as often as not now, and less of each. Each group: its keys
+## (one picked), the most of it and, if given, the least.)
 const FACE_GROUPS: Array[Array] = [
-	[["face_head-oval", "face_head-round", "face_head-square", "face_head-triangular"], 0.5],
-	[["face_chin-width-incr", "face_chin-width-decr"], 0.6],
+	[["face_head-oval", "face_head-oval", "face_head-round", "face_head-triangular", "face_head-square"], 0.4],
+	# (Always a little narrower than the model's own man's jaw, by between the third number and
+	# the second: at most as wide as it.)
+	[["face_chin-width-decr"], 0.55, 0.1],
 	[["face_chin-prominent-incr", "face_chin-prominent-decr"], 0.5],
 	[["face_nose-scale-horiz-incr", "face_nose-scale-horiz-decr"], 0.6],
 	[["face_nose-scale-vert-incr"], 0.5],
@@ -1392,8 +1446,8 @@ const FACE_GROUPS: Array[Array] = [
 	[["face_eyebrows-angle-up", "face_eyebrows-angle-down"], 0.6],
 	[["face_eyebrows-trans-up", "face_eyebrows-trans-down"], 0.5],
 	[["face_chin-height-incr", "face_chin-height-decr"], 0.5],
-	[["face_chin-jaw-drop-incr"], 0.4],
-	[["face_chin-bones-incr"], 0.6],
+	[["face_chin-jaw-drop-incr"], 0.2],
+	[["face_chin-bones-incr"], 0.25],
 	[["face_mouth-lowerlip-volume-incr", "face_mouth-lowerlip-volume-decr"], 0.6],
 	[["face_mouth-upperlip-volume-incr", "face_mouth-upperlip-volume-decr"], 0.5],
 	[["face_nose-point-width-incr", "face_nose-point-width-decr"], 0.6],
@@ -1403,11 +1457,19 @@ const FACE_GROUPS: Array[Array] = [
 	[["face_cheeks-volume-incr", "face_cheeks-volume-decr"], 0.5],
 	[["face_ears-scale-incr", "face_ears-scale-decr"], 0.5],
 	[["face_ears-flap-incr"], 0.5],
-	[["face_head-fat-incr", "face_head-fat-decr"], 0.35],
-	[["face_neck-scale-horiz-incr"], 0.45],
+	[["face_head-fat-incr", "face_head-fat-decr", "face_head-fat-decr"], 0.3],
+	[["face_neck-scale-horiz-incr"], 0.2],
 ]
 ## A man's brows: one of the model's four (Eyebrows, Eyebrows2..4), from his id.
 var brow := 1
+
+
+## Where a bone of his is now, in the world (the head's and the neck's: a picture framed by his
+## own head whatever his height and build).
+func bone_world(bone_name: StringName) -> Vector3:
+	if _skeleton == null or not _bone.has(bone_name):
+		return global_position
+	return _skeleton.global_transform * _skeleton.get_bone_global_pose(_bone[bone_name]).origin
 
 
 func set_face(seed_text: String, age: int = 27, face_group: String = "east_asian", team: Team = null) -> Dictionary[String, float]:
@@ -1429,7 +1491,7 @@ func set_face(seed_text: String, age: int = 27, face_group: String = "east_asian
 	for group: Array in FACE_GROUPS:
 		var keys: Array = group[0]
 		var key: String = keys[rng.next_int(keys.size())]
-		var amount := float(group[1]) * rng.next_float()
+		var amount := lerpf(float(group[2]) if group.size() > 2 else 0.0, float(group[1]), rng.next_float())
 		if _set_face_key(faces, key, amount):
 			out[key] = amount
 	var cheeks := 0.4 * rng.next_float()
@@ -1466,6 +1528,7 @@ func set_face(seed_text: String, age: int = 27, face_group: String = "east_asian
 	# someone else's a moment ago).
 	_mesh.set_instance_shader_parameter(&"beard_style", 0.0)
 	_mesh.set_instance_shader_parameter(&"crop", 1.0)
+	_mesh.set_instance_shader_parameter(&"hair_reach", 0.0)
 	# How he wears it (an umpire wears his shirt and trousers as they are).
 	var worn := Rng.new(hash(seed_text + ":wear"))
 	long_sleeves = not uniform.official and worn.next_float() < 0.35
@@ -1512,7 +1575,21 @@ func set_looks(skin: float, beard: int, crop: float) -> void:
 	_mesh.set_instance_shader_parameter(&"tone", tone)
 	_mesh.set_instance_shader_parameter(&"stubble", 0.12 if beard == 0 else 0.55)
 	_mesh.set_instance_shader_parameter(&"beard_style", float(beard))
+	_mesh.set_instance_shader_parameter(&"beard_size", 0.7)
 	_mesh.set_instance_shader_parameter(&"crop", crop)
+
+
+## How a man who chose nothing keeps his beard and hair (PlayerLooks.drawn): the beard's style
+## (as set_looks), how dark his stubble, how much of the crop shows and how far the hair comes
+## down below the cap.
+func set_grooming(beard: int, beard_size: float, stubble_amount: float, crop_amount: float, reach: float) -> void:
+	if _mesh == null:
+		return
+	_mesh.set_instance_shader_parameter(&"beard_style", float(beard))
+	_mesh.set_instance_shader_parameter(&"beard_size", beard_size)
+	_mesh.set_instance_shader_parameter(&"stubble", stubble_amount)
+	_mesh.set_instance_shader_parameter(&"crop", crop_amount)
+	_mesh.set_instance_shader_parameter(&"hair_reach", reach)
 
 
 ## Brows and lashes: cut-outs in the player's hair colour; the brows a little fuller (the
@@ -1661,12 +1738,14 @@ func _glove_material() -> StandardMaterial3D:
 
 
 ## Cloth material whose colour comes from a texture painted for this player: the texture is
-## drawn once in an off-screen viewport sized to the garment so lettering is not stretched.
-func _garment_material(part: MeshInstance3D, is_jersey: bool) -> StandardMaterial3D:
+## drawn once in an off-screen viewport sized to the garment so lettering is not stretched, and
+## its relief in another at half the size (garment.gdshader).
+func _garment_material(part: MeshInstance3D, is_jersey: bool) -> ShaderMaterial:
 	var bounds := part.mesh.get_aabb().size
 	var half_size := Vector2(bounds.x, bounds.y)
-	var pixels_per_metre := 1100.0 if is_jersey else 560.0
+	var pixels_per_metre := JERSEY_PPM if is_jersey else 560.0
 	var old := part.get_node_or_null("Art") as SubViewport
+	var old_relief := part.get_node_or_null("Relief") as SubViewport
 	# The same uniform on him again with only the name and number changed (the next batter, in
 	# the same half): the garment's painting is drawn again where it is, not built anew. A new
 	# viewport and material for every man at the plate stalled the game about 70 ms each time
@@ -1677,95 +1756,257 @@ func _garment_material(part: MeshInstance3D, is_jersey: bool) -> StandardMateria
 	# viewport was made anew as the sides changed over: 75-145 ms, 2026-11-29.)
 	var stripes_key := "%s|%s" % [uniform.pants_pinstripes, uniform.pinstripe.to_html()] if not is_jersey else ""
 	var look := "%s|%s|%s|%s" % [_mirrored, high_socks, gloves, stripes_key]
-	if old != null and str(old.get_meta(&"look", "")) == look and old.has_meta(&"material"):
-		for art: Node in old.find_children("*", "", true, false):
-			if art is UniformArt:
-				(art as UniformArt).style = uniform
-				if is_jersey:
-					_place_lettering(art as UniformArt, part.mesh.get_aabb())
-				(art as UniformArt).queue_redraw()
-		old.render_target_update_mode = SubViewport.UPDATE_ONCE
-		return old.get_meta(&"material") as StandardMaterial3D
-	if old != null:
-		old.free()
+	if old != null and old_relief != null and str(old.get_meta(&"look", "")) == look and old.has_meta(&"material"):
+		for viewport: SubViewport in [old, old_relief]:
+			for art: Node in viewport.find_children("*", "", true, false):
+				if art is UniformArt:
+					(art as UniformArt).style = uniform
+					if is_jersey:
+						_place_lettering(art as UniformArt, part.mesh.get_aabb())
+					(art as UniformArt).queue_redraw()
+			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		return old.get_meta(&"material") as ShaderMaterial
+	for gone: SubViewport in [old, old_relief]:
+		if gone != null:
+			gone.free()
+	# Trousers worn to the knee: nothing of them is drawn below it (the long socks show).
+	var cut := 1.0
+	if not is_jersey and high_socks:
+		var box := part.mesh.get_aabb()
+		var knee := _skeleton.get_bone_global_rest(_bone[&"LeftLowerLeg"]).origin.y
+		cut = clampf((box.end.y - (knee - 0.075)) / box.size.y, 0.3, 1.0)
+	var wrap := _has_wrap_uv(part)
+	var viewport := _art_viewport(part, "Art", is_jersey, half_size, pixels_per_metre, false, cut, wrap)
+	var relief := _art_viewport(part, "Relief", is_jersey, half_size, pixels_per_metre * 0.5, true, 1.0, wrap)
+
+	var material := ShaderMaterial.new()
+	material.shader = GARMENT_SHADER
+	material.set_shader_parameter(&"art", viewport.get_texture())
+	material.set_shader_parameter(&"relief", relief.get_texture())
+	material.set_shader_parameter(&"relief_size", Vector2(relief.size))
+	material.set_shader_parameter(&"relief_metres_per_texel", 1.0 / (pixels_per_metre * 0.5))
+	material.set_shader_parameter(&"relief_range", UniformArt.RELIEF_RANGE)
+	material.set_shader_parameter(&"cut", cut < 1.0)
+	material.set_shader_parameter(&"knit", load(KNIT_NORMAL))
+	material.set_shader_parameter(&"knit_arm", load(KNIT_ARM))
+	material.set_shader_parameter(&"twill", load(TWILL_NORMAL))
+	# The garment's second UV map is metres of cloth round each leg, the trunk and each sleeve
+	# (make_player.py, wrap_uvs): the knit follows it, evenly round the limb and fixed to the cloth.
+	# The trousers' pinstripes too; the jersey's stay in its painted texture, under the lettering.
+	if wrap and not is_jersey and uniform.pants_pinstripes:
+		material.set_shader_parameter(&"has_stripes", true)
+		material.set_shader_parameter(&"stripes", _weave(uniform.pinstripe))
+		material.set_shader_parameter(&"stripe_tile", WEAVE_TILE)
+	# The folds the cloth settled into, baked for this build (tools/blender/make_player.py).
+	var stem := "%s_%s" % [model_for(build).get_basename(), "jersey" if is_jersey else "pants"]
+	if ResourceLoader.exists(stem + "_folds.png"):
+		material.set_shader_parameter(&"has_folds", true)
+		material.set_shader_parameter(&"folds", load(stem + "_folds.png") as Texture2D)
+		# (At twice this the creases caught the light like wet cloth, most of all on a dark
+		# jersey and at the fork of the trousers.)
+		material.set_shader_parameter(&"folds_depth", 1.0 if is_jersey else 0.9)
+	# The creases are darker inside (baked with the folds): the light does not reach into them.
+	if ResourceLoader.exists(stem + "_shade.png"):
+		material.set_shader_parameter(&"has_shade", true)
+		material.set_shader_parameter(&"shade", load(stem + "_shade.png") as Texture2D)
+	viewport.set_meta(&"look", look)
+	viewport.set_meta(&"material", material)
+	return material
+
+
+## Pixels a metre the jersey is painted at (its lettering sharp up close).
+const JERSEY_PPM := 1100.0
+const GARMENT_SHADER := preload("res://match/garment.gdshader")
+const BELT_SHADER := preload("res://match/belt.gdshader")
+const KNIT_NORMAL := "res://assets/materials/knit_normal.jpg"
+const KNIT_ARM := "res://assets/materials/knit_arm.jpg"
+const TWILL_NORMAL := "res://assets/materials/twill_normal.jpg"
+static var _garment_variants: Dictionary[int, Shader] = {}
+
+
+## A cloth shader drawing one side only (for a mirror image): 1 the outside, 2 the inside.
+static func one_sided(shader: Shader, side: int) -> Shader:
+	var key := shader.get_instance_id() * 4 + side
+	if not _garment_variants.has(key):
+		var copy := Shader.new()
+		copy.code = shader.code.replace("cull_disabled", "cull_back" if side == 1 else "cull_front")
+		_garment_variants[key] = copy
+	return _garment_variants[key]
+
+
+## The belt: leather, the trousers' loops over it (belt.gdshader), one material a look.
+func _belt_material(part: MeshInstance3D, colour: Color) -> ShaderMaterial:
+	var key := "%s|%s|%.3f" % [colour.to_html(), uniform.pants.to_html(), part.mesh.get_aabb().size.x]
+	if not _belts.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = BELT_SHADER
+		m.set_shader_parameter(&"leather", colour)
+		m.set_shader_parameter(&"cloth", uniform.pants)
+		m.set_shader_parameter(&"across_m", part.mesh.get_aabb().size.x)
+		m.set_shader_parameter(&"grain", SurfaceLibrary.texture("leather", "normal"))
+		m.set_shader_parameter(&"knit", load(KNIT_NORMAL))
+		_belts[key] = m
+	return _belts[key]
+
+
+static var _belts: Dictionary[String, ShaderMaterial] = {}
+
+
+## One painting of a garment in an off-screen viewport: the front and back side by side. On a
+## mirror image each of the two is painted the other way round (seen through a window of its
+## own), so that the lettering reads the right way on him. `cut`: the share of its height drawn
+## (trousers to the knee).
+func _art_viewport(part: MeshInstance3D, node_name: String, is_jersey: bool, half_size: Vector2, pixels_per_metre: float, relief: bool, cut: float, wrap: bool) -> SubViewport:
 	var viewport := SubViewport.new()
-	viewport.name = "Art"
+	viewport.name = node_name
 	viewport.size = Vector2i(roundi(half_size.x * pixels_per_metre) * 2, roundi(half_size.y * pixels_per_metre))
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	viewport.disable_3d = true
-	# What is painted: the garment's front and back side by side. On a mirror image each of the
-	# two is painted the other way round (seen through a window of its own), so that the
-	# lettering reads the right way on him.
-	var arts: Array[UniformArt] = []
-	# What is cut off at the knee when the trousers are worn high.
-	var cut_at_knee: Array[Control] = []
+	if cut < 1.0:
+		viewport.transparent_bg = true
+	var lines := garment_lines(part, is_jersey)
 	for half: int in (2 if _mirrored else 1):
 		var art := UniformArt.new()
 		art.garment = UniformArt.Garment.JERSEY if is_jersey else UniformArt.Garment.PANTS
 		art.style = uniform
+		art.relief = relief
 		art.half_size = half_size
+		art.mirrored = _mirrored
+		art.seams = lines["seams"]
+		art.seam_sides = lines["seam_sides"]
+		art.hems = lines["hems"]
+		art.hem_sides = lines["hem_sides"]
+		art.stripes_on_wrap = wrap and not is_jersey
 		if is_jersey:
 			_place_lettering(art, part.mesh.get_aabb())
 		art.size = Vector2(viewport.size)
-		arts.append(art)
-		if not _mirrored:
-			viewport.add_child(art)
-			cut_at_knee.append(art)
-			continue
-		var window := Control.new()
-		window.clip_contents = true
-		window.position = Vector2(viewport.size.x * 0.5 * half, 0.0)
-		window.size = Vector2(viewport.size.x * 0.5, viewport.size.y)
-		art.scale = Vector2(-1.0, 1.0)
-		art.position = Vector2(viewport.size.x * 0.5 * (1 + half), 0.0)
-		window.add_child(art)
-		viewport.add_child(window)
-		cut_at_knee.append(window)
-	part.add_child(viewport)
-
-	var material := StandardMaterial3D.new()
-	material.albedo_texture = viewport.get_texture()
-	if not is_jersey and high_socks:
-		# Trousers worn to the knee: nothing of them is drawn below it (the long socks show).
-		var box := part.mesh.get_aabb()
-		var knee := _skeleton.get_bone_global_rest(_bone[&"LeftLowerLeg"]).origin.y
-		var cut := clampf((box.end.y - (knee - 0.075)) / box.size.y, 0.3, 1.0)
-		viewport.transparent_bg = true
-		for seen: Control in cut_at_knee:
+		var seen: Control = art
+		if _mirrored:
+			var window := Control.new()
+			window.clip_contents = true
+			window.position = Vector2(viewport.size.x * 0.5 * half, 0.0)
+			window.size = Vector2(viewport.size.x * 0.5, viewport.size.y)
+			art.scale = Vector2(-1.0, 1.0)
+			art.position = Vector2(viewport.size.x * 0.5 * (1 + half), 0.0)
+			window.add_child(art)
+			seen = window
+		viewport.add_child(seen)
+		if cut < 1.0:
 			seen.clip_contents = true
 			seen.size.y = viewport.size.y * cut
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		material.alpha_scissor_threshold = 0.5
-	_make_fabric(material)
-	# The garment's second UV map is metres of cloth round each leg, the trunk and each sleeve
-	# (make_player.py, wrap_uvs): the knit follows it, evenly round the limb and fixed to the cloth.
-	# The trousers' pinstripes too; the jersey's stay in its painted texture, under the lettering.
-	if _has_wrap_uv(part):
-		var stripes := not is_jersey and uniform.pants_pinstripes
-		material.uv2_triplanar = false
-		material.uv2_scale = Vector3.ONE / WEAVE_TILE
-		material.detail_albedo = _weave(uniform.pinstripe if stripes else Color(0, 0, 0, 0))
-		material.detail_normal = _knit_wrap()
-		material.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-		for art: UniformArt in arts:
-			art.stripes_on_wrap = not is_jersey
-	# The folds the cloth settled into, baked for this build (tools/blender/make_player.py).
-	var stem := "%s_%s" % [model_for(build).get_basename(), "jersey" if is_jersey else "pants"]
-	if ResourceLoader.exists(stem + "_folds.png"):
-		material.normal_enabled = true
-		material.normal_texture = load(stem + "_folds.png") as Texture2D
-		# (At twice this the creases caught the light like wet cloth, most of all on a dark
-		# jersey and at the fork of the trousers.)
-		material.normal_scale = 1.0 if is_jersey else 0.9
-	# The creases are darker inside (baked with the folds): the light does not reach into them.
-	if ResourceLoader.exists(stem + "_shade.png"):
-		material.ao_enabled = true
-		material.ao_texture = load(stem + "_shade.png") as Texture2D
-		material.ao_light_affect = 0.35
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	viewport.set_meta(&"look", look)
-	viewport.set_meta(&"material", material)
-	return material
+	part.add_child(viewport)
+	return viewport
+
+
+static var _lines: Dictionary[int, Dictionary] = {}
+
+
+## Where a garment is sewn, read from its model once (UV, 0..1; for UniformArt): the seams where
+## the sleeves are set in (where the cloth stops following the trunk and follows the arm: half
+## its weight on the arm's bones) with the side toward the body, and the hems — the open edges
+## at the sleeves' ends, or at the ankles — with the side toward the cloth.
+func garment_lines(part: MeshInstance3D, is_jersey: bool) -> Dictionary:
+	var mesh := part.mesh as ArrayMesh
+	var key := mesh.get_instance_id() if mesh != null else 0
+	if _lines.has(key):
+		return _lines[key]
+	var out := {"seams": PackedVector2Array(), "seam_sides": PackedVector2Array(), "hems": PackedVector2Array(), "hem_sides": PackedVector2Array()}
+	_lines[key] = out
+	if mesh == null or part.skin == null:
+		return out
+	var surface := -1
+	for i: int in mesh.get_surface_count():
+		var name := mesh.surface_get_material(i).resource_name if mesh.surface_get_material(i) != null else ""
+		if name == "Jersey" or name == "Pants":
+			surface = i
+	if surface < 0:
+		return out
+	var arrays := mesh.surface_get_arrays(surface)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if verts.is_empty() or uvs.size() != verts.size() or index.is_empty():
+		return out
+	# Metres a unit of UV, across and down (the front and back each half the width).
+	var box := mesh.get_aabb()
+	var metric := Vector2(box.size.x * 2.0, box.size.y)
+	var per := weights.size() / verts.size()
+	var arm := PackedFloat32Array()
+	arm.resize(verts.size())
+	var arm_binds := {}
+	for b: int in part.skin.get_bind_count():
+		var bone_name := String(part.skin.get_bind_name(b))
+		if bone_name == "" and part.skin.get_bind_bone(b) >= 0:
+			bone_name = _skeleton.get_bone_name(part.skin.get_bind_bone(b))
+		if bone_name.contains("UpperArm") or bone_name.contains("LowerArm") or bone_name.contains("Hand"):
+			arm_binds[b] = true
+	for v: int in verts.size():
+		var w := 0.0
+		for k: int in per:
+			if arm_binds.has(bones[v * per + k]):
+				w += weights[v * per + k]
+		arm[v] = w
+	# Points at the same place are one point (the map is cut between the front and the back).
+	var weld := PackedInt32Array()
+	weld.resize(verts.size())
+	var first := {}
+	for v: int in verts.size():
+		var at := Vector3i((verts[v] * 2000.0).round())
+		if not first.has(at):
+			first[at] = v
+		weld[v] = first[at]
+	var edges := {}
+	for t: int in index.size() / 3:
+		for e: int in 3:
+			var a := weld[index[t * 3 + e]]
+			var b := weld[index[t * 3 + (e + 1) % 3]]
+			var edge := Vector2i(mini(a, b), maxi(a, b))
+			edges[edge] = int(edges.get(edge, 0)) + 1
+	var low := box.position.y + 0.2
+	for t: int in index.size() / 3:
+		var ids := [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]]
+		# The seam: the line through the triangle where half the weight is on the arm.
+		if is_jersey:
+			var cross := PackedVector2Array()
+			for e: int in 3:
+				var i0: int = ids[e]
+				var i1: int = ids[(e + 1) % 3]
+				var d0 := arm[i0] - 0.5
+				var d1 := arm[i1] - 0.5
+				if (d0 < 0.0) != (d1 < 0.0):
+					cross.append(uvs[i0].lerp(uvs[i1], d0 / (d0 - d1)))
+			if cross.size() == 2:
+				var lightest: int = ids[0]
+				for i: int in ids:
+					if arm[i] < arm[lightest]:
+						lightest = i
+				out["seams"].append(cross[0])
+				out["seams"].append(cross[1])
+				out["seam_sides"].append(_across(cross[0], cross[1], uvs[lightest], metric))
+		# The hems: open edges at the sleeves' ends (the jersey) or at the ankles (the trousers).
+		for e: int in 3:
+			var i0: int = ids[e]
+			var i1: int = ids[(e + 1) % 3]
+			var edge := Vector2i(mini(weld[i0], weld[i1]), maxi(weld[i0], weld[i1]))
+			if int(edges[edge]) != 1:
+				continue
+			var hem := (arm[i0] > 0.6 and arm[i1] > 0.6) if is_jersey else (verts[i0].y < low and verts[i1].y < low)
+			if hem:
+				out["hems"].append(uvs[i0])
+				out["hems"].append(uvs[i1])
+				out["hem_sides"].append(_across(uvs[i0], uvs[i1], uvs[ids[(e + 2) % 3]], metric))
+	return out
+
+
+## The direction (UV) square to the line a-b, toward `toward`, square in metres on the cloth.
+static func _across(a: Vector2, b: Vector2, toward: Vector2, metric: Vector2) -> Vector2:
+	var along := ((b - a) * metric).normalized()
+	var side := Vector2(-along.y, along.x)
+	if side.dot((toward - a) * metric) < 0.0:
+		side = -side
+	return side / metric
 
 
 ## One tile of the cloth's second UV map (m): a pinstripe's spacing (two knit tiles across).

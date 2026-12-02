@@ -34,6 +34,14 @@ var _pending := ""
 var _accent := Color(0.88, 0.13, 0.17)
 var _grade := 0
 var _clock := 0.0
+## The camera's place and aim when it is back (pull_back), and how far it is in toward the top of
+## the item (glance_close: 1 close, 0 back) and for how long it stays there.
+var _eye_far := Vector3(0.0, 0.36, 1.05)
+var _at_far := Vector3(0.0, 0.2, 0.0)
+var _close := 0.0
+var _close_hold := 0.0
+## Where the close look aims, on the item as it stands (a bat's barrel, near its end).
+var _top_at := Vector3(0.0, 0.45, 0.0)
 
 
 static func make(width: float, height: float, frozen: bool = false) -> ProductStage:
@@ -537,7 +545,25 @@ func make_showcase() -> void:
 ## The camera further back by `k` (the catalogue's large stage: the whole of a turning bat in
 ## the frame, the turntable smaller under it).
 func pull_back(k: float) -> void:
-	_camera.look_at_from_position(Vector3(0.0, 0.2 + 0.16 * k, 1.05 * k), Vector3(0.0, 0.2 + 0.05 * (k - 1.0), 0.0))
+	_eye_far = Vector3(0.0, 0.2 + 0.16 * k, 1.05 * k)
+	_at_far = Vector3(0.0, 0.2 + 0.05 * (k - 1.0), 0.0)
+	_aim()
+
+
+## In close on the top of the item for a moment, then back (ui.md, 2026-12-02: a grade picked,
+## a bat's barrel close — its grain, its stain, where its lacquer ends — is where the grades
+## differ, and at the whole bat's size it did not show).
+func glance_close(hold: float = 1.4) -> void:
+	_close = 1.0
+	_close_hold = hold
+	_aim()
+
+
+func _aim() -> void:
+	var k := ease(_close, -2.0)
+	# (Where the barrel is as the item turns back and forth.)
+	var at := _pivot.transform * _top_at
+	_camera.look_at_from_position(_eye_far.lerp(at + Vector3(0.05, 0.03, 0.3), k), _at_far.lerp(at, k))
 
 
 ## Scales and lifts the item to stand on the turntable, filling the view.
@@ -559,12 +585,25 @@ func _fit(item: Node3D) -> void:
 	var k := (0.52 if _pending.ends_with("bat") else 0.46) / maxf(tallest, 0.01)
 	item.scale = Vector3.ONE * k
 	item.position = Vector3(-box.get_center().x * k, -box.position.y * k + 0.002, -box.get_center().z * k)
+	# A bat leans on its knob, its barrel's end at the top to one side (_build).
+	var w := box.size.x * k
+	var h := box.size.y * k
+	if _pending.ends_with("bat"):
+		_top_at = Vector3((1.0 if _pending == "light_bat" else -1.0) * (w * 0.5 - 0.06), h - 0.08, 0.0)
+	else:
+		_top_at = Vector3(0.0, h * 0.8, 0.0)
 
 
 func _process(delta: float) -> void:
 	if still:
 		return
 	_clock += delta
+	if _close > 0.0:
+		if _close_hold > 0.0:
+			_close_hold -= delta
+		else:
+			_close = move_toward(_close, 0.0, delta / 0.8)
+		_aim()
 	if showcase:
 		_pivot.rotation.y = -0.35 + 0.45 * sin(_clock * 0.45)
 		return

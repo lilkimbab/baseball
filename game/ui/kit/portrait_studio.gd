@@ -9,7 +9,7 @@ extends Node
 ##   PortraitStudio.request(self, player, team, func(face: Texture2D) -> void: table.set_portrait(row, face))
 
 ## Raise when the figure changes (face, uniform, framing), so old pictures are drawn again.
-const VERSION := 4
+const VERSION := 5
 const SIDE := 160
 ## Frames to let a figure dress itself and its textures settle before the picture is taken.
 const SETTLE := 3
@@ -96,6 +96,12 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	var t := FrameProbe.now()
+	_step()
+	FrameProbe.add(&"portrait", t)
+
+
+func _step() -> void:
 	if _current.is_empty():
 		if _queue.is_empty():
 			# Nothing to take: the figure is not drawn (a hidden viewport is not rendered —

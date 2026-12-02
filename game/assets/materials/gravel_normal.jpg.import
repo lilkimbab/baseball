@@ -3,25 +3,26 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dhkaphv0fswq8"
-path="res://.godot/imported/gravel_normal.jpg-459ce64c347b60defbc086893ef9a57c.ctex"
+path.s3tc="res://.godot/imported/gravel_normal.jpg-459ce64c347b60defbc086893ef9a57c.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/materials/gravel_normal.jpg"
-dest_files=["res://.godot/imported/gravel_normal.jpg-459ce64c347b60defbc086893ef9a57c.ctex"]
+dest_files=["res://.godot/imported/gravel_normal.jpg-459ce64c347b60defbc086893ef9a57c.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

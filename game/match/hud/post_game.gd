@@ -18,7 +18,7 @@ var _since := -1
 var _asked := ""
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene.game == null or not scene.game.over:
 		_since = -1
 		_hide_stage()

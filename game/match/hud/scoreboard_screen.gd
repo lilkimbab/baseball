@@ -58,7 +58,33 @@ func _ask_portrait() -> void:
 			_portrait_for = id)
 
 
+## The board's lettering rendered ahead, behind the loading screen (HudCanvas.warm): every man's
+## name and the figures at the sizes the board sets them in — each new batter's name in large
+## letters held the game up 60-70 ms as he came up (2026-12-02).
+static func warm_for(game: GameState) -> void:
+	var font := UiTheme.face(&"board")
+	var lines := PackedStringArray(["0123456789-.:%NO km/hBSORHE", "경기 종료", "오늘 기록"])
+	for side: int in 2:
+		var team := game.teams[side]
+		lines.append(team.short_name)
+		for p: Player in team.players.values():
+			lines.append("%d  %s" % [p.number, p.name])
+	for k: Position.Kind in Position.Kind.values():
+		lines.append(Position.name_of(k))
+	for line: String in lines:
+		for size: int in [22, 26, 28, 30, 34, 40, 44, 52, 64]:
+			HudCanvas.warm(font, line, size)
+	HudCanvas.warm(font, "0123456789", 120)
+	HudCanvas.warm(font, "0123456789", 72)
+
+
 func _draw() -> void:
+	var t := FrameProbe.now()
+	_draw_board()
+	FrameProbe.add(&"scoreboard", t)
+
+
+func _draw_board() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.035))
 	if scene == null or scene.game == null:
 		return

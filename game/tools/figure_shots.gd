@@ -5,7 +5,7 @@ extends SceneTree
 ##
 ##   ./dev tool-win figure_shots build/figure/now [--build standard] [--team 22] [--away]
 ##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready|dive|dive_back]
-##       [--player 3 | --players 1,2,3 | --foreign] [--looks 1,0,1] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|arm|legs]
+##       [--player 3 | --players 1,2,3 | --foreign] [--looks 1,0,1] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|chest|arm|legs]
 ##
 ## --bare hides the cap and lettering details (the body and plain uniform alone).
 
@@ -86,7 +86,7 @@ func _build() -> void:
 	floor_mesh.material_override = ground
 	stage.add_child(floor_mesh)
 
-	var spacing := 1.15 if zoom == "" else (0.36 if zoom == "head" else 0.62)
+	var spacing := 1.15 if zoom == "" else (0.36 if zoom == "head" else (0.5 if zoom == "chest" else 0.62))
 	for i: int in views.size():
 		if not cast.is_empty():
 			player = cast[i]
@@ -163,6 +163,10 @@ func _build() -> void:
 	elif zoom == "arm":
 		tall = 0.5
 		centre = height * 0.56
+	elif zoom == "chest":
+		# The lettering close to (the cloth and its stitching).
+		tall = 0.36
+		centre = height - 0.48
 	elif zoom == "legs":
 		tall = 1.05
 		centre = 0.5

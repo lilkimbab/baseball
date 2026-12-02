@@ -21,7 +21,7 @@ var show_help := true
 var bottom_reserved := 0.0
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene.duel == null:
 		return
 	begin()

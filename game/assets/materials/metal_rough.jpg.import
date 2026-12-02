@@ -3,25 +3,26 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://co2itt0l8cehb"
-path="res://.godot/imported/metal_rough.jpg-287e7eed2e0d23b9634f540a6f48e5a6.ctex"
+path.s3tc="res://.godot/imported/metal_rough.jpg-287e7eed2e0d23b9634f540a6f48e5a6.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/materials/metal_rough.jpg"
-dest_files=["res://.godot/imported/metal_rough.jpg-287e7eed2e0d23b9634f540a6f48e5a6.ctex"]
+dest_files=["res://.godot/imported/metal_rough.jpg-287e7eed2e0d23b9634f540a6f48e5a6.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

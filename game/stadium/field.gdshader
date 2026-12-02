@@ -89,27 +89,47 @@ void fragment() {
 	if (turf > 0.5) {
 		stripe = mix(0.5, stripe, 0.35);
 	}
-	float patches = texture(grain, f * 0.03).r;
-	float blades = texture(grain, f * 0.85).r;
-	vec3 grass = mix(grass_dark, grass_light, stripe) * (0.84 + 0.26 * patches) * (0.88 + 0.24 * blades);
-
-	float clumps = texture(grain, f * 0.11 + vec2(3.7, 1.3)).r;
-	float grit = texture(grain, f * 1.9).r;
-	vec3 soil = dirt * (0.82 + 0.26 * clumps) * (0.88 + 0.24 * grit);
-	if (detail > 0.5) {
-		// Each scan is used as its pattern only (the texture over its own average), so the
-		// park's own greens and its clay keep their colours and the mowing shows through.
-		vec3 g_avg = textureLod(grass_tex, vec2(0.5), 10.0).rgb + vec3(0.001);
-		vec3 g_fine = texture(grass_tex, f * 0.42).rgb / g_avg;
-		vec3 g_broad = texture(grass_tex, f * 0.047 + vec2(0.37, 0.11)).rgb / g_avg;
-		grass = mix(grass_dark, grass_light, stripe) * mix(vec3(1.0), g_fine, 0.8) * mix(vec3(1.0), g_broad, 0.4) * (0.9 + 0.2 * patches);
-		vec3 d_avg = textureLod(dirt_tex, vec2(0.5), 10.0).rgb + vec3(0.001);
-		vec3 d_fine = texture(dirt_tex, f * 0.31).rgb / d_avg;
-		vec3 d_broad = texture(dirt_tex, f * 0.04 + vec2(0.13, 0.57)).rgb / d_avg;
-		soil = dirt * mix(vec3(1.0), d_fine, 0.85) * mix(vec3(1.0), d_broad, 0.4) * (0.9 + 0.16 * clumps);
-		vec3 v_avg = textureLod(gravel_tex, vec2(0.5), 10.0).rgb + vec3(0.001);
-		vec3 crushed = dirt * 0.92 * (texture(gravel_tex, f * 0.55).rgb / v_avg);
-		soil = mix(soil, crushed, track * (1.0 - max(max(home, mound), skin)) * 0.85);
+	// Only what this pixel shows is read: grass where there is grass, soil where there is soil,
+	// both along the edges between them (most of the field is one or the other; reading both
+	// everywhere cost a millisecond a frame on an integrated GPU, 2026-12-02).
+	// (Derivatives taken here, outside the branches below, where every pixel of a quad runs.)
+	vec2 fdx = dFdx(f);
+	vec2 fdy = dFdy(f);
+	bool has_grass = dirt_mask < 0.999;
+	// (The on-deck circles are soil in the grass too.)
+	float deck_r = length(vec2(abs(f.x) - 11.28, f.y + 3.96));
+	float on_deck = 1.0 - smoothstep(0.762 - aa, 0.762 + aa, deck_r);
+	bool has_soil = dirt_mask > 0.001 || on_deck > 0.001;
+	float patches = textureGrad(grain, f * 0.03, fdx * 0.03, fdy * 0.03).r;
+	vec3 grass = vec3(0.0);
+	if (has_grass) {
+		float blades = textureGrad(grain, f * 0.85, fdx * 0.85, fdy * 0.85).r;
+		grass = mix(grass_dark, grass_light, stripe) * (0.84 + 0.26 * patches) * (0.88 + 0.24 * blades);
+		if (detail > 0.5) {
+			// Each scan is used as its pattern only (the texture over its own average), so the
+			// park's own greens and its clay keep their colours and the mowing shows through.
+			vec3 g_avg = textureLod(grass_tex, vec2(0.5), 10.0).rgb + vec3(0.001);
+			vec3 g_fine = textureGrad(grass_tex, f * 0.42, fdx * 0.42, fdy * 0.42).rgb / g_avg;
+			vec3 g_broad = textureGrad(grass_tex, f * 0.047 + vec2(0.37, 0.11), fdx * 0.047, fdy * 0.047).rgb / g_avg;
+			grass = mix(grass_dark, grass_light, stripe) * mix(vec3(1.0), g_fine, 0.8) * mix(vec3(1.0), g_broad, 0.4) * (0.9 + 0.2 * patches);
+		}
+	}
+	float grit = textureGrad(grain, f * 1.9, fdx * 1.9, fdy * 1.9).r;
+	vec3 soil = vec3(0.0);
+	if (has_soil) {
+		float clumps = textureGrad(grain, f * 0.11 + vec2(3.7, 1.3), fdx * 0.11, fdy * 0.11).r;
+		soil = dirt * (0.82 + 0.26 * clumps) * (0.88 + 0.24 * grit);
+		if (detail > 0.5) {
+			vec3 d_avg = textureLod(dirt_tex, vec2(0.5), 10.0).rgb + vec3(0.001);
+			vec3 d_fine = textureGrad(dirt_tex, f * 0.31, fdx * 0.31, fdy * 0.31).rgb / d_avg;
+			vec3 d_broad = textureGrad(dirt_tex, f * 0.04 + vec2(0.13, 0.57), fdx * 0.04, fdy * 0.04).rgb / d_avg;
+			soil = dirt * mix(vec3(1.0), d_fine, 0.85) * mix(vec3(1.0), d_broad, 0.4) * (0.9 + 0.16 * clumps);
+			if (track > 0.001) {
+				vec3 v_avg = textureLod(gravel_tex, vec2(0.5), 10.0).rgb + vec3(0.001);
+				vec3 crushed = dirt * 0.92 * (textureGrad(gravel_tex, f * 0.55, fdx * 0.55, fdy * 0.55).rgb / v_avg);
+				soil = mix(soil, crushed, track * (1.0 - max(max(home, mound), skin)) * 0.85);
+			}
+		}
 	}
 	vec3 colour = mix(grass, soil, dirt_mask);
 
@@ -139,8 +159,6 @@ void fragment() {
 	float lane = band(d - 0.914 + half_line, half_line, aa) * step(13.716, s) * step(s, 27.432) * lane_side;
 	lane = max(lane, band(s - 13.716, half_line, aa) * step(0.0, d) * step(d, 0.914) * lane_side);
 	// On-deck circles: 5 ft across, 37 ft either side of the line home to second.
-	float deck_r = length(vec2(abs(f.x) - 11.28, f.y + 3.96));
-	float on_deck = 1.0 - smoothstep(0.762 - aa, 0.762 + aa, deck_r);
 	colour = mix(colour, soil * 0.8, on_deck * 0.85);
 	float deck_ring = band(deck_r - 0.762 + half_line, half_line, aa);
 	colour = mix(colour, chalk * (0.9 + 0.1 * grit), clamp(max(max(max(foul_line, boxes), catcher), max(max(coaches, lane), deck_ring)), 0.0, 1.0) * 0.9);
@@ -151,7 +169,9 @@ void fragment() {
 	// little glossier.
 	ROUGHNESS = mix(mix(0.93, 0.82, stripe), 0.97, dirt_mask);
 	if (detail > 0.5) {
-		NORMAL_MAP = mix(texture(grass_nrm, f * 0.42).rgb, texture(dirt_nrm, f * 0.31).rgb, dirt_mask);
+		vec3 n_grass = has_grass ? textureGrad(grass_nrm, f * 0.42, fdx * 0.42, fdy * 0.42).rgb : vec3(0.5, 0.5, 1.0);
+		vec3 n_soil = has_soil ? textureGrad(dirt_nrm, f * 0.31, fdx * 0.31, fdy * 0.31).rgb : vec3(0.5, 0.5, 1.0);
+		NORMAL_MAP = mix(n_grass, n_soil, dirt_mask);
 		NORMAL_MAP_DEPTH = mix(1.3, 0.9, dirt_mask);
 	} else {
 		NORMAL_MAP = texture(grain_normal, f * 0.7).rgb;

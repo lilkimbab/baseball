@@ -39,10 +39,12 @@ func _initialize() -> void:
 		Settings.ensure_loaded()
 		Settings.menu_font = str(_args["menu-font"])
 		UiTheme.set_menu_family(Settings.menu_font)
-	# --pick <base id> [--grade n]: the shop with that product picked, in that grade.
+	# --pick <base id> [--grade n] [--glance]: the shop with that product picked, in that grade
+	# (--glance: as if the grade had just been picked, the showcase in close on a bat's barrel).
 	if _args.has("pick") and not _args.has("tab"):
 		ShopScreen.picked = str(_args["pick"])
 		ShopScreen.picked_grade = int(str(_args.get("grade", "0")))
+		ShopScreen.glance = _args.has("glance")
 	# --side player|club: the shop on that side (what is bought for the career's player or for
 	# the league club).
 	if _args.has("side"):
@@ -247,7 +249,7 @@ func _next() -> void:
 		grid.add_theme_constant_override("v_separation", 22)
 		_scene.add_child(grid)
 		var rows: Array = [["게임 시작", "play", "menu", UiTheme.BRAND], ["경기 시작", "play", "primary", UiTheme.BRAND], ["구매 · 400 P", "shopping-cart", "gold", UiTheme.BRAND],
-			["삭제", "trash", "danger", UiTheme.BRAND], ["리그 · 다음 날", "caret-right", "button", UiTheme.MODE_COLOURS["league"]], ["전설의 시작 · 훈련", "barbell", "button", UiTheme.MODE_COLOURS["career"]],
+			["삭제", "trash", "danger", UiTheme.BRAND], ["리그 · 다음 날", "caret-right", "button", UiTheme.MODE_COLOURS["league"]], ["커리어 · 훈련", "barbell", "button", UiTheme.MODE_COLOURS["career"]],
 			["연습 · 다시", "arrows-clockwise", "button", UiTheme.MODE_COLOURS["practice"]], ["상점 · 장비", "storefront", "button", UiTheme.MODE_COLOURS["shop"]]]
 		for row: Array in rows:
 			for lit: bool in [false, true]:

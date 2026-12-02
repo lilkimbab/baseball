@@ -16,7 +16,7 @@ const CALL_SHOWN := 1.1
 var scene: MatchScene
 
 
-func _draw() -> void:
+func _draw_hud() -> void:
 	if scene == null or scene._play == null or scene._play_time < 0.0:
 		return
 	begin()
