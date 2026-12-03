@@ -615,6 +615,22 @@ func glove_pocket() -> Vector3:
 	return _hand_frame["Left"] * (POCKET.get(glove_kind, POCKET[&"glove"]) as Vector3)
 
 
+## Where the glove's pocket is in the pose last given, before any easing from the one shown
+## (the same as glove_pocket when nothing is easing): a glove drawn to a ball has to be measured
+## in the pose it is drawn in (measured part way through an easing, each pass made up for a
+## miss the easing would make up itself, and the glove went a metre past: 2026-12-03).
+func target_glove_pocket() -> Vector3:
+	if _target.size() != _rest.size() or _ease_left <= 0.0:
+		return glove_pocket()
+	var index := _bone[&"LeftHand"]
+	var middle: int = _bone.get(&"LeftMiddleProximal", index)
+	var turn := _to_puppet.basis.orthonormalized() * (_target[index].basis * _rest[index].basis.inverse())
+	var fingers := (turn * _hand_rest["Left"]).normalized()
+	var palm := _square_to(turn * _palm_rest["Left"], fingers)
+	var frame := Transform3D(Basis(fingers.cross(palm), fingers, palm), _to_puppet * _target[middle].origin)
+	return frame * (POCKET.get(glove_kind, POCKET[&"glove"]) as Vector3)
+
+
 func _place_props(direction: Vector3) -> void:
 	super._place_props(direction)
 	var glove := _parts[&"Glove"]

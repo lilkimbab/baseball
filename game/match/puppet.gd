@@ -143,6 +143,11 @@ func glove_pocket() -> Vector3:
 	return joints[&"LeftHand"]
 
 
+## The glove's pocket in the pose last given, before easing (the mannequin does not ease).
+func target_glove_pocket() -> Vector3:
+	return glove_pocket()
+
+
 ## Where a ball held in a hand (&"RightHand" or &"LeftHand") is, in the puppet's space.
 func ball_spot(hand: StringName) -> Vector3:
 	return joints[hand]

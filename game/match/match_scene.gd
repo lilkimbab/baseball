@@ -1096,6 +1096,7 @@ func _close_running_play() -> void:
 	# Into the play with a cut (the camera swept over from where the pitch was shown).
 	_cut = true
 	_release_from.clear()
+	_pos_carry.clear()
 	_take_loaded = false
 	_take_relaxed = false
 	# Played at its own speed, as other games show a steal; a close tag slows for a moment
@@ -1778,6 +1779,7 @@ func _finish_pitch() -> void:
 		# Everyone eases from how he stood at contact into the play (the pitcher's follow-
 		# through, the infielders' ready crouch, the batter's swing).
 		_doing.clear()
+		_pos_carry.clear()
 		for p: Puppet in _cast():
 			_doing[p] = &"between"
 		_box_left = -1.0
@@ -1951,6 +1953,8 @@ func _end_play() -> void:
 	_highlights.clear()
 	_pace = 1.0
 	_release_from.clear()
+	_pos_carry.clear()
+	_stretch_over.clear()
 	_finish.clear()
 	if on_deck != null:
 		on_deck.show_bat = true
@@ -3254,7 +3258,7 @@ func shown_ball(t: float) -> Vector3:
 	var at := Field.to_field(p.global_position)
 	var throws_it := release < INF and Vector2(at.x - from.x, at.y - from.y).length() < 2.5
 	# (Fielded and thrown in one recorded motion: when his hands come together.)
-	var to_hand := release - THROW_HAND_FROM
+	var to_hand := release - _hand_lead(holder, release)
 	if _field_throws.has(taken) and _field_throws[taken]["throws"]:
 		to_hand = clampf(float(_field_throws[taken]["hand_from"]), since + CATCH_JOINS, release)
 	if t < to_hand or (t < release and not throws_it):
@@ -3308,6 +3312,34 @@ func _from_the_hand(release: float, arrive: float, hand: Vector3, t: float) -> V
 		_release_from[release] = hand - _ball_at(_play.timeline, release)
 	var off: Vector3 = _release_from[release]
 	return line + off * (1.0 - smoothstep(release, maxf(arrive, release + 0.05), t))
+
+
+## How long before his release (s) the ball goes from a thrower's glove to his hand: in a
+## recorded crow hop when its hands were last together (0.95 s; at THROW_HAND_FROM they are a
+## metre apart, and the ball jumped from the one to the other), else THROW_HAND_FROM.
+func _hand_lead(key: String, release: float) -> float:
+	var style := &""
+	for m: PlayMoves.Moment in _moves.by_key.get(key, []):
+		if m.kind == PlayMoves.Kind.THROW and absf(m.time - release) < 0.05:
+			style = m.style
+	var lib := GestureMotion.shared()
+	if style != &"crow_hop" or lib == null or not lib.has(&"throw_crow_hop"):
+		return THROW_HAND_FROM
+	if _crow_hop_hand < 0.0:
+		var clip: JointClip = lib.clips[&"throw_crow_hop"]
+		var at := clip.event(&"release")
+		var t := at
+		while t > 0.0:
+			var f := clip.sample(t)
+			if (f[&"LeftHand"] as Vector3).distance_to(f[&"RightHand"]) < HANDS_TOGETHER:
+				break
+			t -= 1.0 / 60.0
+		_crow_hop_hand = maxf(at - t, THROW_HAND_FROM)
+	return _crow_hop_hand
+
+
+var _crow_hop_hand := -1.0
+const HANDS_TOGETHER := 0.2
 
 
 ## Seconds before a release the ball is in the throwing hand, and after it until it is on the
@@ -3406,7 +3438,31 @@ func _umpire_signals(t: float) -> void:
 ## Moves a puppet along its track: throwing, catching or sliding at its moments (
 ## S12), otherwise running at its pace facing the way it goes, or ready facing the ball.
 func _move_puppet(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
-	_ease_change(p, _pose_on_track(p, tl, key, t))
+	var before := p.position
+	var doing := _pose_on_track(p, tl, key, t)
+	# Where he is eased too, when what he is doing changes: some of them place him off his path
+	# (a slide short of the bag by its reach, a stretch over toward the ball), and he jumped
+	# back onto it in a frame as he got up (the user, 2026-12-03: "the teleporting"). (Not the
+	# batter, whose start out of the box is eased on its own.)
+	var was: StringName = _doing.get(p, &"")
+	if was != &"" and was != &"between" and was != doing and key != "R:%s" % _batter_at_start:
+		var gap := before - p.position
+		gap.y = 0.0
+		if gap.length() > POS_EASE_FROM and gap.length() < POS_EASE_MOST:
+			_pos_carry[p] = gap
+	var carry: Vector3 = _pos_carry.get(p, Vector3.ZERO)
+	if carry != Vector3.ZERO:
+		p.position += carry
+		_pos_carry[p] = carry.move_toward(Vector3.ZERO, POS_EASE_SPEED * _frame_time)
+	_ease_change(p, doing)
+
+
+## A jump in where someone is at a change of what he does, eased out at POS_EASE_SPEED m/s:
+## from POS_EASE_FROM m (less is a step) to POS_EASE_MOST m (more is a cut).
+var _pos_carry: Dictionary[Puppet, Vector3] = {}
+const POS_EASE_FROM := 0.12
+const POS_EASE_MOST := 2.0
+const POS_EASE_SPEED := 1.6
 
 
 ## What each figure was doing in the last frame (the kind of pose it was given), and how long
@@ -3414,6 +3470,7 @@ func _move_puppet(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
 ## be a jump between two poses in one frame: into a dive, up from a slide, out of a catch.
 var _doing: Dictionary[Puppet, StringName] = {}
 const POSE_EASE := 0.16
+const CATCH_TO_THROW_EASE := 0.0
 
 
 ## Eases p from the pose it was in when what it is doing changes, and moves its easing on.
@@ -3423,7 +3480,14 @@ func _ease_change(p: Puppet, doing: StringName) -> void:
 	var was: StringName = _doing.get(p, &"")
 	var hips := p.shown_hips_height()
 	if was != &"" and was != doing:
-		p.ease_from_shown(STEAL_START_EASE if was == &"steal_start" else POSE_EASE)
+		var ease := STEAL_START_EASE if was == &"steal_start" else POSE_EASE
+		# (The catcher from his crouch taking the pitch into his recorded throw-down, itself out
+		# of a crouch, the mitt on the ball in both: not eased. Eased, the blend started now and
+		# then from his pose of a frame or two before the catch, the mitt still reaching out for
+		# the pitch, and swung a metre wide of the ball in it.)
+		if was == &"steal_catch" and doing == &"throw_down":
+			ease = CATCH_TO_THROW_EASE
+		p.ease_from_shown(ease)
 	elif was != &"" and _frame_time > 0.0 and absf(hips - float(_hips_shown.get(p, hips))) > HIP_JUMP:
 		p.ease_from_shown(POSE_EASE * 0.6)
 	_doing[p] = doing
@@ -3459,7 +3523,9 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 		else:
 			p.apply(PuppetClips.pitch(t - RunningPlay.STEAL_LEAD_IN + PuppetClips.PITCH_RELEASE))
 		return &"steal_pitch"
-	if _running_pitch and key == "F:C" and t < RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT:
+	# (Up to the moment his throw-down takes over, to the same instant: between the pitch's
+	# arrival and the catch the play has, a frame fell to a fielder's catch.)
+	if _running_pitch and key == "F:C" and t < _pitch_caught():
 		p.rotation.y = 0.0
 		catch_at(p, catcher_stance(false), p.to_local(Field.to_world(_ball_at(tl, t))), smoothstep(-0.3, -0.05, t - RunningPlay.STEAL_LEAD_IN - RunningPlay.PITCH_FLIGHT))
 		return &"steal_catch"
@@ -3510,6 +3576,13 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if t >= from:
 					_show_slide(p, tl, key, t, m, from)
 					return &"slide"
+				# Put out a stride short of the bag and eased up (never on it to slide into):
+				# not running on where he stands (his legs ran on the spot after a force at second).
+				if t > m.time and speed < RUN_POSE_SPEED:
+					var ball_now := _ball_at(tl, t)
+					_turn(p, _yaw_toward(here, Vector2(ball_now.x, ball_now.y)), QUICK_TURN)
+					p.apply(PuppetClips.standing())
+					return &"stopped"
 				# Running in to it: recorded strides.
 				if not _run_matched(p, tl, key, t, here, step):
 					p.apply(PuppetClips.run_at(_stride(p, speed), 1.0))
@@ -3610,18 +3683,23 @@ func _apply_to_glove(p: Puppet, frame: Dictionary[StringName, Vector3], clip: Jo
 	# pocket off the wrist leave part of the way after one.)
 	var offset := Vector3.ZERO
 	var goal := p.to_local(Field.to_world(target))
-	# (No further than an arm reaches naturally from where the recording had it: in front of
-	# him as far as GLOVE_MOST; to a point behind his shoulders only GLOVE_BEHIND, drawn a metre
-	# there the arm twisted round.)
-	var most := GLOVE_MOST if goal.z < 0.0 else GLOVE_BEHIND
+	# (No further than an arm goes naturally from where the recording had it: to a point in
+	# front of him as far as GLOVE_MOST, the arm bending in or reaching out;
+	# to a point behind it only GLOVE_BEHIND: drawn a metre there the arm twisted round. A
+	# catcher's recorded mitt reached a metre out in front of a pitch taken at his chest, and
+	# was held short of it at 0.85 m.)
+	# (In front of his hips: a man leaning in to take it has his shoulders out past a ball
+	# coming in under them, and it counted as behind him.)
+	var hips: Vector3 = p.joints.get(&"Hips", Vector3.ZERO)
+	var most := GLOVE_MOST if goal.z < hips.z + 0.1 else GLOVE_BEHIND
 	for i: int in GLOVE_PASSES:
-		offset += (goal - p.glove_pocket()) * clampf(weight, 0.0, 1.0)
+		offset += (goal - p.target_glove_pocket()) * clampf(weight, 0.0, 1.0)
 		offset = offset.limit_length(most)
 		p.apply_joints(frame, clip, offset)
 
 
 const GLOVE_PASSES := 4
-const GLOVE_MOST := 0.85
+const GLOVE_MOST := 1.3
 const GLOVE_BEHIND := 0.35
 
 
@@ -3636,6 +3714,10 @@ const CHEST_CATCH := Vector2(0.6, 1.65)
 
 func _recorded_chest_catch(p: Puppet, m: PlayMoves.Moment, t: float, run_frame: Dictionary[StringName, Vector3]) -> bool:
 	if m.at.z < CHEST_CATCH.x or m.at.z > CHEST_CATCH.y:
+		return false
+	# (Not the catcher taking the pitch in a steal: he is in his crouch, then his throw-down; for
+	# a frame between the two he stood up for a fielder's chest catch, and his mitt swung wide.)
+	if p == catcher and _running:
 		return false
 	var lib := GestureMotion.shared()
 	if lib == null or not lib.has(&"catch_chest"):
@@ -3775,13 +3857,21 @@ func _held_after_slide(p: Puppet, tl: PlayTimeline, key: String, t: float) -> bo
 			last = m
 	if last == null:
 		return false
+	# On the bag, or put out short of it and going no further (tagged out a stride short at the
+	# plate, he got up from his slide and jumped back the length of it).
 	var here := tl.position(key, t)
-	if Vector2(here.x, here.y).distance_to(Vector2(last.at.x, last.at.y)) > 0.5:
+	var track: PackedVector4Array = tl.tracks.get(key, PackedVector4Array())
+	var rest := Vector2(track[-1].y, track[-1].z) if not track.is_empty() else Vector2(here.x, here.y)
+	var bag := Vector2(last.at.x, last.at.y)
+	if Vector2(here.x, here.y).distance_to(bag) > PlayMoves.SLIDE_FROM + 0.5 or rest.distance_to(bag) > PlayMoves.SLIDE_FROM + 0.5:
 		return false
 	var from := last.time - (0.3 if last.head_first else 0.15)
 	var lib := GestureMotion.shared()
 	if not last.head_first and lib != null and lib.has(&"slide_feet_first"):
 		from = _at_bag(tl, key, last) - _slide_to_bag(lib)
+	# (Only after a slide begun: one put out short of the bag before he went down stands.)
+	if t < from:
+		return false
 	_show_slide(p, tl, key, t, last, from)
 	return true
 
@@ -3835,6 +3925,10 @@ func _recorded_stretch(p: Puppet, dt: float, facing: float, ball: Vector3, taken
 	p.frame_time = _frame_time
 	var frame := clip.sample(clampf(at + dt, 0.0, at + STRETCH_HOLD))
 	p.apply_joints(frame, clip)
+	# (None before he reaches: the shift left from the last play's stretch was taken up at once
+	# on the first frame he reached, and he went 0.3 m over in it.)
+	if reach <= 0.0:
+		_stretch_over[p] = Vector3.ZERO
 	if reach > 0.0:
 		var size := (p.upper_arm + p.lower_arm) / clip.arm_length
 		var target := p.to_local(Field.to_world(ball))
@@ -3849,7 +3943,12 @@ func _recorded_stretch(p: Puppet, dt: float, facing: float, ball: Vector3, taken
 		# (Toward where it is taken, not the ball in flight: following that, the body swung 0.4 m
 		# in a frame as the ball came past.)
 		var left := Field.to_world(taken) - p.global_transform * p.glove_pocket()
-		var over := Vector3(left.x, 0.0, left.z).limit_length(STRETCH_SHIFT) * reach
+		var want := Vector3(left.x, 0.0, left.z).limit_length(STRETCH_SHIFT) * reach
+		# (At a man's pace: the glove's miss changes as he turns and as the ball comes in, and
+		# the body went 0.4 m over in a frame.)
+		var was: Vector3 = _stretch_over.get(p, Vector3.ZERO) if _doing.get(p, &"") == &"stretch" else Vector3.ZERO
+		var over := was.move_toward(want, STRETCH_OVER_SPEED * _frame_time)
+		_stretch_over[p] = over
 		if over.length() > 0.01:
 			p.position += over
 			for pass_i: int in 2:
@@ -3861,6 +3960,11 @@ func _recorded_stretch(p: Puppet, dt: float, facing: float, ball: Vector3, taken
 		p.apply_joints(frame, clip)
 	return true
 
+
+## The body's shift over toward the ball in a stretch, as it was last frame, and the fastest it
+## moves (m/s).
+var _stretch_over: Dictionary[Puppet, Vector3] = {}
+const STRETCH_OVER_SPEED := 2.5
 
 ## How long (s) past its deepest point the recorded stretch goes on before it is held (after it
 ## the man in the video came off the bag to throw), and the most (m) the body goes over toward
@@ -3925,6 +4029,14 @@ func _steal_start(p: Puppet, dt: float, path: Vector2) -> bool:
 	p.frame_time = _frame_time
 	p.apply_joints(lib.frame(&"steal_start", dt), lib.clips[&"steal_start"])
 	return true
+
+
+## When the catcher has a steal's pitch (play seconds): his throw-down's catch, else the pitch's
+## arrival.
+func _pitch_caught() -> float:
+	var fit := _throw_down()
+	var arrives := RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT
+	return maxf(arrives, float(fit["caught"])) if not fit.is_empty() else arrives
 
 
 ## The catcher's throw on a steal, recorded from video (GestureMotion catcher_throw: up out of

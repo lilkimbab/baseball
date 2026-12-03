@@ -214,7 +214,7 @@ func _look() -> void:
 				var moved := Vector2(at.x - before[0].x, at.y - before[0].y).length()
 				if moved / step > JUMP_SPEED and moved > 0.35:
 					var track: Variant = _scene._play.timeline.tracks.get(key, PackedVector4Array())
-					_note("jump", "%s t=%.2f moved %.1f m (doing %s, result %s by %s, fielded %s at %.2f, hard %s at %.2f, track %s)" % [key, t, moved, str(_scene._doing.get(p, &"")), PaResult.Kind.keys()[_scene._play.result], _scene._play.fielders, _scene._play.timeline.fielded_key, _scene._play.timeline.fielded_time, Position.code(_scene._play.hard_fielder), _scene._play.hard_time, str(track).substr(0, 160)])
+					_note("jump", "%s t=%.2f moved %.1f m (doing %s after %s, result %s by %s, fielded %s at %.2f, hard %s at %.2f, track %s)" % [key, t, moved, str(_scene._doing.get(p, &"")), str(before[3]), PaResult.Kind.keys()[_scene._play.result], _scene._play.fielders, _scene._play.timeline.fielded_key, _scene._play.timeline.fielded_time, Position.code(_scene._play.hard_fielder), _scene._play.hard_time, str(track).substr(0, 160)])
 				# Legs running under a man who stays put; a man carried along while he stands.
 				var doing := str(now[3])
 				var running := doing == "run" or doing == "backpedal" or doing == "matched" or doing.ends_with("_on_the_run")
@@ -260,7 +260,7 @@ func _look() -> void:
 					if gap > CATCH_GAP:
 						var tl := _scene._play.timeline
 						var him := Field.to_field(p.global_position)
-						_note("catch gap", "%s t=%.2f (moment %.2f) ball %.2f m from the glove, doing %s; catch at %s, he at %s, glove at %s, ball now %s, throws %s" % [key, t, m.time, gap, str(_scene._doing.get(p, &"")), m.at, him, glove, _scene._ball_at(tl, t), tl.throws])
+						_note("catch gap", "%s t=%.2f (last %.3f) (moment %.2f) ball %.2f m from the glove, doing %s; catch at %s, he at %s, glove at %s, ball now %s, throws %s" % [key, t, _time_last, m.time, gap, str(_scene._doing.get(p, &"")), m.at, him, glove, _scene._ball_at(tl, t), tl.throws])
 				elif m.kind == PlayMoves.Kind.THROW:
 					var hand := Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
 					# (Where it left from: the ball shown less the way the throw has gone since its
