@@ -214,8 +214,56 @@ func solve(pose: PuppetPose) -> void:
 		joints[StringName(name + "Foot")] = ankle
 
 
+## How far (m) the bat, past his hands, is kept from the line of his spine and head.
+const BAT_BODY_CLEARANCE := 0.17
+
+
+## The bat's direction turned about his hands, as little as will do, out of his own body (the
+## line from his hips up through his head, BAT_BODY_CLEARANCE round it). The recording's bat
+## laid in the game's man's hands — built and placed otherwise than the man recorded — went
+## through his chest on the way back from the finish, and through his helmet in some stances
+## (the user, 2026-12-03: "방망이가 몸을 관통해"). Through the swing the bat is out in front of
+## him and is not moved.
+func bat_clear_of_body(direction: Vector3) -> Vector3:
+	if direction.length() < 0.1:
+		return direction
+	for joint: StringName in [&"Hips", &"LeftUpperArm", &"RightUpperArm", &"LeftHand", &"RightHand"]:
+		if not joints.has(joint):
+			return direction
+	var hips: Vector3 = joints[&"Hips"]
+	var shoulders: Vector3 = (joints[&"LeftUpperArm"] as Vector3).lerp(joints[&"RightUpperArm"], 0.5)
+	var up := (shoulders - hips).normalized()
+	var spine_from := hips + up * 0.05
+	var crown := shoulders + up * 0.3
+	var grip: Vector3 = (joints[&"LeftHand"] as Vector3).lerp(joints[&"RightHand"], 0.5)
+	var dir := direction.normalized()
+	var end := PuppetClips.BAT_LENGTH - BAT_GRIP_FROM_KNOB
+	for i: int in 16:
+		var near := Geometry3D.get_closest_points_between_segments(grip + dir * BAT_PAST_HANDS, grip + dir * end, spine_from, crown)
+		var away: Vector3 = near[0] - near[1]
+		var gap := away.length()
+		if gap >= BAT_BODY_CLEARANCE:
+			break
+		if gap < 0.001:
+			# (Right through the line: out to the side his hands are on.)
+			var to_hands := grip - spine_from
+			away = to_hands - up * to_hands.dot(up)
+			if away.length() < 0.001:
+				away = (joints[&"RightUpperArm"] as Vector3 - joints[&"LeftUpperArm"]).cross(up)
+			gap = 0.0
+		var point: Vector3 = near[0] + away.normalized() * (BAT_BODY_CLEARANCE - gap + 0.01)
+		dir = (point - grip).normalized()
+	return dir
+
+
+## The part of the bat by the grip that is in his hands (m past the grip).
+const BAT_PAST_HANDS := 0.12
+
+
 ## Places the bat along its direction from the hands, and the glove on the left hand.
 func _place_props(direction: Vector3) -> void:
+	# (Out of his own body, key poses too: the recorded swings are cleared as they are fitted.)
+	direction = bat_clear_of_body(direction)
 	var bat := _parts[&"Bat"]
 	bat.visible = show_bat and direction.length() > 0.1
 	bat_dir = direction

@@ -222,10 +222,15 @@ func _play() -> void:
 		air = null
 	if air != null:
 		if air.slack >= m.routine_slack:
-			if not rng.chance(m.fly_drop * _hands_factor(air.f)):
+			if not rng.chance(m.fly_drop * _hands_factor(air.f) * errors_scale):
 				_caught(air)
 				return
-			# A routine fly dropped: an error.
+			# A routine fly dropped: an error. He is under it with his glove up, and it comes
+			# out (seen, not only scored).
+			var shown := _shown_catch(air)
+			if air.f != _own:
+				_fielder_run(air.f, shown.t, shown.at)
+			out.timeline.add_drop(_fielder_key(air.f), shown.t, shown.at)
 			touch = air.t
 			dropped_by = air.f
 			failed[air.f.kind] = Vector3(air.t + 0.8, air.at.x, air.at.y)
@@ -239,7 +244,8 @@ func _play() -> void:
 			if air.slack >= 0.0:
 				touch = air.t
 			# At full stretch and not enough: off the end of the glove, or by him.
-			_fielder_stretch(air.f, air.t, air.at, false, STRETCH + 0.2 if air.slack >= 0.0 else MISSED_BY)
+			# (There in time and it went off his glove: reached for, not dived for.)
+			_fielder_stretch(air.f, air.t, air.at, false, STRETCH + 0.2 if air.slack >= 0.0 else MISSED_BY, air.slack < 0.0)
 			var lies := _last_spot(air.f)
 			failed[air.f.kind] = Vector3(air.t + (0.6 if air.slack >= 0.0 else 1.0), lies.x, lies.y)
 		if out.infield_fly:
@@ -647,9 +653,11 @@ func _infield_play(g: Chance, after_drop: bool) -> void:
 		_chain.append(str(f.number()))
 	var clean := _ready_at(f, held + m.transfer_for(f.kind, f.hands) + (0.15 if g.on_run else 0.0))
 	var release := clean
-	var bobbled := not after_drop and rng.chance(_bobble_chance(g))
+	var bobbled := not after_drop and rng.chance(_bobble_chance(g) * errors_scale)
 	if bobbled:
 		release += 0.9
+		at = _bobble(f, held, at, release, BOBBLE_ROLL, false)
+		held = _picked_up
 	_ground_ball_running(f, at, held, release)
 	_batter.to = 1
 
@@ -800,13 +808,15 @@ func _play_on(r: PlayRunner, thrower: PlayFielder, from: Vector2, held: float, r
 		need += absf(rng.next_normal()) * m.long_throw_scatter * (b.distance - 40.0) / 40.0
 	var runner_at := _arrive(r, base)
 	var margin := runner_at - need
+	var wild := not b.by_self and rng.chance(m.bad_throw * _accuracy_factor(thrower) * (m.rushed_throw if absf(margin) < 0.3 else 1.0) * ctx.throw_wild * errors_scale)
+	if wild:
+		# By the man at the bag, on into the grass beyond, and run down (an error seen as one).
+		_wild_throw_frames(thrower, from, b)
+		r.time = runner_at
+		_error(thrower, true)
+		return false
 	_throw_frames(thrower, from, release, b, not forced)
 	if not b.by_self:
-		var wild := m.bad_throw * _accuracy_factor(thrower) * (m.rushed_throw if absf(margin) < 0.3 else 1.0) * ctx.throw_wild
-		if rng.chance(wild):
-			r.time = runner_at
-			_error(thrower, true)
-			return false
 		_chain.append(str(b.receiver.number()))
 	_hold(b.receiver, b.time, _receiving_spot(base, not forced and not b.by_self))
 	var judged := margin + rng.next_normal() * m.bang_bang_sd
@@ -867,9 +877,11 @@ func _outfield_play(g: Chance, after_drop: bool) -> void:
 	if not after_drop:
 		_chain.append(str(f.number()))
 	var release := _ready_at(f, held + m.transfer_for(f.kind, f.hands))
-	var fumbled := not after_drop and rng.chance(m.ground_bobble * 0.5 * _hands_factor(f))
+	var fumbled := not after_drop and rng.chance(m.ground_bobble * 0.5 * _hands_factor(f) * errors_scale)
 	if fumbled:
 		release += 1.0
+		at = _bobble(f, held, at, release, FUMBLE_ROLL, true)
+		held = _picked_up
 	_hold(f, release, at)
 	_hit_starts()
 
@@ -1169,8 +1181,10 @@ func _fielded(f: PlayFielder, at_time: float) -> void:
 ## A fielder at full stretch for the ball at `at`: he gets no nearer than a dive's length, and
 ## is up where it was a moment later if he has it. If he has not, the try is noted (the scene
 ## shows the dive) and he is left where he fell.
-func _fielder_stretch(f: PlayFielder, at_time: float, at: Vector3, got: bool, short: float = STRETCH) -> void:
+func _fielder_stretch(f: PlayFielder, at_time: float, at: Vector3, got: bool, short: float = STRETCH, laid_out: bool = true) -> void:
 	var key := _fielder_key(f)
+	if laid_out:
+		out.timeline.add_dive(key, at_time)
 	var track := out.timeline.tracks[key]
 	var from := Vector2(track[track.size() - 1].y, track[track.size() - 1].z)
 	var to := Vector2(at.x, at.y)
@@ -1224,6 +1238,88 @@ func _throw_frames(thrower: PlayFielder, from: Vector2, release: float, b: BallA
 ## first baseman's stretch, elsewhere a glove held out in front of the chest.
 const STRETCH_REACH := 1.2
 const CATCH_IN_FRONT := 0.45
+
+## A ball knocked out of the glove fielding it: how far it goes (m) in the infield, and in the
+## outfield, where it gets by him on the grass.
+const BOBBLE_ROLL := 0.9
+const FUMBLE_ROLL := 2.6
+
+
+## The ball comes out of f's glove as he fields it at `at` (he has it at `held`): it pops up and
+## drops `roll` m off, in front of him and to a side (by him, on the way it was going, in the
+## outfield), and he goes after it and picks it up in time to let go at `release`. Where he
+## picks it up, for the throw.
+func _bobble(f: PlayFielder, held: float, at: Vector2, release: float, roll: float, by_him: bool) -> Vector2:
+	var key := _fielder_key(f)
+	var caught := out.timeline.position("ball", held)
+	var home := -at.normalized() if at.length() > 0.1 else Vector2(0.0, -1.0)
+	var side := Vector2(-home.y, home.x) * (1.0 if rng.chance(0.5) else -1.0)
+	var way := (-home * 0.7 + side * 0.7).normalized() if by_him else (home * 0.6 + side * 0.8).normalized()
+	var spot := at + way * roll
+	var pick := maxf(release - m.transfer_for(f.kind, f.hands) - 0.05, held + 0.75)
+	out.timeline.add("ball", held, caught)
+	var up := at.lerp(spot, 0.35)
+	out.timeline.add("ball", held + 0.15, Vector3(up.x, up.y, caught.z + 0.35))
+	out.timeline.add("ball", held + 0.45, Vector3(spot.x, spot.y, 0.04))
+	out.timeline.add("ball", pick, Vector3(spot.x, spot.y, 0.04))
+	out.timeline.add_drop(key, held + 0.03, caught)
+	_fielder_waits(f, held + 0.2)
+	# Standing over it to pick it up, on the side he came from.
+	var stand := spot - way * 0.45
+	_fielder_run(f, pick, Vector3(stand.x, stand.y, 0.0))
+	out.timeline.add_pickup(key, pick, Vector3(spot.x, spot.y, 0.04))
+	_hold(f, pick, stand)
+	_picked_up = pick
+	return stand
+
+
+## When the last ball knocked loose was picked up again (s).
+var _picked_up := 0.0
+## A tool's switch: every kind of error this many times as likely (to look at them).
+static var errors_scale := 1.0
+
+
+## A throw that gets by the man at the bag (an error): wide of him and over his reach as it goes
+## by, down on the grass beyond and rolling on, and the man who missed it runs it down. (It used
+## to go into his glove like any other, the runners taking the extra base on nothing seen.)
+func _wild_throw_frames(thrower: PlayFielder, from: Vector2, b: BallAt) -> void:
+	var start := Vector3(from.x, from.y, 1.5)
+	var target := _receiving_spot(b.base, false)
+	var along := (target - from).normalized() if from.distance_to(target) > 0.1 else Vector2(0.0, -1.0)
+	var across := Vector2(-along.y, along.x) * (1.0 if rng.chance(0.5) else -1.0)
+	var shown_release := minf(maxf(b.time - _throw_time(thrower, b.distance), 0.0), b.time - 0.05)
+	_fielder_waits(thrower, shown_release)
+	var speed := from.distance_to(target) / maxf(b.time - shown_release, 0.1)
+	var by := target + across * WILD_WIDE
+	var land := by + along * WILD_BEYOND + across * 1.0
+	var land_t := b.time + by.distance_to(land) / speed
+	out.timeline.add("ball", shown_release, start)
+	out.timeline.add("ball", land_t, Vector3(land.x, land.y, 0.05))
+	out.timeline.add_throw(shown_release, start, land_t, Vector3(land.x, land.y, 0.05))
+	var rest := land + (land - target).normalized() * WILD_ROLL
+	var rest_t := land_t + WILD_ROLL_TIME
+	out.timeline.add("ball", rest_t, Vector3(rest.x, rest.y, 0.04))
+	# The man at the bag reaches for it as it goes by, then turns and runs it down.
+	var receiver := b.receiver
+	_fielder_run(receiver, minf(_cover_time(receiver, b.base), b.time), Vector3(target.x, target.y, 0.0))
+	out.timeline.add_miss(_fielder_key(receiver), b.time, Vector3(by.x, by.y, 1.8))
+	var key := _fielder_key(receiver)
+	_fielder_waits(receiver, b.time + 0.35)
+	var stand := rest - (rest - target).normalized() * 0.45
+	var got := maxf(rest_t + 0.2, b.time + 0.35 + target.distance_to(stand) / m.top_speed_for(receiver.speed))
+	_fielder_run(receiver, got, Vector3(stand.x, stand.y, 0.0))
+	got = maxf(got, out.timeline.tracks[key][out.timeline.tracks[key].size() - 1].x)
+	out.timeline.add("ball", got, Vector3(rest.x, rest.y, 0.04))
+	out.timeline.add_pickup(key, got, Vector3(rest.x, rest.y, 0.04))
+	_hold(receiver, got, stand)
+
+
+## A wild throw: how far wide of the man at the bag it goes by (m), how far on it comes down,
+## and how far and long (s) it rolls after.
+const WILD_WIDE := 1.4
+const WILD_BEYOND := 6.0
+const WILD_ROLL := 5.0
+const WILD_ROLL_TIME := 1.1
 
 
 func _runner_frames(r: PlayRunner) -> void:

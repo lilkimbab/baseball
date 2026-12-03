@@ -506,7 +506,7 @@ func _apply_joints(frame: Dictionary[StringName, Vector3], source: JointClip, ha
 		var ankle := _fit(frame[StringName(side + "Foot")], source, leg_scale)
 		_fit_limb(frame, side, ["UpperLeg", "LowerLeg", "Foot"], hip, ankle, upper_leg, lower_leg)
 
-	var bat := bat_direction(frame)
+	var bat := bat_clear_of_body(bat_direction(frame))
 	var pelvis_turn := basis_for[_bone[&"Hips"]] * _rest[_bone[&"Hips"]].basis.inverse()
 	var chest_turn := basis_for[_bone[&"UpperChest"]] * _rest[_bone[&"UpperChest"]].basis.inverse()
 	for side: String in JointClip.SIDES:

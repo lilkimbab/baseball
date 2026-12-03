@@ -1014,6 +1014,7 @@ func _replay() -> void:
 	# (Read from the timeline as it will be shown, after the stitch.)
 	_moves = PlayMoves.read(_play.timeline, _play.calls)
 	_pending = events
+	prefetch.append_array(forecast_lines(events, _last_pitch_result))
 
 
 # --- The player's steal (docs/04 2.4) ---
@@ -1099,6 +1100,7 @@ func _finish_steal() -> bool:
 	_play_time = 0.0
 	_pending.clear()
 	_pending.append(e)
+	prefetch.append_array(forecast_lines([e] as Array[GameEvent], _last_pitch_result))
 	_runners_at_start = [_id_on(1), _id_on(2), _id_on(3)]
 	_batter_at_start = ""
 	_enter(State.RESULT)
@@ -1653,6 +1655,7 @@ func _new_duel() -> void:
 	selected_pitch = clampi(selected_pitch, 0, maxi(pitch_ids.size() - 1, 0))
 	target = duel.zone.center()
 	aim_point = duel.zone.center()
+	_foresee_count()
 
 
 var _form_key := ""
@@ -1792,6 +1795,8 @@ func _finish_pitch() -> void:
 		_moves = PlayMoves.read(play.timeline, play.calls)
 		_play_time = 0.0
 		_pending = events
+		# Its line made ready while it is shown.
+		prefetch.append_array(forecast_lines(events, _last_pitch_result))
 		_runners_at_start = [_id_on(1), _id_on(2), _id_on(3)]
 		_batter_at_start = game.batter_id()
 		# Everyone eases from how he stood at contact into the play (the pitcher's follow-
@@ -1864,6 +1869,7 @@ func _show_loose_ball(events: Array[GameEvent], loose: GameEvent) -> bool:
 		after = after or e == loose
 		if after:
 			_pending.append(e)
+	prefetch.append_array(forecast_lines(_pending, _last_pitch_result))
 	_runners_at_start = runners
 	_batter_at_start = ""
 	_steal_jump = NAN
@@ -2088,6 +2094,74 @@ func _note_result(e: GameEvent, out: FlowOutcome, batter_id: String, inning: int
 		last_result = {"at": hud_clock, "text": words, "runs": out.scored.size(), "kind": kind, "side": out.batting_before}
 
 
+## Lines the play-by-play will say soon, worked out ahead for the caster's voice server to make
+## while the play is shown (MatchSound passes them on, then empties this): a line made only when
+## it was said came seconds late, after the next pitch, or was dropped for a newer one (the
+## user, 2026-12-03: "해설이 안 나오거나 이상한 타이밍에 나와").
+var prefetch := PackedStringArray()
+var _forecasting := false
+var _foreseen_count := ""
+
+
+## The lines these events will put in the log, worked out now on a copy of the game, as if the
+## last pitch was `last_pitch`; `then`, given the copy after them, may add more (a strikeout's
+## event, made from the count the strike leaves).
+func forecast_lines(events: Array[GameEvent], last_pitch: PitchDuel.Result, then: Callable = Callable()) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if commentary == null or game == null or game.over:
+		return lines
+	var real := game
+	var real_mood := last_mood
+	var real_last := _last_pitch_result
+	var size := log.size()
+	game = real.duplicate_state()
+	_last_pitch_result = last_pitch
+	_forecasting = true
+	var todo: Array[GameEvent] = events.duplicate()
+	var i := 0
+	while i < todo.size():
+		var e := todo[i]
+		var batter := game.batter_id()
+		var flow := GameFlow.apply(game, e)
+		var text := _describe(e, flow, batter)
+		if text != "":
+			lines.append(text)
+			# (The next line's wording is picked by how many came before it.)
+			log.append(text)
+		i += 1
+		if i == todo.size() and then.is_valid():
+			todo.append_array(then.call(game) as Array[GameEvent])
+			then = Callable()
+	log.resize(size)
+	_forecasting = false
+	game = real
+	last_mood = real_mood
+	_last_pitch_result = real_last
+	return lines
+
+
+## With two strikes or three balls, the strikeout's and the walk's lines made ready.
+func _foresee_count() -> void:
+	if commentary == null or game == null or game.over or duel == null:
+		return
+	var key := "%d %d %d%s%s %d" % [game.balls, game.strikes, game.inning, game.top, game.batter_id(), log.size()]
+	if key == _foreseen_count:
+		return
+	_foreseen_count = key
+	if game.strikes == 2:
+		for result: PitchDuel.Result in [PitchDuel.Result.CALLED_STRIKE, PitchDuel.Result.SWINGING_STRIKE, PitchDuel.Result.FOUL_TIP]:
+			var call := GameEvent.Call.CALLED_STRIKE if result == PitchDuel.Result.CALLED_STRIKE else GameEvent.Call.SWINGING_STRIKE
+			prefetch.append_array(forecast_lines([GameEvent.pitch(call)] as Array[GameEvent], result, func(_s: GameState) -> Array[GameEvent]:
+				var moves: Array[RunnerMove] = [RunnerMove.out_at_base(0, 1, RunnerMove.OutKind.STRIKEOUT)]
+				var k := GameEvent.plate_appearance(PaResult.Kind.STRIKEOUT, moves, 0)
+				k.fielders = "2"
+				k.direction = 2
+				return [k] as Array[GameEvent]))
+	if game.balls == 3:
+		prefetch.append_array(forecast_lines([GameEvent.pitch(GameEvent.Call.BALL)] as Array[GameEvent], PitchDuel.Result.BALL, func(s: GameState) -> Array[GameEvent]:
+			return [GameEvent.plate_appearance(PaResult.Kind.WALK, GameFlow.forced_moves(s), 0)] as Array[GameEvent]))
+
+
 func _describe(e: GameEvent, out: FlowOutcome, batter_id: String) -> String:
 	var team := game.teams[out.batting_before]
 	var pick := log.size()
@@ -2184,7 +2258,8 @@ func _line_slots(e: GameEvent, out: FlowOutcome, batter: Player, key: String) ->
 	var pitcher := game.teams[1 - side].player(out.pitcher_id)
 	slots["pitcher"] = pitcher.name if pitcher != null else ""
 	if key.begins_with("strikeout") and scorer != null:
-		var k := scorer.book.pitch(out.pitcher_id).strikeouts
+		# (Worked out ahead, this strikeout is not in the book yet.)
+		var k := scorer.book.pitch(out.pitcher_id).strikeouts + (1 if _forecasting else 0)
 		slots["k"] = str(k) if k >= 3 else ""
 	if key.begins_with("home_run"):
 		slots["homer"] = ["솔로", "투런", "쓰리런", "만루"][clampi(out.scored.size(), 1, 4) - 1]
@@ -2192,7 +2267,7 @@ func _line_slots(e: GameEvent, out: FlowOutcome, batter: Player, key: String) ->
 		var s := _season()
 		if s != null and scorer != null:
 			var before: BattingLine = s.book.batting.get(batter.id)
-			slots["hr"] = str((before.home_runs if before != null else 0) + scorer.book.bat(batter.id).home_runs)
+			slots["hr"] = str((before.home_runs if before != null else 0) + scorer.book.bat(batter.id).home_runs + (1 if _forecasting else 0))
 	return slots
 
 
@@ -2345,6 +2420,7 @@ func _start_running_play(play: PlayResult, e: GameEvent) -> void:
 	_pending.clear()
 	if e != null:
 		_pending.append(e)
+		prefetch.append_array(forecast_lines([e] as Array[GameEvent], _last_pitch_result))
 	_runners_at_start = [_id_on(1), _id_on(2), _id_on(3)]
 	_batter_at_start = ""
 	_enter(State.RESULT)
@@ -3364,11 +3440,12 @@ func shown_ball(t: float) -> Vector3:
 		if not key.begins_with("F:"):
 			continue
 		for m: PlayMoves.Moment in _moves.by_key[key]:
-			if (m.kind == PlayMoves.Kind.CATCH or m.kind == PlayMoves.Kind.TAG) and m.time <= t and m.time > since:
+			if (m.kind == PlayMoves.Kind.CATCH or m.kind == PlayMoves.Kind.TAG or m.kind == PlayMoves.Kind.DROP) and m.time <= t and m.time > since:
 				since = m.time
 				holder = key
 				taken = m
-	if holder == "":
+	# (Out of his glove: loose until someone picks it up.)
+	if holder == "" or taken.kind == PlayMoves.Kind.DROP:
 		return flying
 	# The next throw after he took it (from the play's own throws: who is shown throwing it
 	# is a guess, PlayMoves._nearest).
@@ -3487,6 +3564,9 @@ func _pose_own(p: Puppet, t: float) -> StringName:
 	p.frame_time = _frame_time
 	var ball := duel.path.position_at(t)
 	var speed := mf.velocity.length()
+	# His dive, recorded, through to his getting up (with the ball, if he got it).
+	if mf.diving(t) and _manual_dive(p, mf, t, ball):
+		return &"dive"
 	if mf.got:
 		catch(p, mf.got_at, minf(t - mf.got_time, 0.08))
 		return &"got"
@@ -3605,6 +3685,9 @@ func _ease_change(p: Puppet, doing: StringName) -> void:
 	var hips := p.shown_hips_height()
 	if was != &"" and was != doing:
 		var ease := STEAL_START_EASE if was == &"steal_start" else POSE_EASE
+		# (Up off the ground from a dive takes a man a moment.)
+		if was == &"dive":
+			ease = DIVE_GET_UP
 		# (The catcher from his crouch taking the pitch into his recorded throw-down, itself out
 		# of a crouch, the mitt on the ball in both: not eased. Eased, the blend started now and
 		# then from his pose of a frame or two before the catch, the mitt still reaching out for
@@ -3672,6 +3755,9 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 			# (Off for the next base: not one diving back on a pickoff.)
 			if path.length() > 10.0 and _steal_start(p, t - left, path):
 				return &"steal_start"
+	var dove := _recorded_dive(p, tl, key, t, here)
+	if dove != &"":
+		return dove
 	if _recorded_fielding(p, tl, key, t):
 		return &"recorded_fielding"
 	if key.begins_with("F:") and _tag_at_bag(p, tl, key, t):
@@ -3717,6 +3803,15 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if not _run_matched(p, tl, key, t, here, step):
 					p.apply(PuppetClips.run_at(_stride(p, speed), 1.0))
 				return &"run"
+			PlayMoves.Kind.DROP:
+				# It came out of his glove: the glove still where he had it, easing off as he
+				# looks down after the ball.
+				var loose := _ball_at(tl, t)
+				_turn(p, _yaw_toward(here, Vector2(loose.x, loose.y)), QUICK_TURN)
+				var where := p.to_local(Field.to_world(m.at))
+				var reach := PuppetClips.ground_catch() if m.at.z < 0.6 else (PuppetClips.overhead_catch() if m.at.z > 1.6 else PuppetClips.chest_catch())
+				catch_at(p, reach, where, 1.0 - smoothstep(0.1, 0.45, t - m.time))
+				return &"drop"
 			PlayMoves.Kind.MISS:
 				# A dive at a ball that goes by: laid out toward it, the glove short of it.
 				var by := Vector2(m.at.x, m.at.y)
@@ -3726,7 +3821,10 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if across.length() > 0.05:
 					_turn(p, _yaw_toward(Vector2.ZERO, across), QUICK_TURN)
 				var local := p.to_local(Field.to_world(m.at))
-				var down := PuppetClips.overhead_catch() if m.at.z > 1.6 else PuppetClips.dive(signf(local.x))
+				# (A dive is _recorded_dive's; this is a reach that comes up short or off the glove.)
+				var down := PuppetClips.overhead_catch() if m.at.z > 1.6 else (PuppetClips.chest_catch() if m.at.z > 0.6 else PuppetClips.ground_catch(clampf(local.x / 0.6, -1.0, 1.0)))
+				if tl.dives_at(key, m.time) and m.at.z <= 1.6:
+					down = PuppetClips.dive(signf(local.x))
 				catch_at(p, down, local, smoothstep(-0.3, -0.05, t - m.time) * 0.7)
 				return &"miss"
 			PlayMoves.Kind.CATCH:
@@ -3759,7 +3857,7 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if _recorded_chest_catch(p, m, t, run_frame):
 					return &"catch_chest_on_the_run" if not run_frame.is_empty() else &"catch_chest"
 				var aim := m.at
-				catch(p, aim, t - m.time, legs)
+				catch(p, aim, t - m.time, legs, tl.dives_at(key, m.time))
 				# (Which catch it is: he may go from one to another as the ball comes.)
 				# (Running into it or set for it: his legs differ, so that is a change too.)
 				return StringName("catch_%s%s" % [PuppetClips.catch_kind(p.to_local(Field.to_world(aim)), aim.z), "_on_the_run" if legs != null else ""])
@@ -3831,6 +3929,84 @@ func _apply_to_glove(p: Puppet, frame: Dictionary[StringName, Vector3], clip: Jo
 const GLOVE_PASSES := 4
 const GLOVE_MOST := 1.3
 const GLOVE_BEHIND := 0.35
+
+
+## A dive for the ball, recorded (the user, 2026-12-03: "다이빙 캐치는 사람이 아닌거 같고" — one
+## stiff laid-out pose blended in and out within half a second, up again at once): the take-off
+## and the lay-out from video (GestureMotion dive_catch: a crossover step and a full-length
+## dive), into the landing on his chest with his arms out (slide_head_first, recorded), the
+## glove drawn to the ball as it is taken; down a moment, sliding on as the play carries him,
+## then up (eased, DIVE_GET_UP). Along the line from where he set off to the ball. "" when he
+## is not diving now.
+const DIVE_LEAD := 0.45
+const DIVE_LAND := 0.25
+const DIVE_DOWN := 0.7
+const DIVE_GET_UP := 0.55
+
+
+func _recorded_dive(p: Puppet, tl: PlayTimeline, key: String, t: float, here: Vector2) -> StringName:
+	if not key.begins_with("F:") or _moves == null:
+		return &""
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"dive_catch") or not lib.has(&"slide_head_first"):
+		return &""
+	# (Up for his throw: the throw's own pose takes over.)
+	var now := _moves.now(key, t)
+	if now != null and now.kind == PlayMoves.Kind.THROW:
+		return &""
+	var dive: PlayMoves.Moment = null
+	for m: PlayMoves.Moment in _moves.by_key.get(key, []):
+		if m.kind != PlayMoves.Kind.CATCH and m.kind != PlayMoves.Kind.MISS:
+			continue
+		if t < m.time - DIVE_LEAD or t > m.time + DIVE_DOWN:
+			continue
+		# (Only where the play has him lay out for it: a ball he could not get to on his feet.)
+		if tl.dives_at(key, m.time) and m.at.z < 1.6:
+			dive = m
+	if dive == null:
+		return &""
+	var dt := t - dive.time
+	var set_off := tl.position(key, dive.time - DIVE_LEAD)
+	var toward := Vector2(dive.at.x - set_off.x, dive.at.y - set_off.y)
+	if toward.length() < 0.1:
+		toward = Vector2(dive.at.x, dive.at.y) - here
+	_turn(p, _yaw_toward(Vector2.ZERO, toward), QUICK_TURN)
+	var air: JointClip = lib.clips[&"dive_catch"]
+	var lie: JointClip = lib.clips[&"slide_head_first"]
+	var flying := air.sample(clampf(air.event(&"catch") + dt, 0.0, air.duration))
+	var down := lie.sample(clampf(maxf(dt, 0.0) * 0.6, 0.0, lie.duration))
+	var frame := JointClip.blend(flying, down, smoothstep(-0.05, DIVE_LAND, dt))
+	frame[&"Root"] = Vector3.ZERO
+	p.frame_time = _frame_time
+	if dive.kind == PlayMoves.Kind.CATCH:
+		# The glove on the ball as it is taken, and holding it on the way down.
+		_apply_to_glove(p, frame, air, dive.at, smoothstep(-0.25, -0.03, dt) * (1.0 - smoothstep(0.1, 0.3, dt)))
+	else:
+		p.apply_joints(frame, air)
+	return &"dive"
+
+
+## The player's own fielder's dive (his key), recorded as the other fielders' are
+## (_recorded_dive): off his feet as the key has him, laid out the way he went, the glove to
+## the ball while he can reach it, down on his chest, then up. False without the recordings.
+func _manual_dive(p: Puppet, mf: ManualFielding, t: float, ball: Vector3) -> bool:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"dive_catch") or not lib.has(&"slide_head_first"):
+		return false
+	_turn(p, _yaw_toward(Vector2.ZERO, mf.dive_toward), QUICK_TURN)
+	var air: JointClip = lib.clips[&"dive_catch"]
+	var lie: JointClip = lib.clips[&"slide_head_first"]
+	var since := t - mf.dive_time
+	var flying := air.sample(clampf(air.event(&"launch") - ManualFielding.DIVE_FROM + since, 0.0, air.duration))
+	var down := lie.sample(clampf(maxf(since - ManualFielding.DIVE_UNTIL, 0.0) * 0.6, 0.0, lie.duration))
+	var frame := JointClip.blend(flying, down, smoothstep(ManualFielding.DIVE_UNTIL - 0.15, ManualFielding.DIVE_UNTIL + 0.15, since))
+	frame[&"Root"] = Vector3.ZERO
+	p.frame_time = _frame_time
+	var reach := 0.0
+	if not mf.got and p.to_local(Field.to_world(ball)).length() < 2.6:
+		reach = smoothstep(ManualFielding.DIVE_FROM, ManualFielding.DIVE_FROM + 0.1, since) * (1.0 - smoothstep(ManualFielding.DIVE_UNTIL, ManualFielding.DIVE_UNTIL + 0.1, since))
+	_apply_to_glove(p, frame, air, ball, reach)
+	return true
 
 
 ## A catch at about chest height (a liner, a fly taken in front of him, a throw to a bag),
@@ -4409,9 +4585,12 @@ func _show_fielding(p: Puppet, tl: PlayTimeline, key: String, t: float, c: PlayM
 ## moment it arrives: a ground ball, a chest-high or an overhead catch, or a dive for one wide
 ## of him. The glove hand is then drawn to the ball itself (catch IK): from just
 ## before the ball arrives till just after, the glove's pocket is where the ball is.
-static func catch(p: Puppet, ball: Vector3, dt: float, legs: PuppetPose = null) -> void:
+static func catch(p: Puppet, ball: Vector3, dt: float, legs: PuppetPose = null, may_dive: bool = true) -> void:
 	var local := p.to_local(Field.to_world(ball))
 	var pose := PuppetClips.catch_for(local, ball.z)
+	# (Wide of him but not laid out for: reached for on his feet.)
+	if not may_dive and PuppetClips.catch_kind(local, ball.z) == &"dive":
+		pose = PuppetClips.ground_catch(clampf(local.x / 0.6, -1.0, 1.0)) if ball.z < 0.5 else PuppetClips.chest_catch()
 	if legs != null and absf(local.x) <= PuppetClips.DIVE_WIDTH:
 		pose.hips = legs.hips
 		pose.hips_yaw = legs.hips_yaw
@@ -4575,14 +4754,50 @@ func _move_camera_play(delta: float) -> void:
 		# the view should be the fielder's own").
 		_fielder_view(ball, delta)
 		return
+	# A ball kept in the infield (a ground ball, a double play): the same camera drawn in on the
+	# infield and on the ball, the throws to the bags and the outs there in the picture (the
+	# whole field, the men at the bags were specks: the user, 2026-12-03, a double play that
+	# read as one out and a skip).
+	var fov := 48.0
+	if _infield_play():
+		# (Drawn back out for one still by the plate: a dribbler down the line left the picture.)
+		fov = lerpf(46.0, INFIELD_FOV, clampf((ball.y - 2.0) / 14.0, 0.0, 1.0))
+		target = Vector3(ball.x, maxf(ball.y, INFIELD_LOOK_FROM), 0.0)
 	# Back from a close-up the picture cuts, as a broadcast does.
 	var cut := _close or _cut
 	_close = false
 	_cut = false
 	_follow_target = target if cut else _follow_target.lerp(target, clampf(delta * 4.0, 0.0, 1.0))
 	camera.position = Field.to_world(from) if cut else camera.position.lerp(Field.to_world(from), clampf(delta * 2.5, 0.0, 1.0))
-	camera.fov = 48.0 if cut else lerpf(camera.fov, 48.0, clampf(delta * 2.5, 0.0, 1.0))
+	camera.fov = fov if cut else lerpf(camera.fov, fov, clampf(delta * 2.5, 0.0, 1.0))
 	camera.look_at(Field.to_world(_follow_target))
+
+
+## The play camera's field of view (degrees) on a ball that stays in the infield, and the
+## nearest to the plate (m) it looks.
+const INFIELD_FOV := 32.0
+const INFIELD_LOOK_FROM := 8.0
+const INFIELD_REACH := 40.0
+var _infield_of: PlayResult
+var _infield_was := false
+
+
+## The ball stays on the infield all play long: on the ground, or no higher than a throw, and
+## never past the infield's edge.
+func _infield_play() -> bool:
+	if _play == null or _running:
+		return false
+	if _play == _infield_of:
+		return _infield_was
+	_infield_of = _play
+	_infield_was = true
+	var track: PackedVector4Array = _play.timeline.tracks.get("ball", PackedVector4Array())
+	for k: Vector4 in track:
+		if k.x > PlayMoves.LEAVES_BAT and (Vector2(k.y, k.z).length() > INFIELD_REACH or k.w > 4.0):
+			_infield_was = false
+	if track.is_empty() or _play.result == PaResult.Kind.HOME_RUN:
+		_infield_was = false
+	return _infield_was
 
 
 ## When and where (play seconds; field x, y) the ball in the air first comes down to a

@@ -93,6 +93,9 @@ func _initialize() -> void:
 	# --pickoff-keys (with --field): the player pitching throws over with the pickoff key before
 	# each pitch with a runner on, as often as it lets him (MatchScene.pickoff_key): checks the
 	# limit a batter, that a throw changes nothing in the count, and the plays' motion.
+	# --errors k: every kind of error k times as likely (PlaySim.errors_scale).
+	if args.has("errors"):
+		PlaySim.errors_scale = float(str(args["errors"]))
 	_pickoff_keys = args.has("pickoff-keys")
 	if _pickoff_keys:
 		_steals = true
@@ -150,6 +153,12 @@ func _tick() -> void:
 	var was := _scene._play_time
 	_scene.step(DT)
 	var playing := _scene._play_time >= 0.0 and _scene._play != null
+	if playing and _scene._play != _play_seen and not _scene._play.foul:
+		# How often a fielder lays out, and how often an error is made (both should be rare).
+		if not _scene._play.timeline.dive_keys.is_empty():
+			_counts["dives"] = int(_counts.get("dives", 0)) + 1
+		if _scene._play.errors > 0:
+			_counts["errors"] = int(_counts.get("errors", 0)) + 1
 	if playing and _scene._play != _play_seen and _scene._play_time < 0.1:
 		if _force and _scene._highlights.is_empty() and _scene._controls_running() and not _scene._play.foul:
 			_force_highlights()
@@ -189,7 +198,58 @@ var _flip_batter := ""
 var _flip_batter_sign := 0.0
 
 
+## The play-by-play lines worked out ahead (MatchScene.forecast_lines), and how many of the
+## lines then written were among them.
+var _foreseen := {}
+var _log_seen := 0
+var _lines_said := 0
+var _lines_ready := 0
+
+
+func _lines() -> void:
+	for line: String in _scene.prefetch:
+		_foreseen[line] = true
+	_scene.prefetch.clear()
+	while _log_seen < _scene.log.size():
+		var line := _scene.log[_log_seen]
+		_log_seen += 1
+		# (Only a play's line: inning cards and changes are not foreseen.)
+		if _scene.last_outcome == null:
+			continue
+		_lines_said += 1
+		if _foreseen.has(line):
+			_lines_ready += 1
+		elif _lines_said > 1:
+			_note("line late", "play %d not made ready: %s" % [_plays, line])
+
+
+## The bat through the batter's own body (the user, 2026-12-03: "방망이가 몸을 관통해"): the
+## part past his hands this far (m) inside the line of his spine and head.
+const BAT_THROUGH := 0.06
+var _bat_noted := ""
+
+
+func _bat_check() -> void:
+	var b := _scene.batter as SkinnedPuppet
+	if b == null or not b.visible or not b.show_bat or b.bat_dir.length() < 0.1 or not b.joints.has(&"Hips"):
+		return
+	var dir := b.bat_dir.normalized()
+	var a := b.bat_grip + dir * 0.15
+	var tip := b.bat_grip + dir * (PuppetClips.BAT_LENGTH - Puppet.BAT_GRIP_FROM_KNOB)
+	var hips: Vector3 = b.joints[&"Hips"]
+	var shoulders: Vector3 = (b.joints[&"LeftUpperArm"] as Vector3).lerp(b.joints[&"RightUpperArm"], 0.5)
+	var up := (shoulders - hips).normalized()
+	var near := Geometry3D.get_closest_points_between_segments(a, tip, hips + up * 0.05, shoulders + up * 0.25)
+	var into := 0.14 - near[0].distance_to(near[1])
+	var key := "%d %s" % [_plays, _scene.game.batter_id() if _scene.game != null else ""]
+	if into > BAT_THROUGH and key != _bat_noted:
+		_bat_noted = key
+		_note("bat through", "play %d %.0f cm, state %s t %.2f" % [_plays, into * 100.0, DuelScene.State.keys()[_scene.state], _scene.state_time])
+
+
 func _rules() -> void:
+	_lines()
+	_bat_check()
 	var g := _scene.game
 	if g == null or g.over:
 		return
@@ -512,12 +572,15 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff", "line late", "bat through"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])
 		for where: String in _examples.get(what, []):
 			print("audit:      %s" % where)
+	print("audit: plays with a dive: %d, with an error: %d" % [int(_counts.get("dives", 0)), int(_counts.get("errors", 0))])
+	if _lines_said > 0:
+		print("audit: lines made ready ahead: %d of %d" % [_lines_ready, _lines_said])
 	if _counts.has("pickoff throws"):
 		print("audit: pickoff throws: %d, runners picked off: %d" % [int(_counts["pickoff throws"]), int(_counts.get("picked off", 0))])
 	if _counts.has("close-up frames"):

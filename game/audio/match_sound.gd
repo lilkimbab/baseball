@@ -148,6 +148,10 @@ func _cast() -> void:
 	var m := scene as MatchScene
 	if m == null or caster == null or not Settings.voices:
 		return
+	# Lines coming soon, made ready while the play is shown (MatchScene.forecast_lines).
+	for coming: String in m.prefetch:
+		caster.prepare(coming)
+	m.prefetch.clear()
 	if m._play != null and m._play != _called_play and not m._play.foul:
 		_called_play = m._play
 		# A call as the ball goes, as a KBO caster builds one (the user, 2026-11-23): the fielder

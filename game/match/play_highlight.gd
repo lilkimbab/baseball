@@ -109,7 +109,18 @@ static func close_play(play: PlayResult, others: Array[PlayHighlight] = [], with
 	if play == null or play.foul:
 		return null
 	var best: PlayCall = null
+	# (Of a double play only the last out: slowed at second, the picture went back to the field
+	# with the relay to first already on its way, and the second out went by unseen — the user,
+	# 2026-12-03: "한 주자 아웃되고 스킵되는 느낌".)
+	var outs := 0
+	var last_out := -INF
 	for c: PlayCall in play.calls:
+		if c.out:
+			outs += 1
+			last_out = maxf(last_out, c.time)
+	for c: PlayCall in play.calls:
+		if outs >= 2 and c.time < last_out:
+			continue
 		if c.base >= 1 and absf(c.margin) <= within and (best == null or absf(c.margin) < absf(best.margin)):
 			best = c
 	if best == null or best.time < CLOSE_BEFORE + 0.2:

@@ -5,11 +5,11 @@ extends RefCounted
 ## to, who receives each throw, which runner slides into which base. MatchScene turns these
 ## into poses.
 
-enum Kind { CATCH, THROW, SLIDE, TAG, MISS }
+enum Kind { CATCH, THROW, SLIDE, TAG, MISS, DROP }
 
 ## Seconds around each moment that its pose takes: a catch from just before the ball arrives
 ## to just after, a throw from the wind-up to the follow-through, a slide from the drop.
-const WINDOW := {Kind.CATCH: Vector2(-0.3, 0.25), Kind.THROW: Vector2(-0.35, 0.45), Kind.SLIDE: Vector2(-0.35, 0.6), Kind.TAG: Vector2(-0.25, 0.4), Kind.MISS: Vector2(-0.3, 0.6)}
+const WINDOW := {Kind.CATCH: Vector2(-0.3, 0.25), Kind.THROW: Vector2(-0.35, 0.45), Kind.SLIDE: Vector2(-0.35, 0.6), Kind.TAG: Vector2(-0.25, 0.4), Kind.MISS: Vector2(-0.3, 0.6), Kind.DROP: Vector2(-0.05, 0.45)}
 ## How near (m, on the ground) a fielder must be to the ball to be the one who gets it.
 const REACH := 1.2
 ## A play this close (s between runner and ball) gets a slide, and it is down this far (m)
@@ -69,6 +69,13 @@ static func read(tl: PlayTimeline, calls: Array[PlayCall], batted: bool = true) 
 	for i: int in tl.miss_keys.size():
 		var miss := tl.misses[i]
 		moves._add(tl.miss_keys[i], Moment.make(Kind.MISS, miss.x, Vector3(miss.y, miss.z, miss.w)))
+	# The ball out of a glove, and picked up again (an error seen as one).
+	for i: int in tl.drop_keys.size():
+		var d := tl.drops[i]
+		moves._add(tl.drop_keys[i], Moment.make(Kind.DROP, d.x, Vector3(d.y, d.z, d.w)))
+	for i: int in tl.pickup_keys.size():
+		var u := tl.pickups[i]
+		moves._add(tl.pickup_keys[i], Moment.make(Kind.CATCH, u.x, Vector3(u.y, u.z, u.w)))
 	# The first fielder to reach the ball in play.
 	var first_throw := tl.throws[0][0].x if not tl.throws.is_empty() else tl.duration
 	# Not at the bat itself, where the ball starts beside the catcher.

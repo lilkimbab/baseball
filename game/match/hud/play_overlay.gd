@@ -172,15 +172,106 @@ func _mini_diamond(tl: PlayTimeline, t: float) -> void:
 	draw_circle(centre + Vector2(ball.x, -ball.y) * scale, 4.0, UiTheme.INK)
 
 
-## The umpire's call on a close play, for a moment after it is made.
+## The umpire's call, for a moment after it is made, over its bag: a close one, a pickoff's
+## (however clear: it is all there is to see), and each out of a double play, one and then the
+## other (the user, 2026-12-03: a double play read as one out and a skip, "탁탁 아웃"이 아니라).
 func _call(t: float) -> void:
+	var outs := 0
 	for c: PlayCall in scene._play.calls:
-		# (A pickoff's call is shown however clear: it is all there is to see.)
-		if (c.margin >= CLOSE and not scene.pickoff_on()) or t < c.time or t > c.time + CALL_SHOWN:
+		if c.out:
+			outs += 1
+	for c: PlayCall in scene._play.calls:
+		if t < c.time or t > c.time + CALL_SHOWN:
 			continue
-		var line := "아웃!" if c.out else "세이프!"
-		var alpha := clampf((c.time + CALL_SHOWN - t) / 0.3, 0.0, 1.0)
-		shout(Vector2(0.0, view.y * 0.42), line, 72, Color(UiTheme.RED if c.out else UiTheme.GREEN, alpha), HORIZONTAL_ALIGNMENT_CENTER, view.x)
+		var shown := c.margin < CLOSE or scene.pickoff_on() or (outs >= 2 and c.out)
+		if not shown:
+			continue
+		call_badge(_over_bag(c.base), c.out, t - c.time, CALL_SHOWN, 1.0)
+
+
+## Where a call over `base` is drawn: above the bag as the camera has it, kept inside the
+## picture; the upper middle when the bag is out of it.
+func _over_bag(base: int) -> Vector2:
+	var fallback := Vector2(view.x * 0.5, view.y * 0.3)
+	if base < 1:
+		return fallback
+	var bag := PlaySim.base_xy(base)
+	var spot := Vector3(bag.x, bag.y, 2.6)
+	if not _in_front(spot):
+		return fallback
+	var at := _project(spot)
+	if not at.is_finite() or not Rect2(Vector2.ZERO, view).has_point(at):
+		return fallback
+	return Vector2(clampf(at.x, 200.0, view.x - 200.0), clampf(at.y, 120.0, view.y * 0.62))
+
+
+## The call as a broadcast graphic (the user, 2026-12-03: "다른 게임을 참고해서 리얼하고 볼맛나는
+## 디자인" — after the Korean mobile games' calls: a slanted broadcast strip that slides in with
+## speed lines, the word in a heavy condensed italic, a smoky shadow under it to stand off the
+## field): OUT in red, SAFE in blue. `centre` in the overlay's units, `seen` seconds since the
+## call (as seen), `life` how long it stays, `size` 1 over a bag and larger for a close play.
+const BADGE_IN := 0.14
+const BADGE_OUT := 0.22
+
+
+func call_badge(centre: Vector2, out: bool, seen: float, life: float, size: float) -> void:
+	if seen < 0.0 or seen > life:
+		return
+	var word := "OUT" if out else "SAFE"
+	var hot := Color(0.93, 0.16, 0.13) if out else Color(0.13, 0.58, 1.0)
+	var deep := Color(0.32, 0.02, 0.03) if out else Color(0.02, 0.1, 0.3)
+	var come := ease(clampf(seen / BADGE_IN, 0.0, 1.0), 0.3)
+	var leave := clampf((seen - (life - BADGE_OUT)) / BADGE_OUT, 0.0, 1.0)
+	var alpha := clampf(seen / 0.06, 0.0, 1.0) * (1.0 - leave)
+	var font := UiTheme.numeric(true, true)
+	var font_size := int(round(58.0 * size))
+	var shaped_word := shaped(font, word, font_size)
+	var word_w := shaped_word.get_line_width()
+	var tall := 62.0 * size
+	var wide := word_w + 96.0 * size
+	var slant := tall * 0.32
+	# In from the left, out to the right.
+	var at := centre + Vector2(lerpf(-70.0 * size, 0.0, come) + 46.0 * size * leave, 0.0)
+	# The smoke under it, thinning out to nothing at its edge (in a few even steps it showed as
+	# a grey ring against the sky).
+	for i: int in 14:
+		var r := 1.0 - i * 0.055
+		draw_set_transform(at * k, 0.0, Vector2(k * (wide * 0.6 * r), k * (tall * 1.05 * r)))
+		draw_circle(Vector2.ZERO, 1.0, Color(0.0, 0.0, 0.02, 0.028 * alpha * (1.0 + i * 0.12)))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	# Speed lines trailing it as it comes.
+	var trail := (1.0 - come) * 0.9 + 0.1
+	for i: int in 4:
+		var y := at.y - tall * 0.36 + tall * 0.24 * i
+		var length := (120.0 + 50.0 * ((i * 7) % 3)) * size * trail
+		var x0 := at.x - wide * 0.5 - 14.0 * size - length + slant * (0.5 - (y - (at.y - tall * 0.5)) / tall)
+		draw_line(Vector2(x0, y), Vector2(x0 + length, y), Color(hot.lightened(0.3), 0.55 * alpha * trail), 2.0 * size)
+	# The strip: dark at its tail, the call's colour toward its head, a hairline top and foot.
+	var a := Vector2(at.x - wide * 0.5, at.y - tall * 0.5)
+	var b := Vector2(at.x + wide * 0.5, at.y + tall * 0.5)
+	var strip := PackedVector2Array([Vector2(a.x + slant, a.y), Vector2(b.x + slant, a.y), Vector2(b.x - slant, b.y), Vector2(a.x - slant, b.y)])
+	draw_polygon(strip, PackedColorArray([Color(deep, 0.92 * alpha), Color(hot.darkened(0.15), 0.92 * alpha), Color(hot.darkened(0.45), 0.92 * alpha), Color(deep.darkened(0.3), 0.92 * alpha)]))
+	var gloss := PackedVector2Array([strip[0], strip[1], strip[1].lerp(strip[2], 0.42), strip[0].lerp(strip[3], 0.42)])
+	draw_polygon(gloss, PackedColorArray([Color(1, 1, 1, 0.03 * alpha), Color(1, 1, 1, 0.16 * alpha), Color(1, 1, 1, 0.02 * alpha), Color(1, 1, 1, 0.0)]))
+	draw_line(strip[0], strip[1], Color(hot.lightened(0.45), 0.95 * alpha), 2.5 * size)
+	draw_line(strip[3], strip[2], Color(hot.lightened(0.2), 0.8 * alpha), 2.0 * size)
+	# A shine across it once it is in.
+	var sweep := clampf((seen - BADGE_IN * 0.7) / 0.28, 0.0, 1.0)
+	if sweep > 0.0 and sweep < 1.0:
+		var x := lerpf(a.x - slant, b.x + slant, sweep)
+		var band := 26.0 * size
+		var shine := PackedVector2Array([Vector2(x + slant, a.y), Vector2(x + slant + band, a.y), Vector2(x - slant + band, b.y), Vector2(x - slant, b.y)])
+		draw_colored_polygon(shine, Color(1, 1, 1, 0.22 * alpha * sin(sweep * PI)))
+	# The word: slammed down from larger, its own colour glowing round it, a dark drop under it.
+	var grow := lerpf(1.35, 1.0, ease(clampf((seen - 0.02) / BADGE_IN, 0.0, 1.0), 0.35))
+	draw_set_transform(at * k * (1.0 - grow), 0.0, Vector2(k * grow, k * grow))
+	var base := Vector2(at.x - word_w * 0.5 + slant * 0.15, at.y + font_size * 0.36)
+	var top := Vector2(base.x, base.y - shaped_word.get_line_ascent())
+	shaped_word.draw(get_canvas_item(), top + Vector2(3.0, 4.0) * size, Color(0, 0, 0, 0.55 * alpha))
+	shaped_word.draw_outline(get_canvas_item(), top, int(10.0 * size), Color(hot.lightened(0.1), 0.45 * alpha))
+	shaped_word.draw_outline(get_canvas_item(), top, int(4.0 * size), Color(deep.darkened(0.4), 0.95 * alpha))
+	shaped_word.draw(get_canvas_item(), top, Color(1.0, 1.0, 1.0, alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 
 
 ## The call on a close play shown slowly (PlayHighlight CLOSE_PLAY), as the moment it is: large
@@ -196,31 +287,12 @@ func _close_call(t: float, h: PlayHighlight) -> void:
 		return
 	# Seconds as seen: the play runs at the highlight's pace through the call.
 	var seen := (t - call.time) / maxf(h.pace, 0.05)
-	var gone := clampf((h.until + 0.25 - t) / 0.25, 0.0, 1.0)
-	var colour := UiTheme.RED if call.out else UiTheme.GREEN
-	var hit := clampf(seen / 0.14, 0.0, 1.0)
+	var life := (h.until - call.time) / maxf(h.pace, 0.05) + 0.6
+	# The flash as it is made.
+	if seen < 0.16:
+		draw_rect(Rect2(Vector2.ZERO, view), Color(1.0, 1.0, 1.0, 0.28 * (1.0 - seen / 0.16)))
 	# (Above the play: the close camera has the bag in the lower part of the picture.)
-	var middle := Vector2(view.x * 0.5, view.y * 0.33)
-	# The flash.
-	if seen < 0.18:
-		draw_rect(Rect2(Vector2.ZERO, view), Color(1.0, 1.0, 1.0, 0.32 * (1.0 - seen / 0.18)))
-	# The band, opening from a line.
-	var half := lerpf(6.0, 112.0, ease(hit, 0.4))
-	draw_rect(Rect2(Vector2(0.0, middle.y - half), Vector2(view.x, half * 2.0)), Color(0.02, 0.02, 0.04, 0.62 * gone))
-	for edge: float in [-half, half - 5.0]:
-		draw_rect(Rect2(Vector2(0.0, middle.y + edge), Vector2(view.x, 5.0)), Color(colour, 0.95 * gone))
-	# Streaks across the band, out from the middle.
-	var reach := view.x * 0.5 * ease(clampf(seen / 0.35, 0.0, 1.0), 0.3)
-	for i: int in 6:
-		var y := middle.y - half * 0.7 + half * 1.4 * (i + 0.5) / 6.0
-		var w := reach * (0.55 + 0.45 * float((i * 37) % 10) / 10.0)
-		draw_rect(Rect2(Vector2(middle.x - w, y), Vector2(w * 2.0, 2.0)), Color(colour, 0.22 * gone))
-	# The word, from half as large again down to its size.
-	var grow := lerpf(1.55, 1.0, ease(hit, 0.35))
-	draw_set_transform(middle * k * (1.0 - grow), 0.0, Vector2(k * grow, k * grow))
-	shout(Vector2(0.0, middle.y + 52.0), "아웃!" if call.out else "세이프!", 150, Color(colour.lightened(0.15), gone), HORIZONTAL_ALIGNMENT_CENTER, view.x)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
-	figure(Vector2(0.0, middle.y + 98.0), "OUT" if call.out else "SAFE", 34, Color(1.0, 1.0, 1.0, 0.85 * gone * hit), HORIZONTAL_ALIGNMENT_CENTER, view.x, true)
+	call_badge(Vector2(view.x * 0.5, view.y * 0.3), call.out, seen, life, 1.75)
 
 
 ## Bottom centre, until the fielder has the ball: where the throw can go and the gauge, or

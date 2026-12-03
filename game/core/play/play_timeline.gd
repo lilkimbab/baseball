@@ -13,6 +13,18 @@ var throws: Array[PackedVector4Array] = []
 ## the ball as it went by him.
 var miss_keys := PackedStringArray()
 var misses := PackedVector4Array()
+## The ball out of a fielder's glove (a bobble, a fumble, a fly dropped): whose, and (time,
+## x, y, z) of where it came out; and a ball picked up off the ground after one, or after a
+## throw that got by: whose, and (time, x, y, z). So an error is seen as one (the user,
+## 2026-12-03: "실책인지도 모르겠어").
+## Dives: whose, and when he is laid out at the ball (only when it was that or not get there —
+## the user, 2026-12-03: a dive is for a ball that is in doubt, not for one he runs under).
+var dive_keys := PackedStringArray()
+var dive_times := PackedFloat32Array()
+var drop_keys := PackedStringArray()
+var drops := PackedVector4Array()
+var pickup_keys := PackedStringArray()
+var pickups := PackedVector4Array()
 ## Fielders who never had the ball off the bat, however near it went by them (the player's
 ## own fielder who did not get to it).
 var bystanders := PackedStringArray()
@@ -45,6 +57,30 @@ func add_miss(key: String, time: float, at: Vector3) -> void:
 	misses.append(Vector4(time, at.x, at.y, at.z))
 
 
+func add_dive(key: String, time: float) -> void:
+	dive_keys.append(key)
+	dive_times.append(time)
+
+
+## Whether `key` dives for the ball at about `time`.
+func dives_at(key: String, time: float) -> bool:
+	for i: int in dive_keys.size():
+		if dive_keys[i] == key and absf(dive_times[i] - time) < 0.06:
+			return true
+	return false
+
+
+func add_drop(key: String, time: float, at: Vector3) -> void:
+	drop_keys.append(key)
+	drops.append(Vector4(time, at.x, at.y, at.z))
+
+
+func add_pickup(key: String, time: float, at: Vector3) -> void:
+	pickup_keys.append(key)
+	pickups.append(Vector4(time, at.x, at.y, at.z))
+	duration = maxf(duration, time)
+
+
 func position(key: String, time: float) -> Vector3:
 	if not tracks.has(key):
 		return Vector3.ZERO
@@ -73,6 +109,12 @@ static func stitched(next: PlayTimeline, at: float, shown: Dictionary[String, Ve
 	out.throws = next.throws
 	out.miss_keys = next.miss_keys
 	out.misses = next.misses
+	out.dive_keys = next.dive_keys
+	out.dive_times = next.dive_times
+	out.drop_keys = next.drop_keys
+	out.drops = next.drops
+	out.pickup_keys = next.pickup_keys
+	out.pickups = next.pickups
 	out.bystanders = next.bystanders
 	out.fielded_key = next.fielded_key
 	out.fielded_time = next.fielded_time

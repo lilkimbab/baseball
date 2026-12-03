@@ -53,7 +53,7 @@ var _review_play := 0
 var _review_was := false
 var _review_want := ""
 var _review_match := true
-const REVIEW_EVERY := 0.25
+const REVIEW_EVERY := 0.2
 var _leads_shots := false
 var _tags := false
 var _pickoffs := false
@@ -131,6 +131,8 @@ func _initialize() -> void:
 		_highlight = true
 	# --want dp|error|dive (with --review): only plays of that kind, the rest hurried by.
 	_review_want = str(args.get("want", ""))
+	if _review_want == "error":
+		PlaySim.errors_scale = 12.0
 	# --leads: the runner on first through a pitch, every 0.1 s from the pitcher's stride to
 	# the ball at the plate, from the infield side (MatchScene._recorded_shuffle).
 	_leads_shots = args.has("leads")
@@ -213,7 +215,7 @@ func _initialize() -> void:
 	if _pickoff_base > 0:
 		_scene.human_team = 1
 	_scene.manual_always = _manual
-	_scene.innings = 3
+	_scene.innings = 9 if _review_want != "" else 3
 	_scene.seed_value = int(str(args.get("seed", "20261121")))
 	root.add_child(_scene)
 
@@ -234,7 +236,7 @@ func _process(_delta: float) -> bool:
 	# game shows it (the cuts in and out of the play included).
 	if _game_cam and (_game_frames > 0 or (_scene._running and _scene._play_time >= 0.0) or not is_nan(_scene.steal_jump())):
 		Engine.time_scale = 1.0
-		if _close.current:
+		if _close != null and _close.current:
 			_scene.camera.make_current()
 		if _game_frames % 3 == 0 and _game_frames < GAME_CAM_FRAMES * 3:
 			_shoot("%d_game_%04d" % [_seen, _game_frames / 3])
@@ -743,6 +745,17 @@ func _highlight_shots() -> bool:
 	# tick: the highlights are forced before anything of it is shown.)
 	Engine.time_scale = 1.0 if h != null or _scene.state == DuelScene.State.LIVE else 6.0
 	if _review:
+		# (--want dp: a runner put on first before each pitch with fewer than two out.)
+		var gs := _scene.game
+		if (_review_want == "dp" or _review_want == "dpdive") and _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time < 0.05 and gs.runner_on(1) == null and gs.outs < 2:
+			for slot: LineupSlot in gs.batting_team().lineup:
+				var id := slot.player_id
+				if id != gs.batter_id() and gs.runner_on(2) == null or (gs.runner_on(2) != null and gs.runner_on(2).player_id != id):
+					if id != gs.batter_id() and (gs.runner_on(3) == null or gs.runner_on(3).player_id != id):
+						gs.bases[0] = BaseRunner.make(id, gs.pitcher_id())
+						_scene._place_cast()
+						print("match_shots: runner put on first (%d out)" % gs.outs)
+						break
 		var showing := _scene._play_time >= 0.0 and _scene._play != null
 		if showing and not _review_was:
 			var pl := _scene._play
@@ -752,7 +765,9 @@ func _highlight_shots() -> bool:
 				"error":
 					_review_match = pl.errors > 0
 				"dive":
-					_review_match = pl.has_hard_chance() and pl.hard_made
+					_review_match = not pl.timeline.dive_keys.is_empty()
+				"dpdive":
+					_review_match = pl.result == PaResult.Kind.DOUBLE_PLAY or not pl.timeline.dive_keys.is_empty()
 				_:
 					_review_match = true
 		var watched := _review_match or _review_want == ""

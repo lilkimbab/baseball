@@ -8,7 +8,7 @@ has (the user, 2026-12-01: "take all the key poses out and use real motion").
     python tools/mocap/extract_video.py overlay <video> <in.npz> <out.png> [--count 24]
     python tools/mocap/extract_video.py build <in.npz> <out.json> --slow 4 [--kind fielding]
         [--side R] [--mirror] [--events catch=12.3,release=14.0] [--face 12.3] [--trim 11.5,15.2]
-        [--ground-all] [--side-view] [--front-view]
+        [--ground-all] [--side-view [--ground-px y]] [--front-view]
 
 detect runs MediaPipe's pose landmarker (the heavy model in .tools/models) over the frames
 from --start to --end (seconds of the video) and keeps one person: the one nearest --pick (x,y
@@ -294,6 +294,14 @@ def build(args):
         world = world.copy()
         world[..., 0] = (px[..., 0] - hips_px[:, None, 0]) * metres
         world[..., 1] = (px[..., 1] - hips_px[:, None, 1]) * metres
+        if args.ground_px is not None:
+            # The ground under him where the picture has it (a fixed camera; --ground-px: its
+            # height in the picture, in pixels, where his feet were planted), carried through
+            # as one more point: a man in the air (a dive) is off it, where lowest-foot-down
+            # had his trailing foot on the grass and the rest of him sunk in (2026-12-03).
+            mark = np.zeros((len(world), 1, 3))
+            mark[:, 0, 1] = (args.ground_px - hips_px[:, 1]) * metres
+            world = np.concatenate([world, mark], axis=1)
     if args.front_view:
         # Seen from in front (or behind), the picture has his across and up right and the
         # model's depth is the guess: a runner in his lead, knees bent and hips down, came out
@@ -391,11 +399,13 @@ def build(args):
     # MediaPipe: x to the picture's right, y down, z away from the camera. Game: y up.
     pts = np.stack([world[..., 0], -world[..., 1], -world[..., 2]], -1)
     if args.mirror:
-        pts = pts[:, SWAP] * np.array([-1.0, 1.0, 1.0])
+        pts = pts[:, list(SWAP) + list(range(33, pts.shape[1]))] * np.array([-1.0, 1.0, 1.0])
     # Smoothed: the trunk and legs more than the arms, which move fastest in a throw.
     real = 1.0 / fps
     arms = [L_ELBOW, R_ELBOW, L_WRIST, R_WRIST, L_PINKY, R_PINKY, L_INDEX, R_INDEX, 21, 22]
     body = [j for j in range(33) if j not in arms]
+    if pts.shape[1] > 33:
+        body = body + [33]
     pts[:, body] = _smooth(pts[:, body], args.body_smooth / real)
     pts[:, arms] = _smooth(pts[:, arms], args.arm_smooth / real)
 
@@ -453,6 +463,10 @@ def build(args):
         down = np.clip((0.62 - up) / 0.15, 0.0, 1.0)
         ground = ground + np.maximum(up - args.seat, 0.0) * down
     ground = _smooth(ground, 0.03 / real)
+    if pts.shape[1] > 33:
+        # (The picture's ground: see --ground-px.)
+        ground = pts[:, 33, 1].copy()
+        pts = pts[:, :33]
     pts[..., 1] -= ground[:, None]
     if args.seat > 0.0:
         legs = [L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, L_HEEL, R_HEEL, L_TOE, R_TOE]
@@ -555,6 +569,7 @@ def main():
     b.add_argument("--ground-all", action="store_true")
     # Forward and up from the picture (a side view), not the model's guess of depth.
     b.add_argument("--side-view", action="store_true")
+    b.add_argument("--ground-px", type=float, default=None)
     b.add_argument("--front-view", action="store_true")
     b.add_argument("--gap", default="")
     # Down on his seat (a slide): the hips this high (m) once he is sitting.

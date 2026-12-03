@@ -64,6 +64,10 @@ def speak(text, mood="calm", part=None):
             return f.read()
     excited = "!" in text
     with _lock:
+        # (Made meanwhile by another request — the game makes lines ready ahead — so not twice.)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                return f.read()
         np.random.seed(int(hashlib.md5(text.encode("utf-8")).hexdigest()[:8], 16))
         wav, _ = _tts(say(text), "ko", _style, STEPS, SPEED * (EXCITED_SPEED if excited else 1.0))
     y = np.asarray(wav[0] if getattr(wav, "ndim", 1) > 1 else wav, dtype=np.float32)
