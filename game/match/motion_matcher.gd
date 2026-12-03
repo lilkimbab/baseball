@@ -26,6 +26,11 @@ const W_FEET := 0.6
 ## squared): a jog is shown by a recorded jog, not by a run slowed down (the user, 2026-12-01:
 ## the home run's trot "is not a man running": a run at three quarters of its speed).
 const W_RATE := 2.5
+## Played faster than it was made costs more than slower: a jog sped up to a sprint's pace is
+## a man jogging in fast motion, upright with his arms low, and it kept being chosen over the
+## recorded sprint because staying on it cost nothing for the feet (the user, 2026-12-04: "주자가
+## 달릴 때도 뭔가 이상하다" — the batter ran to first at 6.4 m/s on a 4.5 m/s jog).
+const W_RATE_FASTER := 8.0
 ## Playback runs faster than recorded for a man going faster than the recording, within
 ## these bounds.
 const RATE := Vector2(0.6, 2.2)
@@ -177,7 +182,7 @@ func search(vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array, av
 		# Recordings are time-scaled to his speed: compare their shape, not their pace.
 		var rate := clampf(speed / maxf(entry_speed[e], 0.3), RATE.x, RATE.y)
 		var off_pace := log(rate)
-		var c := W_RATE * off_pace * off_pace
+		var c := (W_RATE_FASTER if rate > 1.0 else W_RATE) * off_pace * off_pace
 		var dv := Vector2(features[o] * rate - vel.x, features[o + 1] * rate - vel.y)
 		c += W_VEL * dv.length_squared()
 		# (Already worse on speed alone: most of the database, which is twice what it was.)

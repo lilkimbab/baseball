@@ -59,6 +59,10 @@ static func judge(path: Trajectory, touch_time: float = -1.0) -> Call:
 	var fair := false
 	if past_the_bases(first.pos):
 		fair = is_fair(first.pos)
+	elif first.kind == BallEvent.Kind.BOUNCE and not is_fair(first.pos) and _at_the_plate(first.pos):
+		# Down in foul ground where the batter, the catcher and the umpire are: it is off one of
+		# them (or the batter's foot) before it can come back fair.
+		fair = false
 	else:
 		fair = _settled_before_bases(path, first.time, touch_time)
 	if not fair:
@@ -70,15 +74,34 @@ static func judge(path: Trajectory, touch_time: float = -1.0) -> Call:
 	return Call.FAIR
 
 
-## Follows a ball that first came down in front of the bases until the call can be made.
+## The ground round home plate the batter, the catcher and the umpire stand on (field metres
+## from the plate's back point): a batted ball first down in foul ground here is foul.
+const PLATE_AREA := Vector2(1.6, 1.2)
+
+
+static func _at_the_plate(p: Vector3) -> bool:
+	return absf(p.x) < PLATE_AREA.x and p.y < PLATE_AREA.y
+
+
+## Follows a ball that first came down in front of the bases until the call can be made. Off a
+## wall or the stands in foul ground before that, it is foul there and then (OBR "foul ball":
+## touching an object foreign to the natural ground over foul territory; it came off the wall
+## back into fair ground and was played as a ground out — the user, 2026-12-04: "파울볼 같은데
+## 왜 땅볼이 되는 게 있다").
 static func _settled_before_bases(path: Trajectory, from_time: float, touch_time: float) -> bool:
+	var off_foul := INF
+	for e: BallEvent in path.events:
+		if e.time >= from_time and (e.kind == BallEvent.Kind.WALL or e.kind == BallEvent.Kind.OUT_OF_PLAY) and not is_fair(e.pos):
+			off_foul = minf(off_foul, e.time)
 	for i: int in path.times.size():
 		var t := path.times[i]
 		if t < from_time:
 			continue
 		var p := path.points[i]
-		if touch_time >= 0.0 and t >= touch_time:
+		if touch_time >= 0.0 and t >= touch_time and touch_time <= off_foul:
 			return is_fair(path.position_at(touch_time))
+		if t >= off_foul:
+			return false
 		if past_the_bases(p):
 			# Judge it where it passes the bases, between this sample and the one before.
 			if i > 0:

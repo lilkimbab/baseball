@@ -159,6 +159,15 @@ func _tick() -> void:
 			_counts["dives"] = int(_counts.get("dives", 0)) + 1
 		if _scene._play.errors > 0:
 			_counts["errors"] = int(_counts.get("errors", 0)) + 1
+		_foul_look()
+		# Outfield balls, and how many had another outfielder go after it too (PlaySim._back_up).
+		var tl := _scene._play.timeline
+		if tl.fielded_key in ["F:LF", "F:CF", "F:RF"]:
+			_counts["outfield balls"] = int(_counts.get("outfield balls", 0)) + 1
+			for other: String in ["F:LF", "F:CF", "F:RF"]:
+				if other != tl.fielded_key and tl.tracks.has(other) and (tl.tracks[other] as PackedVector4Array).size() > 1:
+					_counts["backed up"] = int(_counts.get("backed up", 0)) + 1
+					break
 	if playing and _scene._play != _play_seen and _scene._play_time < 0.1:
 		if _force and _scene._highlights.is_empty() and _scene._controls_running() and not _scene._play.foul:
 			_force_highlights()
@@ -175,6 +184,44 @@ func _tick() -> void:
 		_plays += 1
 		_forget()
 		_done_moments.clear()
+
+
+## A ball called fair that was seen in foul ground before the call (the user, 2026-12-04:
+## "파울볼 같은데 내야타·땅볼이 되는 게 있다"): one that came down short of first or third base,
+## went more than FOUL_LOOK m outside the line, and was still called fair where it was fielded
+## or passed the bag.
+const FOUL_LOOK := 0.3
+
+
+func _foul_look() -> void:
+	var ctx: PlayContext = _scene.resolver.last_context if _scene.resolver != null else null
+	if ctx == null or ctx.path == null or _scene._running:
+		return
+	var path := ctx.path
+	var first := Umpire.first_touch(path)
+	if first == null or Umpire.past_the_bases(first.pos):
+		return
+	var tl := _scene._play.timeline
+	var until := tl.fielded_time if tl.fielded_key != "" else INF
+	var worst := 0.0
+	var worst_at := Vector3.ZERO
+	for i: int in path.times.size():
+		var t := path.times[i]
+		if t < first.time:
+			continue
+		if t > until:
+			break
+		var q := path.points[i]
+		if Umpire.past_the_bases(q):
+			break
+		var out := (absf(q.x) - q.y) / sqrt(2.0)
+		if out > worst:
+			worst = out
+			worst_at = q
+	if worst > FOUL_LOOK:
+		var landed := first.pos
+		_note("foul look", "play %d %s: down at (%.1f, %.1f), %.1f m into foul ground at (%.1f, %.1f), fielded by %s at %.2f s (%s)" % [
+			_plays, PaResult.Kind.keys()[_scene._play.result], landed.x, landed.y, worst, worst_at.x, worst_at.y, tl.fielded_key, until, str(path.position_at(until)) if until < INF else "-"])
 
 
 ## The game's own rules, every frame (the user, 2026-12-03, found these by playing):
@@ -590,13 +637,14 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff", "line late", "bat through"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff", "line late", "bat through", "foul look"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])
 		for where: String in _examples.get(what, []):
 			print("audit:      %s" % where)
 	print("audit: plays with a dive: %d, with an error: %d" % [int(_counts.get("dives", 0)), int(_counts.get("errors", 0))])
+	print("audit: outfield balls: %d, another outfielder backing up: %d" % [int(_counts.get("outfield balls", 0)), int(_counts.get("backed up", 0))])
 	if not _run_clips.is_empty():
 		var names := _run_clips.keys()
 		names.sort_custom(func(a: String, b: String) -> bool: return int(_run_clips[a]) > int(_run_clips[b]))

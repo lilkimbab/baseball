@@ -88,6 +88,7 @@ def fused(name, bm, pocket, length, voxel=0.0045, keep=0.22):
     for v in mesh.vertices:
         v.co *= scale
     obj = bpy.data.objects.new(name, mesh)
+    obj["scale"] = scale
     bpy.context.scene.collection.objects.link(obj)
     bpy.data.objects.remove(rough)
     if cutter:
@@ -106,6 +107,160 @@ def material(name, colour, roughness):
     shader.inputs["Base Color"].default_value = (*colour, 1.0)
     shader.inputs["Roughness"].default_value = roughness
     return mat
+
+
+def laces(name, paths, scale, on=None, radius=0.0034):
+    """Leather laces along `paths` (lists of hand-frame points), as one mesh: round cords swept
+    along each path, scaled with the glove they are threaded through and, given the glove `on`,
+    laid on its surface (each point every few millimetres put on the nearest leather, half sunk
+    into it: drawn on the straight lines between the points they stood off it like wires)."""
+    from mathutils.bvhtree import BVHTree
+    tree = None
+    if on is not None:
+        tree = BVHTree.FromObject(on, bpy.context.evaluated_depsgraph_get())
+    curve = bpy.data.curves.new(name, 'CURVE')
+    curve.dimensions = '3D'
+    curve.bevel_depth = radius * scale
+    curve.bevel_resolution = 2
+    for path in paths:
+        points = []
+        for a, b in zip(path, path[1:]):
+            pa = hand_to_blender(*a) * scale
+            pb = hand_to_blender(*b) * scale
+            n = max(int((pb - pa).length / 0.004), 1)
+            for i in range(n):
+                points.append(pa.lerp(pb, i / n))
+        points.append(hand_to_blender(*path[-1]) * scale)
+        if tree is not None:
+            laid = []
+            for p in points:
+                hit, normal, _, _ = tree.find_nearest(p)
+                if hit is not None:
+                    # (Outward: the side the point was on.)
+                    if (p - hit).dot(normal) < 0.0:
+                        normal = -normal
+                    p = hit + normal * radius * scale * 0.55
+                laid.append(p)
+            points = laid
+        spline = curve.splines.new('POLY')
+        spline.points.add(len(points) - 1)
+        for i, p in enumerate(points):
+            spline.points[i].co = (*p, 1.0)
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.scene.collection.objects.link(obj)
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(obj)
+    out = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(out)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = True
+    return out
+
+
+def join(base, extra):
+    """Joins `extra` into `base`, each keeping its own material."""
+    bpy.ops.object.select_all(action='DESELECT')
+    base.select_set(True)
+    extra.select_set(True)
+    bpy.context.view_layer.objects.active = base
+    bpy.ops.object.join()
+    return base
+
+
+# A 12 inch glove's parts in the hand frame (m): the four finger stalls (index .. little) from
+# the knuckles to their tips, curling in toward the pocket, each (base, middle, tip, radius).
+STALLS = (((-0.048, -0.004, 0.0), (-0.051, 0.095, 0.011), (-0.053, 0.168, 0.044), 0.0168),
+          ((-0.016, -0.002, 0.0), (-0.017, 0.1, 0.012), (-0.018, 0.175, 0.046), 0.0168),
+          ((0.016, -0.004, 0.0), (0.017, 0.095, 0.012), (0.018, 0.166, 0.044), 0.0163),
+          ((0.047, -0.01, 0.0), (0.05, 0.085, 0.011), (0.053, 0.15, 0.04), 0.0158))
+THUMB = ((-0.068, -0.078, 0.004), (-0.097, -0.005, 0.016), (-0.107, 0.07, 0.034), (-0.104, 0.112, 0.05))
+
+
+def curve_points(a, b, c, n):
+    """n+1 points on the quadratic curve from a through (about) b to c."""
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        out.append(tuple((1 - t) ** 2 * a[k] + 2 * (1 - t) * t * (2 * b[k] - 0.5 * (a[k] + c[k])) + t * t * c[k] for k in range(3)))
+    return out
+
+
+def glove_body_padded(bm, s=1.0):
+    """A padded fielder's glove (the user, 2026-12-04: "투수 글러브 퀄리티 제대로 업그레이드"; the
+    one before was a thin plate with stubs of fingers, a centimetre thick from the side): a
+    padded back and palm round the hand, four round finger stalls sewn side by side (they
+    touch, so a groove runs between each two) that curl in at the tips, a thumb curling in
+    over the pocket, a closed two-piece web between thumb and index finger (a pitcher hides
+    his grip), the rolled heel, the welted edge down the little finger's side and a wrist
+    strap across the back. `s` lengthens the fingers, thumb and web (an outfielder's)."""
+    blob(bm, (0.0, -0.035, -0.012), (0.074, 0.088, 0.027))                       # padded back
+    blob(bm, (-0.004, -0.05, 0.012), (0.066, 0.064, 0.018))                      # palm lining
+    tube(bm, (-0.062, -0.106, 0.006), (0.061, -0.11, 0.004), 0.025, 0.024, 0.85, steps=20)  # heel roll
+    for base, mid, tip, r in STALLS:
+        tip = (tip[0], tip[1] * s, tip[2])
+        mid = (mid[0], mid[1] * s, mid[2])
+        for i, p in enumerate(curve_points(base, mid, tip, 28)):
+            f = i / 28
+            blob(bm, p, (r * (1.0 - 0.12 * f), r, r * 0.86 * (1.0 - 0.1 * f)))
+    tube(bm, (0.066, -0.095, 0.004), (0.067, 0.07 * s, 0.01), 0.012, 0.011, 0.9, steps=24)  # welt, little-finger side
+    thumb = [(p[0], p[1] * (s if p[1] > 0 else 1.0), p[2]) for p in THUMB]
+    pts = curve_points(thumb[0], thumb[1], thumb[2], 20) + curve_points(thumb[2], thumb[2], thumb[3], 8)[1:]
+    for i, p in enumerate(pts):
+        r = 0.023 - 0.007 * i / (len(pts) - 1)
+        blob(bm, p, (r, r, r * 0.85))
+    for k in range(22):                                                          # closed web
+        y = (0.03 + 0.133 * k / 21.0) * s
+        blob(bm, (-0.079 - 0.004 * (k / 21.0), y, 0.034 + 0.012 * (k / 21.0)), (0.027, 0.012, 0.0075))
+    tube(bm, (-0.056, -0.088, -0.036), (0.056, -0.088, -0.034), 0.013, 0.013, 0.42, steps=16)  # wrist strap
+    blob(bm, (0.0, -0.088, -0.044), (0.024, 0.012, 0.004))                       # its patch
+
+
+def glove_laces(s=1.0):
+    """The laces of glove_body_padded: over the finger tips from stall to stall, round the web
+    and across it, down the thumb's inner edge, and round the heel."""
+    paths = []
+    tips = []
+    for base, mid, tip, r in STALLS:
+        t = (tip[0], tip[1] * s + r * 0.9, tip[2] + 0.004)
+        tips.append(t)
+    # Over the tips and dipping between them, as a finger lacing does.
+    over = []
+    for i, t in enumerate(tips):
+        over.append(t)
+        if i + 1 < len(tips):
+            n = tips[i + 1]
+            over.append(((t[0] + n[0]) * 0.5, (t[1] + n[1]) * 0.5 - 0.012, (t[2] + n[2]) * 0.5 - 0.004))
+    paths.append(over)
+    # Each tip's loop over its end, front to back.
+    for t in tips:
+        paths.append([(t[0], t[1] - 0.012, t[2] + 0.016), (t[0], t[1] + 0.003, t[2]), (t[0], t[1] - 0.012, t[2] - 0.018)])
+    # Round the web's top and down its inner edge; three across it.
+    web_top = 0.03 + 0.019 * 7
+    paths.append([(-0.104, 0.112 * s, 0.056), (-0.093, web_top * s + 0.012, 0.054), (-0.068, web_top * s + 0.008, 0.052), (-0.055, 0.158 * s, 0.05)])
+    for y in (0.06, 0.09, 0.12):
+        paths.append([(-0.101, y * s, 0.044 + 0.1 * (y - 0.06)), (-0.079, y * s, 0.043 + 0.1 * (y - 0.06)), (-0.058, y * s, 0.032 + 0.1 * (y - 0.06))])
+    paths.append([(-0.09, -0.02, 0.036), (-0.098, 0.03 * s, 0.045), (-0.101, 0.08 * s, 0.054)])
+    # Round the heel: loops over the roll.
+    for x in (-0.05, -0.025, 0.0, 0.025, 0.05):
+        paths.append([(x, -0.1, 0.032), (x, -0.128, 0.006), (x, -0.105, -0.022)])
+    return paths
+
+
+def make_padded_glove(name, s, pocket, length):
+    bm = bmesh.new()
+    glove_body_padded(bm, s)
+    glove = fused(name, bm, pocket, length, voxel=0.0032, keep=0.3)
+    glove.data.materials.append(material("Leather", (0.33, 0.18, 0.08), 0.6))
+    cords = laces(name + "Laces", glove_laces(s), glove["scale"], glove)
+    cords.data.materials.append(material("Lace", (0.72, 0.52, 0.3), 0.6))
+    glove = join(glove, cords)
+    # The stated length over everything, the laces over the tips included.
+    zs = [v.co.z for v in glove.data.vertices]
+    k = length / (max(zs) - min(zs))
+    for v in glove.data.vertices:
+        v.co *= k
+    print("make_props: %s with laces, %d faces, %.3f m long" % (name, len(glove.data.polygons), length))
+    return glove
 
 
 def glove_body(bm, s=1.0, web_top=0.175):
@@ -130,22 +285,15 @@ def glove_body(bm, s=1.0, web_top=0.175):
 
 
 def make_glove():
-    """A 12 inch fielder's glove (a pitcher's or an infielder's): glove_body."""
-    bm = bmesh.new()
-    glove_body(bm)
-    glove = fused("Glove", bm, ((-0.035, 0.045, 0.085), 0.064), 0.305)
-    glove.data.materials.append(material("Leather", (0.33, 0.18, 0.08), 0.6))
-    return glove
+    """A 12 inch fielder's glove (a pitcher's or an infielder's): glove_body_padded, the pocket
+    pressed in where a caught ball sits (SkinnedPuppet.POCKET)."""
+    return make_padded_glove("Glove", 1.0, ((-0.03, 0.05, 0.07), 0.046), 0.305)
 
 
 def make_outfield_glove():
     """An outfielder's glove: 12.75 inches, longer finger stalls and a deeper web than an
     infielder's 12 inch one, for reach."""
-    bm = bmesh.new()
-    glove_body(bm, 1.08, 0.19)
-    glove = fused("OutfieldGlove", bm, ((-0.036, 0.05, 0.09), 0.068), 0.324)
-    glove.data.materials.append(material("Leather", (0.33, 0.18, 0.08), 0.6))
-    return glove
+    return make_padded_glove("OutfieldGlove", 1.08, ((-0.03, 0.055, 0.07), 0.048), 0.324)
 
 
 def make_first_base_mitt():

@@ -1041,8 +1041,19 @@ func _show_ball() -> void:
 		State.WINDUP:
 			var hand: Vector3 = pitcher.global_transform * pitcher.ball_spot(_throwing_hand)
 			ball_actor.show_at(Field.to_field(hand))
+			ball_actor.visible = ball_in_hand_shown(_pitch_clock)
 		_:
 			ball_actor.visible = false
+
+
+## Whether the ball is drawn in the pitcher's hand `clock` s into his delivery: not while his
+## hands are together, when it is in his glove and out of sight (drawn in the hand pushed into
+## the glove, it showed beside or under the glove whenever the arm could not quite reach the
+## pocket: the user, 2026-12-04, "공이 글러브에서 아직도 떠 있는 느낌").
+func ball_in_hand_shown(clock: float) -> bool:
+	if pitch_motion == null:
+		return true
+	return pitch_motion.hands_together(clock) < 0.5
 
 
 func _camera_preset() -> Array:

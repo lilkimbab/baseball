@@ -661,7 +661,19 @@ func _use_prop(part: StringName, prop: StringName, colour: Color, roughness: flo
 		SurfaceLibrary.dress(surface, "leather", 0.14, 1.0, false, false)
 	_parts[part].mesh = source.mesh
 	_parts[part].material_override = surface
+	# A glove's second surface is its laces (make_props.py glove_laces): lighter rawhide.
+	if part == &"Glove" and source.mesh.get_surface_count() > 1:
+		_parts[part].material_override = null
+		var lace := surface.duplicate() as StandardMaterial3D
+		lace.albedo_color = LACE_COLOUR
+		lace.roughness = 0.6
+		for i: int in source.mesh.get_surface_count():
+			_parts[part].set_surface_override_material(i, lace if i == 1 else surface)
 	scene.free()
+
+
+## The rawhide laces of a glove.
+const LACE_COLOUR := Color(0.62, 0.43, 0.24)
 
 
 ## Where a caught ball's centre sits in each glove, in the hand's frame (make_props.py: the

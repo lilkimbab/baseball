@@ -116,8 +116,43 @@ static func run(context: PlayContext, random: Rng) -> PlayResult:
 	var sim := PlaySim.new()
 	sim._setup(context, random)
 	sim._play()
+	sim._back_up()
 	sim._finish()
 	return sim.out
+
+
+## The outfielders who do not field a ball that goes to the outfield go after it too, as real
+## ones do: each within BACKUP_WITHIN m of where it is fielded runs to back the man taking it
+## up, stopping BACKUP_SHORT m short of the spot on his own side and BACKUP_DEEPER m deeper (the
+## user, 2026-12-04: a high fly between centre and left, nearer left, "only the centre fielder
+## moved and the left fielder stood there"). For the picture only: the play is decided.
+const BACKUP_WITHIN := 45.0
+const BACKUP_SHORT := 6.0
+const BACKUP_DEEPER := 3.0
+## A ball fielded farther from home than this (m) is in the outfield.
+const BACKUP_FROM := 45.0
+
+
+func _back_up() -> void:
+	var tl := out.timeline
+	if out.foul or tl.fielded_key == "" or _ps.is_empty():
+		return
+	var i := clampi(roundi(tl.fielded_time / SAMPLE_DT), 0, _ps.size() - 1)
+	var at := Vector2(_ps[i].x, _ps[i].y)
+	if at.length() < BACKUP_FROM:
+		return
+	var length := tl.duration
+	for kind: Position.Kind in Position.OUTFIELD:
+		var f: PlayFielder = ctx.fielders.get(kind)
+		if f == null or f == _own or _fielder_key(f) == tl.fielded_key:
+			continue
+		var track: PackedVector4Array = tl.tracks.get(_fielder_key(f), PackedVector4Array())
+		if track.size() != 1 or f.pos.distance_to(at) > BACKUP_WITHIN:
+			continue
+		var stop := at + (f.pos - at).normalized() * BACKUP_SHORT + at.normalized() * BACKUP_DEEPER
+		var when := m.reaction_for(f.reach, f.kind, true) + m.time_to_cover(f.pos.distance_to(stop), m.top_speed_for(f.speed))
+		_fielder_run(f, maxf(when, tl.fielded_time), Vector3(stop.x, stop.y, 0.0))
+	tl.duration = length
 
 
 static func base_xy(base: int) -> Vector2:
@@ -440,7 +475,9 @@ func _ground_chance(f: PlayFielder, down: Vector3 = Vector3(-1.0, 0.0, 0.0)) -> 
 		var needs := _time_to(f, target, m.reach_ground) if not recovering else down.x + m.fielder_time(start, target, m.reach_ground, f.speed, f.reach, f.kind)
 		var slack := t - needs
 		if first == null:
-			if slack >= 0.0 or (may_dive and slack >= m.diving_slack and p.z < 1.0):
+			# (Never a dive for a ball in foul ground: it is let roll, or picked up on the feet;
+			# the user, 2026-12-04: "파울볼 굴러가는데 다이빙 캐치는 왜 해".)
+			if slack >= 0.0 or (may_dive and slack >= m.diving_slack and p.z < 1.0 and Umpire.is_fair(p)):
 				first = Chance.make(f, t, p, slack)
 				if slack >= m.comfortable_slack:
 					return first

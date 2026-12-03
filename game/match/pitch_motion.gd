@@ -56,8 +56,36 @@ func hands_together(clock: float) -> float:
 ## quick motion is 1.2 to 1.5). Without runners he takes the whole delivery.
 func use_stretch(stretch: bool) -> void:
 	var peak := clip.event(&"knee_peak", -1.0)
-	offset = clampf(peak - STRETCH_LEAD, 0.0, maxf(_full_release - 0.6, 0.0)) if stretch and peak > 0.0 else 0.0
+	offset = clampf(_lift_start(peak), 0.0, maxf(_full_release - 0.6, 0.0)) if stretch and peak > 0.0 else 0.0
 	release_time = _full_release - offset
+
+
+## When his front foot leaves the ground for the leg lift (s into the recording), at most
+## STRETCH_LEAD before the knee is highest: the set position starts from both feet down (from
+## a fixed STRETCH_LEAD some of them stood waiting with the knee already half up, the user
+## 2026-12-04).
+const FOOT_DOWN := 0.03
+const STRETCH_LEAD_MOST := 0.5
+
+
+func _lift_start(peak: float) -> float:
+	var ground := INF
+	var t := 0.0
+	while t <= peak:
+		var f := clip.sample(t)
+		if f.has(&"LeftFoot"):
+			ground = minf(ground, (f[&"LeftFoot"] as Vector3).y)
+		t += 1.0 / 60.0
+	if ground == INF:
+		return peak - STRETCH_LEAD
+	t = peak
+	while t > maxf(peak - 1.2, 0.0):
+		if (clip.sample(t)[&"LeftFoot"] as Vector3).y <= ground + FOOT_DOWN:
+			break
+		t -= 1.0 / 60.0
+	# (Not longer than STRETCH_LEAD_MOST from the lift to the knee at its highest: a windup's slow
+	# high kick made a stretch delivery 1.6 s to the plate, where a set's is about 1.2 to 1.4.)
+	return clampf(t, peak - STRETCH_LEAD_MOST, peak - STRETCH_LEAD)
 
 
 ## Seconds after the start of the delivery at which the pitcher is back in the set position.
@@ -70,17 +98,64 @@ func length() -> float:
 func frame(clock: float) -> Dictionary[StringName, Vector3]:
 	clock += offset
 	if clock <= offset:
-		return clip.sample(offset)
+		return set_hands(clip.sample(offset), 1.0)
 	var slow_from := clip.duration - TAIL
 	if clock <= slow_from:
-		return clip.sample(clock)
+		return set_hands(clip.sample(clock), _set_hands_weight(clock))
 	# Decelerate through the last TAIL seconds of the recording over twice that time.
 	var u := clampf((clock - slow_from) / (TAIL * 2.0), 0.0, 1.0)
 	var finish := clip.sample(slow_from + TAIL * (1.0 - (1.0 - u) * (1.0 - u)))
 	var back := (clock - clip.duration - TAIL - HOLD) / RECOVER
 	if back <= 0.0:
 		return finish
-	return walk_back(finish, clip.sample(offset), minf(back, 1.0))
+	return walk_back(finish, set_hands(clip.sample(offset), 1.0), minf(back, 1.0))
+
+
+## The set: the hands together in front of him at the belt, the glove over the ball (the user,
+## 2026-12-04: "투수 손 모양이 이상해" — a pitcher in the stretch waited with his hands up
+## behind his head: the stretch starts a windup recording at its leg lift, where its hands are
+## over the head, and the windup's own first frame has them up for some). Held through the
+## leg lift from the stretch until SET_HANDS_LET_GO s before the hands break, and from the
+## windup for the first WINDUP_HANDS_UP s of the delivery; the recording's own hands from then.
+const SET_HANDS_LET_GO := 0.3
+const WINDUP_HANDS_UP := 0.4
+## Where the hands rest (m, from the bottom of his rib cage): this far in front and up.
+const SET_HANDS_AHEAD := 0.24
+const SET_HANDS_UP := 0.02
+
+
+func _set_hands_weight(at: float) -> float:
+	if offset > 0.0:
+		return 1.0 - smoothstep(hand_break - SET_HANDS_LET_GO, hand_break, at)
+	return 1.0 - smoothstep(0.0, WINDUP_HANDS_UP, at)
+
+
+static func set_hands(f: Dictionary[StringName, Vector3], weight: float) -> Dictionary[StringName, Vector3]:
+	if weight <= 0.0 or not f.has(&"ThoraxTop") or not f.has(&"ThoraxBottom") or not f.has(&"LeftUpperArm"):
+		return f
+	var up := (f[&"ThoraxTop"] - f[&"ThoraxBottom"]).normalized()
+	var across := (f[&"RightUpperArm"] - f[&"LeftUpperArm"])
+	across = (across - up * across.dot(up)).normalized()
+	# (The figure faces -Z: forward is up crossed with his right.)
+	var ahead := up.cross(across)
+	var rest := f[&"ThoraxBottom"] + up * SET_HANDS_UP + ahead * SET_HANDS_AHEAD
+	var out := f.duplicate()
+	# The glove hand a little to the glove side, its fingers up; the ball hand's wrist behind
+	# and to its side, its fingers in the glove (DuelScene.pose_delivery finishes the ball
+	# into the pocket).
+	var glove := rest - across * 0.04
+	var ball := rest + across * 0.08 - ahead * 0.04
+	var want := {&"LeftHand": glove, &"LeftHandTip": glove + up * 0.07 + ahead * 0.05,
+		&"RightHand": ball, &"RightHandTip": ball - across * 0.07 + ahead * 0.05}
+	for side: String in ["Left", "Right"]:
+		var shoulder: Vector3 = f[StringName(side + "UpperArm")]
+		var wrist: Vector3 = want[StringName(side + "Hand")]
+		var out_side := -across if side == "Left" else across
+		want[StringName(side + "LowerArm")] = shoulder.lerp(wrist, 0.5) - up * 0.1 + out_side * 0.08
+	for joint: StringName in want:
+		if out.has(joint):
+			out[joint] = (out[joint] as Vector3).lerp(want[joint], weight)
+	return out
 
 
 ## From the follow-through back to the set position, `back` from 0 to 1. The

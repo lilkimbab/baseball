@@ -56,9 +56,14 @@ func test_blending_frames_moves_every_joint_part_of_the_way() -> void:
 func test_a_delivery_waits_in_the_set_position_and_returns_to_it() -> void:
 	var motion := PitchMotion.new(SyntheticMotion.pitch_clip())
 	assert_almost_eq(motion.release_time, 1.0, 1e-6)
-	var set_hand := motion.clip.sample(0.0)[&"RightHand"]
+	# (In the set his hands are together at his belt, whatever the recording's first frame has.)
+	var set_hand := PitchMotion.set_hands(motion.clip.sample(0.0), 1.0)[&"RightHand"]
 	assert_almost_eq(motion.frame(-1.0)[&"RightHand"], set_hand, Vector3.ONE * 1e-5, "before the delivery")
 	assert_almost_eq(motion.frame(1.0)[&"RightHand"], motion.clip.sample(1.0)[&"RightHand"], Vector3.ONE * 1e-5, "the recording plays at its own speed")
+	var rest := motion.frame(-1.0)
+	var chest: Vector3 = rest[&"ThoraxBottom"]
+	assert_lt(absf(rest[&"RightHand"].y - chest.y), 0.15, "the hands at his belt in the set, not up at his head")
+	assert_lt(rest[&"RightHand"].distance_to(rest[&"LeftHand"]), 0.2, "together")
 	var finish := motion.frame(motion.clip.duration + PitchMotion.TAIL + PitchMotion.HOLD * 0.5)[&"RightHand"]
 	assert_almost_eq(finish, motion.clip.sample(motion.clip.duration)[&"RightHand"], Vector3.ONE * 1e-4, "the follow-through is held")
 	assert_almost_eq(motion.frame(motion.length())[&"RightHand"], set_hand, Vector3.ONE * 1e-5, "and he is back for the next pitch")

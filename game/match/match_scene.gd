@@ -28,6 +28,10 @@ const BLOCK_BELOW := 0.18
 ## is 0.25 m ahead of where he is.
 const CATCHER_MITT_AHEAD := 0.32
 const FRAME_PULL := 0.04
+## The catcher's target: up within these heights (m), set over TARGET_SET_TIME s after the sign.
+const TARGET_LOWEST := 0.3
+const TARGET_HIGHEST := 1.2
+const TARGET_SET_TIME := 0.35
 ## After this long (s) into a result the catcher is still, and is left as he is.
 const CATCHER_SETTLED := 0.45
 ## The mitt's give as the ball goes in (m) and how long it takes to go and come back (s).
@@ -122,14 +126,14 @@ func locomotion_frame(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) ->
 	var pb: MotionMatcher.Playback = _playbacks.get(p)
 	if pb == null or _motion_clock - float(_playback_used.get(p, -9.0)) > 0.3:
 		pb = MotionMatcher.Playback.new(mm)
-		# A fielder does not run with the home run trot's jogs: their arms hardly swing, and he
-		# ran after a fly with his hands held in front of him (the user, 2026-12-04: "달려가는
-		# 모션이 어색해").
-		if fielders.values().has(p):
-			if _fielder_avoid.is_empty():
-				_fielder_avoid = mm.clip_indices(FIELDER_AVOID)
-			pb.avoid = _fielder_avoid
 		_playbacks[p] = pb
+	# Nobody but a man trotting round after a home run runs with the trot's jogs: their arms
+	# hardly swing, and a fielder ran after a fly, and a runner for the next base, with his
+	# hands held in front of him (the user, 2026-12-04: "달려가는 모션이 어색해", "주자가 달릴 때도
+	# 뭔가 이상하다").
+	if _fielder_avoid.is_empty():
+		_fielder_avoid = mm.clip_indices(FIELDER_AVOID)
+	pb.avoid = PackedInt32Array() if hr_trot_on() and not fielders.values().has(p) else _fielder_avoid
 	_playback_used[p] = _motion_clock
 	var heading := Basis(Vector3.UP, p.rotation.y).inverse()
 	var local := func(field: Vector2) -> Vector2:
@@ -845,7 +849,12 @@ func _find_highlights() -> void:
 		return
 	var exit := duel.contact.exit_speed_kmh() if duel.contact != null else 0.0
 	if Settings.highlights:
-		_highlights = PlayHighlight.of(_play, exit, _rested)
+		# (Not a doubtful catch or a dive: it plays at its own speed in the live picture. Cut to
+		# a slow close-up of the fielder, the dive was shown at a fifth of its speed from a few
+		# metres off — the user, 2026-12-04: "다이빙 캐치는 클로즈업도 문제".)
+		for found: PlayHighlight in PlayHighlight.of(_play, exit, _rested):
+			if found.kind != PlayHighlight.Kind.CHANCE:
+				_highlights.append(found)
 		var close := PlayHighlight.close_play(_play, _highlights) if _rested >= PlayHighlight.CLOSE_REST or not _highlights.is_empty() else null
 		if close != null:
 			_highlights.append(close)
@@ -2803,6 +2812,7 @@ func _pose_cast() -> void:
 		var at := p + (Vector2(0.0, 0.5) - p).normalized() * (creep_distance(f) * k)
 		f.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 		f.frame_time = _frame_time
+		f.look_at_world(Field.to_world(Vector3(0.0, 0.0, 1.0)))
 		fielder_stance(f, k)
 	for i: int in 3:
 		var r := runner_puppets[i]
@@ -2956,6 +2966,7 @@ func _place_cast() -> void:
 		var p: Vector2 = at.get(kind, Vector2.ZERO)
 		f.position = Field.to_world(Vector3(p.x, p.y, 0.0))
 		f.rotation.y = _yaw_toward(p, Vector2(0.0, 0.5))
+		f.look_at_world(Field.to_world(Vector3(0.0, 0.0, 1.0)))
 		fielder_stance(f, 0.0)
 		f.visible = true
 		_stands[kind] = p
@@ -3015,12 +3026,21 @@ func _show_target() -> void:
 	# moving to it).
 	catcher.position = Field.to_world(Vector3(0.0, -1.15, 0.0))
 	catcher.frame_time = _frame_time
-	var pose := catcher_stance(state == State.PRE_PITCH and not human_pitches() and state_time < SIGN_TIME)
+	var signing := state == State.PRE_PITCH and not human_pitches() and state_time < SIGN_TIME
+	var pose := catcher_stance(signing)
 	if state == State.RESULT and state_time > CATCHER_SETTLED:
 		return
+	# His target: the mitt held out, open to the pitcher, where the pitch is meant to go (the
+	# person's aim when he pitches), once the sign is down; the pitch is then taken from there
+	# (it was held up beside his shoulder wherever the pitch was meant, the user 2026-12-04:
+	# "포수 모션도 이상해").
+	var target_at := Vector3(aim.x, PitchDuel.CATCH_Y, clampf(aim.z, TARGET_LOWEST, TARGET_HIGHEST))
+	var presenting := 1.0
+	if state == State.PRE_PITCH and not human_pitches():
+		presenting = smoothstep(SIGN_TIME, SIGN_TIME + TARGET_SET_TIME, state_time)
 	var ball := _catcher_ball()
 	if not ball.is_finite():
-		catcher.apply(pose)
+		catch_at(catcher, pose, catcher.to_local(Field.to_world(target_at)), presenting)
 		return
 	if _in_the_dirt() or ball.z < BLOCK_BELOW:
 		pose = PuppetClips.catcher_block()
@@ -3030,7 +3050,8 @@ func _show_target() -> void:
 	var off_target := Vector2(aim.x - ball.x, aim.z - ball.z).length()
 	var reach := 1.0 - smoothstep(CATCHER_SET_BEFORE, CATCHER_SET_BEFORE + CATCHER_REACH_TIME + CATCHER_REACH_PER_M * off_target, coming)
 	reach = reach * reach * (3.0 - 2.0 * reach)
-	var local := catcher.to_local(Field.to_world(ball))
+	var local := catcher.to_local(Field.to_world(target_at.lerp(ball, reach)))
+	reach = maxf(reach, presenting)
 	if state == State.RESULT and not _in_the_dirt():
 		# The ball's weight in the mitt: it gives a few centimetres toward him and the
 		# shoulders with it, then is held (and framed, _catcher_ball).
@@ -3337,6 +3358,8 @@ func _show_play(t: float) -> void:
 		elif tl.tracks.has(key):
 			_move_puppet(fielders[kind], tl, key, t)
 	ball_actor.show_at(shown_ball(t))
+	if _ball_in_pitchers_glove(t):
+		ball_actor.visible = false
 	for i: int in 3:
 		var id := _runners_at_start[i]
 		if id != "" and tl.tracks.has("R:%s" % id):
@@ -3369,6 +3392,23 @@ func _show_play(t: float) -> void:
 	elif _running:
 		_batter_takes(t)
 	_umpire_signals(t)
+
+
+## In a steal or a pickoff the ball is in the pitcher's glove, out of sight, while he stands in
+## his set and through his delivery until his hands come apart (DuelScene.ball_in_hand_shown).
+func _ball_in_pitchers_glove(t: float) -> bool:
+	if not _running or pitch_motion == null or _play == null:
+		return false
+	if _running_pitch and _play.calls[0].base != 1 and t < RunningPlay.STEAL_LEAD_IN:
+		return not ball_in_hand_shown(t - RunningPlay.STEAL_LEAD_IN + release_time())
+	if _pickoff_play and not _play.timeline.throws.is_empty():
+		# (In his set until his throw's pose starts, then out of the glove as the hands part.)
+		return t < _play.timeline.throws[0][0].x - PICKOFF_BALL_OUT
+	return false
+
+
+## How long before a pickoff throw's release the ball comes out of the pitcher's glove (s).
+const PICKOFF_BALL_OUT := 0.3
 
 
 ## The batter in the box through a steal's or a pickoff's play: in his recorded stance, loading
@@ -3666,6 +3706,10 @@ func _umpire_signals(t: float) -> void:
 ## S12), otherwise running at its pace facing the way it goes, or ready facing the ball.
 func _move_puppet(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
 	var before := p.position
+	if key.begins_with("F:"):
+		_fielder_look(p, tl, t)
+	elif key.begins_with("R:"):
+		_runner_look(p, tl, key, t)
 	var doing := _pose_on_track(p, tl, key, t)
 	# Where he is eased too, when what he is doing changes: some of them place him off his path
 	# (a slide short of the bag by its reach, a stretch over toward the ball), and he jumped
@@ -3684,6 +3728,36 @@ func _move_puppet(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
 	_ease_change(p, doing)
 
 
+## A fielder's eyes are on the ball wherever it is (the user, 2026-12-04: "수비수들 시선이
+## 다 공이 날아오는 쪽으로 봐야지"); the man with it in his hand looks where his throw's own
+## motion has him look.
+const HOLDING_WITHIN := 1.5
+
+
+func _fielder_look(p: Puppet, tl: PlayTimeline, t: float) -> void:
+	var ball := _ball_at(tl, t)
+	var here := Field.to_field(p.global_position)
+	if Vector2(ball.x - here.x, ball.y - here.y).length() < HOLDING_WITHIN:
+		p.has_look_target = false
+		return
+	p.look_at_world(Field.to_world(ball))
+
+
+## A runner looks where he is running, a few strides on at his own height, and at the ball when
+## he is stood still (the batter kept the look he had for the pitch, a point fixed to his own
+## body, and ran to first with his head bowed: the user, 2026-12-04, "주자가 달릴 때도 뭔가
+## 이상하다").
+func _runner_look(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
+	var now := tl.position(key, t)
+	var on := tl.position(key, t + 0.5)
+	var way := Vector2(on.x - now.x, on.y - now.y)
+	if way.length() > 0.5:
+		var ahead := Vector2(now.x, now.y) + way.normalized() * 12.0
+		p.look_at_world(Field.to_world(Vector3(ahead.x, ahead.y, 1.4)))
+	else:
+		p.look_at_world(Field.to_world(_ball_at(tl, t)))
+
+
 ## A jump in where someone is at a change of what he does, eased out at POS_EASE_SPEED m/s:
 ## from POS_EASE_FROM m (less is a step) to POS_EASE_MOST m (more is a cut).
 var _pos_carry: Dictionary[Puppet, Vector3] = {}
@@ -3697,6 +3771,7 @@ const POS_EASE_SPEED := 1.6
 ## be a jump between two poses in one frame: into a dive, up from a slide, out of a catch.
 var _doing: Dictionary[Puppet, StringName] = {}
 const POSE_EASE := 0.16
+const SET_AGAIN_EASE := 0.6
 const CATCH_TO_THROW_EASE := 0.0
 
 
@@ -3717,6 +3792,9 @@ func _ease_change(p: Puppet, doing: StringName) -> void:
 		# the pitch, and swung a metre wide of the ball in it.)
 		if was == &"steal_catch" and doing == &"throw_down":
 			ease = CATCH_TO_THROW_EASE
+		# (The pitcher from his pickoff throw back into his set: a man finding his feet again.)
+		if doing == &"set_again":
+			ease = SET_AGAIN_EASE
 		p.ease_from_shown(ease)
 	elif was != &"" and _frame_time > 0.0 and absf(hips - float(_hips_shown.get(p, hips))) > HIP_JUMP:
 		p.ease_from_shown(POSE_EASE * 0.6)
@@ -3744,11 +3822,22 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	var here := Vector2(now.x, now.y)
 	var m: PlayMoves.Moment = _moves.now(key, t) if _moves != null else null
 	# A pickoff: the pitcher in his set until he turns and throws (stood like an infielder,
-	# crouched, while the shortstop broke for second).
-	if _pickoff_play and key == "F:P" and pitch_motion != null and not tl.throws.is_empty() and t < tl.throws[0][0].x - PICKOFF_TURN:
-		p.rotation.y = PI
-		pose_delivery(p, 0.0)
-		return &"set"
+	# crouched, while the shortstop broke for second), and back into it once he has thrown.
+	# (Between the set and his throw he took an infielder's crouch facing the ball in his own
+	# hand, which turned his back to the bag, and after it he crouched on the mound like an
+	# infielder till the next pitch put him back in his set at once: the user, 2026-12-04,
+	# "견제 이후 투수가 돌아가고 이상해".)
+	if _pickoff_play and key == "F:P" and pitch_motion != null and not tl.throws.is_empty():
+		var let_go: float = tl.throws[0][0].x
+		var throwing := m != null and m.kind == PlayMoves.Kind.THROW
+		if t < let_go - PICKOFF_TURN or (not throwing and t < let_go):
+			p.rotation.y = PI
+			pose_delivery(p, 0.0)
+			return &"set"
+		if not throwing:
+			_turn(p, PI, QUICK_TURN)
+			pose_delivery(p, 0.0)
+			return &"set_again"
 	# On a steal the pitcher delivers and the catcher waits in his crouch for the pitch.
 	# (Through his follow-through and back into his set as after any pitch: 0.4 s after the
 	# release he went into an infielder's crouch, the user 2026-12-04: "도루 성공 이후 투수
@@ -3968,8 +4057,13 @@ const GLOVE_BEHIND := 0.35
 ## glove drawn to the ball as it is taken; down a moment, sliding on as the play carries him,
 ## then up (eased, DIVE_GET_UP). Along the line from where he set off to the ball. "" when he
 ## is not diving now.
-const DIVE_LEAD := 0.45
-const DIVE_LAND := 0.25
+## (From its lean and push off, not its first frames: those are a crouch stood still, and a
+## man running at the ball dropped into it and slid along in it before he dived, the user
+## 2026-12-04: "다이빙 캐치 모션이 아직도 기괴해".) Onto his chest after the recording has him
+## land (blended in before the catch, he was half lying down as he took the ball).
+const DIVE_LEAD := 0.28
+const DIVE_LAND_FROM := 0.06
+const DIVE_LAND := 0.3
 const DIVE_DOWN := 0.7
 const DIVE_GET_UP := 0.55
 
@@ -4005,7 +4099,7 @@ func _recorded_dive(p: Puppet, tl: PlayTimeline, key: String, t: float, here: Ve
 	var lie: JointClip = lib.clips[&"slide_head_first"]
 	var flying := air.sample(clampf(air.event(&"catch") + dt, 0.0, air.duration))
 	var down := lie.sample(clampf(maxf(dt, 0.0) * 0.6, 0.0, lie.duration))
-	var frame := JointClip.blend(flying, down, smoothstep(-0.05, DIVE_LAND, dt))
+	var frame := JointClip.blend(flying, down, smoothstep(DIVE_LAND_FROM, DIVE_LAND, dt))
 	frame[&"Root"] = Vector3.ZERO
 	p.frame_time = _frame_time
 	if dive.kind == PlayMoves.Kind.CATCH:
@@ -4132,6 +4226,11 @@ func _tag_at_bag(p: Puppet, tl: PlayTimeline, key: String, t: float) -> bool:
 		at = c_ev + (t - caught.time)
 	elif t <= tag.time:
 		at = c_ev + (t - caught.time) / maxf(tag.time - caught.time, 0.05) * (t_ev - c_ev)
+	# A runner back on his feet is tagged with a short sweep of the glove down to his foot: the
+	# recordings lunge across the bag for a hand diving in, and on a man stood on the bag that
+	# looked wrong (the user, 2026-12-04: "견제할 때 공을 갖다 대는 모션이 살짝 이상해").
+	if not _dove_back(tag):
+		at = minf(at, lerpf(c_ev, t_ev, STANDING_TAG_SHARE))
 	var down := clip.sample(t_ev)
 	var hips: Vector3 = down[&"LeftUpperLeg"].lerp(down[&"RightUpperLeg"], 0.5)
 	var aim := FieldingMotion.heading(down[&"LeftHand"] - hips)
@@ -4153,6 +4252,21 @@ func _tag_at_bag(p: Puppet, tl: PlayTimeline, key: String, t: float) -> bool:
 	var weight := smoothstep(caught.time - TAG_LEAD, caught.time, t)
 	_apply_to_glove(p, clip.sample(at), clip, target, weight)
 	return true
+
+
+## How far into its lunge a tag on a runner back on his feet goes (0 the catch, 1 the tag).
+const STANDING_TAG_SHARE := 0.4
+
+
+## Whether a runner slid or dived into the bag of a tag about when it is made.
+func _dove_back(tag: PlayMoves.Moment) -> bool:
+	for key: String in _moves.by_key:
+		if not key.begins_with("R:"):
+			continue
+		for m: PlayMoves.Moment in _moves.by_key[key]:
+			if m.kind == PlayMoves.Kind.SLIDE and absf(m.time - tag.time) < 1.0 and Vector2(m.at.x - tag.at.x, m.at.y - tag.at.y).length() < 1.5:
+				return true
+	return false
 
 
 ## A runner's slide into the bag of moment m from play time `from`: the recorded slide feet
@@ -4314,19 +4428,52 @@ const STRETCH_SHIFT := 0.7
 ## the stride at the release points at the target. Played where he stands (the 1.4 m the
 ## recording hops forward would have to be given back after it, a slide back). False when there
 ## is no such recording or this is another kind of throw.
+## Every throw but an underhand flip is a recorded one (the user, 2026-12-04: an infielder's
+## throw across the diamond was a key pose, "멀리 던지면 멀리 던지는 모션이 나와야 하는데
+## 그냥 대충 던지는 느낌"): over LONG_THROW_FROM m the outfielder's full throw (its stride,
+## the arm all the way back, the body through; the hop before it only for an outfielder's crow
+## hop), shorter the throw out of a fielded ground ball (a quick step and throw), each shown
+## from LONG_THROW_LEAD / SHORT_THROW_LEAD s before its release. Turned so the stride goes at
+## the target (for a pitcher drawn as his own mirror image, the other way about).
+const LONG_THROW_FROM := 24.0
+const LONG_THROW_LEAD := 0.55
+const SHORT_THROW_LEAD := 0.45
+
+
 func _recorded_throw(p: Puppet, here: Vector2, t: float, m: PlayMoves.Moment) -> bool:
-	if m.style != &"crow_hop":
+	if m.style == &"toss":
 		return false
-	var lib := GestureMotion.shared()
-	if lib == null or not lib.has(&"throw_crow_hop"):
-		return false
-	var clip := lib.clips[&"throw_crow_hop"]
-	var release := clip.event(&"release")
-	var at_release := clip.sample(release)
-	var stride := FieldingMotion.heading(at_release[&"LeftFoot"] - at_release[&"RightFoot"])
-	_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)) - stride, QUICK_TURN)
+	var clip: JointClip = null
+	var release := 0.0
+	var from := -INF
+	var stride := 0.0
+	var long := m.style == &"crow_hop" or here.distance_to(Vector2(m.at.x, m.at.y)) >= LONG_THROW_FROM
+	if long:
+		var lib := GestureMotion.shared()
+		if lib == null or not lib.has(&"throw_crow_hop"):
+			return false
+		clip = lib.clips[&"throw_crow_hop"]
+		release = clip.event(&"release")
+		if m.style != &"crow_hop":
+			from = release - LONG_THROW_LEAD
+		var at_release := clip.sample(release)
+		stride = FieldingMotion.heading(at_release[&"LeftFoot"] - at_release[&"RightFoot"])
+	else:
+		var fielding := FieldingMotion.shared()
+		if fielding == null or fielding.field_throws.is_empty():
+			return false
+		# (The quickest of them from the ball taken to the ball let go.)
+		var quick: FieldingMotion.FieldThrow = fielding.field_throws[0]
+		for f: FieldingMotion.FieldThrow in fielding.field_throws:
+			if f.release - f.catch_at < quick.release - quick.catch_at:
+				quick = f
+		clip = quick.clip
+		release = quick.release
+		from = release - SHORT_THROW_LEAD
+		stride = quick.throw_yaw
+	_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)) - stride * signf(p.scale.x), QUICK_TURN)
 	p.frame_time = _frame_time
-	p.apply_joints(clip.sample(release + t - m.time), clip)
+	p.apply_joints(clip.sample(clampf(release + t - m.time, maxf(from, 0.0), clip.duration)), clip)
 	return true
 
 
