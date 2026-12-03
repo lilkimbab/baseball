@@ -293,7 +293,8 @@ func _listen_play() -> void:
 					PlayMoves.Kind.SLIDE:
 						_play_at("sfx/slide", Field.to_world(moment.at))
 	for c: PlayCall in m._play.calls:
-		if c.time > _play_t and c.time <= t and c.margin < PlayOverlay.CLOSE:
+		# (Said once, in the play: not again in its replay.)
+		if c.time > _play_t and c.time <= t and c.margin < PlayOverlay.CLOSE and not m._replaying:
 			_say("아웃" if c.out else "세이프")
 	# A bounce: the ball coming down turns up near the ground.
 	if dt > 0.0:

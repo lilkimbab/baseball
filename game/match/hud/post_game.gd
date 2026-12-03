@@ -104,7 +104,10 @@ func _hero(r: Rect2, g: GameState, a: float) -> void:
 		word_colour = UiTheme.GOLD if g.winner == mine else Color(0.82, 0.42, 0.4)
 	shout(Vector2(mid - 200.0, r.position.y + 58.0), word, 38, Color(word_colour, a), HORIZONTAL_ALIGNMENT_CENTER, 400.0)
 	figure(Vector2(mid - 60.0, r.position.y + 160.0), ":", 80, Color(UiTheme.DIM, a), HORIZONTAL_ALIGNMENT_CENTER, 120.0)
-	# (No "FINAL · 9이닝": the line score under it already counts the innings — text.md.)
+	# (No "FINAL · 9이닝": the line score under it already counts the innings — text.md.) A
+	# game ended by the margin says so.
+	if g.called:
+		text(Vector2(mid - 200.0, r.position.y + 222.0), "콜드게임 · %d회" % g.inning, 18, Color(UiTheme.ACCENT, a), HORIZONTAL_ALIGNMENT_CENTER, 400.0, 700)
 
 
 func _line_score(r: Rect2, g: GameState, book: StatBook, a: float) -> void:

@@ -32,6 +32,8 @@ static func start(c: CareerPlayer, team_id: String, games: int, seed_value: int,
 	season.season_year = year if year > 0 else LeagueSession.league_year()
 	season.farm = FarmLeague.for_season(season)
 	c.join(season.teams[team_id])
+	if c.entry_club == "":
+		c.entry_club = team_id
 	career = c
 	career_season = CareerSeason.start(season, c, CareerIO.load_default())
 	last_report = null

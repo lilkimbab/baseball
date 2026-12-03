@@ -416,6 +416,11 @@ func _build_today(parent: Control, s: Season) -> void:
 		_build_all_star(parent, s)
 	var p := panel(title, "calendar-blank", parent, 0.0, "DAY %d" % ((ahead.day if ahead != null else s.day) + 1))
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# A day off: the club's news first — who is hurt and for how long, who came up in his place
+	# (coach.md: on a rest day the home had shown only the next game, the news at its foot).
+	var rest_day := g == null and s.phase != Season.Phase.OVER
+	if rest_day:
+		_club_news(p.body, s)
 	if ahead != null:
 		var row := UiKit.hbox(18)
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -495,9 +500,27 @@ func _build_today(parent: Control, s: Season) -> void:
 			p.body.add_child(_centered(what + "  ·  되돌릴 수 없음  ·  한 번 더 누르면 진행", UiTheme.RED))
 	if message != "":
 		p.body.add_child(_centered(message, UiTheme.ACCENT))
-	# Injuries since he last looked, and who was called up in their place.
+	# Injuries since he last looked, and who was called up in their place (on a day off, above).
+	if not rest_day:
+		for line: String in s.news:
+			p.body.add_child(_centered(line, UiTheme.ORANGE))
+
+
+## The club's news on a day off: what happened since he last looked, and who is out hurt.
+func _club_news(parent: Control, s: Season) -> void:
+	parent.add_child(UiKit.caption("휴식일 · 구단 소식"))
+	var any := false
 	for line: String in s.news:
-		p.body.add_child(_centered(line, UiTheme.ORANGE))
+		parent.add_child(UiKit.label(line, 16, UiTheme.ORANGE, 600))
+		any = true
+	var team: Team = s.teams[s.my_team]
+	for p: Player in team.players:
+		if s.injuries.is_out(p.id):
+			parent.add_child(UiKit.label("부상자 명단 · %s · %d일 남음 (%s)" % [p.name, s.injuries.days_left(p.id), Injuries.CAUSES.get(s.injuries.cause_of(p.id), "부상")], 15, UiTheme.INK, 500))
+			any = true
+	if not any:
+		parent.add_child(UiKit.label("부상자 없음 · 변동 없음", 15, UiTheme.DIM, 500))
+	parent.add_child(UiKit.rule())
 
 
 ## The club's regular-season games still to play.

@@ -22,6 +22,8 @@ var points := 0
 ## career begun in the pros) and the bonus he signed for (10,000 won).
 var drafted := ""
 var signing_bonus := 0
+## The club he first signed with as a pro (its id; "" before he did): shown again when he retires.
+var entry_club := ""
 ## His pro career across seasons (CareerContract): seasons played, his money and this year's
 ## salary (10,000 won), the first-team days of each season (the KBO's FA clock), the seasons
 ## he needs for free agency (eight from high school, seven from college), and a line for each

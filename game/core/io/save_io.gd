@@ -31,7 +31,7 @@ const ADDED := {
 		# school league (R8-3).
 		"season": {"level_games": [0, 0, 0, 0], "difficulty": 1, "level_days": [0, 0, 0, 0], "involvement": [0.0, 0], "rewarded": false, "injuries": {"out": {}}, "school": false},
 		# The pro career over seasons (R8-3, R8-4).
-		"career": {"recent_futures": [], "recent_first": [], "futures_days": 0, "drafted": "", "signing_bonus": 0, "pro_games": 144, "pro_years": 0, "money": 0, "salary": 3000, "first_days": [], "fa_years": 8, "free_agent_done": false, "seasons": [], "milestones": [], "season_first_days": 0, "events_seen": [], "salary_paid": 0.0, "released": false, "winter_lines": [], "fa_offers": [], "release_team": ""},
+		"career": {"recent_futures": [], "recent_first": [], "futures_days": 0, "drafted": "", "signing_bonus": 0, "entry_club": "", "pro_games": 144, "pro_years": 0, "money": 0, "salary": 3000, "first_days": [], "fa_years": 8, "free_agent_done": false, "seasons": [], "milestones": [], "season_first_days": 0, "events_seen": [], "salary_paid": 0.0, "released": false, "winter_lines": [], "fa_offers": [], "release_team": ""},
 	},
 	3: {
 		# The league's all-star break.
@@ -431,6 +431,9 @@ static func season_from(d: Dictionary) -> Season:
 		s.last_winter = _winter_from(winter)
 	s.difficulty = int(d.get("difficulty", Difficulty.Level.PRO))
 	s.school = bool(d.get("school", false))
+	if s.school:
+		# (A high school's season keeps its own rules: the mercy rule.)
+		s.rules = RuleSet.high_school()
 	s.all_star = (d.get("all_star", {}) as Dictionary).duplicate(true)
 	s.game_logs = (d.get("game_logs", {}) as Dictionary).duplicate(true)
 	var days_at: Array = d.get("level_days", [])
@@ -609,7 +612,7 @@ static func career_to(cs: CareerSeason) -> Dictionary:
 		"player": c.player.id, "position": c.position, "type": c.type_id, "team": c.team_id,
 		"first_team": c.first_team, "appearance": c.appearance.duplicate(), "gp": c.gp.duplicate(),
 		"popularity": c.popularity, "pitch_uses": uses, "points": c.points, "gear": c.gear.duplicate(),
-		"drafted": c.drafted, "signing_bonus": c.signing_bonus, "pro_games": cs.pro_games,
+		"drafted": c.drafted, "signing_bonus": c.signing_bonus, "entry_club": c.entry_club, "pro_games": cs.pro_games,
 		"pro_years": c.pro_years, "money": c.money, "salary": c.salary, "first_days": Array(c.first_days),
 		"fa_years": c.fa_years, "free_agent_done": c.free_agent_done, "seasons": c.seasons.duplicate(true), "milestones": c.milestones.duplicate(true),
 		"season_first_days": cs.first_team_days, "events_seen": cs.events_seen.duplicate(), "salary_paid": cs.salary_paid,
@@ -654,6 +657,7 @@ static func career_from(d: Dictionary, season: Season) -> CareerSeason:
 		c.gear[key] = str(gear[key])
 	c.ratings = PackedFloat64Array(d.get("ratings", []) as Array)
 	c.drafted = str(d.get("drafted", ""))
+	c.entry_club = str(d.get("entry_club", ""))
 	c.signing_bonus = int(d.get("signing_bonus", 0))
 	c.pro_years = int(d.get("pro_years", 0))
 	c.money = int(d.get("money", 0))

@@ -37,6 +37,9 @@ const ELBOWS_FOLLOW := 0.5
 ## The upper body's joints: back from the finish they turn with the chest (blend_turning).
 const UPPER: Array[StringName] = [&"ThoraxTop", &"ThoraxRight", &"RightUpperArm", &"RightLowerArm", &"RightHand", &"RightHandTip",
 	&"LeftUpperArm", &"LeftLowerArm", &"LeftHand", &"LeftHandTip", &"BatGrip", &"BatSweetSpot"]
+## His set is judged against the pose this long before the stride, by these joints.
+const SET_BEFORE_STRIDE := 0.1
+const SET_JOINTS: Array[StringName] = [&"ThoraxTop", &"BatGrip", &"BatSweetSpot", &"LeftFoot", &"RightFoot", &"LeftLowerLeg", &"RightLowerLeg", &"LeftHand", &"RightHand"]
 ## Joints watched for stillness.
 const STILL_JOINTS: Array[StringName] = [&"ThoraxTop", &"BatGrip", &"BatSweetSpot", &"LeftFoot", &"RightFoot"]
 
@@ -90,9 +93,13 @@ func _init(source: JointClip) -> void:
 		last = now
 
 
-## The stillest moment before the stride (joint movement summed over a fifth of a second,
-## the later of two equally still moments preferred: less to do when the load starts), and
-## the reach of the recording around it that stays within the limits.
+## The stance: the stillest moment before the stride (joint movement summed over a fifth of a
+## second, the later of two equally still moments preferred: less to do when the load starts)
+## among those that are his set — knees as bent and the bat as high as just before the stride,
+## and near that pose — and the reach of the recording around it that stays within the limits.
+## (The stillest moment alone was in some recordings their first frame, the hitter still
+## walking in: knees straight, feet together, the bat on his shoulder — the user, 2026-12-02:
+## "what is this batting stance?".)
 func _find_stance() -> void:
 	var step := 1.0 / 30.0
 	var times: Array[float] = []
@@ -116,16 +123,31 @@ func _find_stance() -> void:
 			if (poses[j] as Dictionary).has(joint):
 				moved += ((poses[j] as Dictionary)[joint] as Vector3).distance_to((poses[k] as Dictionary)[joint])
 		speed.append(moved)
-	var best := times.size() - 1
+	var ref := clip.sample(maxf(stride - SET_BEFORE_STRIDE, 0.0))
+	var ref_knees := _knees(ref)
+	var ref_tip := _bat_rise(ref)
+	var best := -1
 	var best_score := INF
 	for i: int in times.size():
+		var pose: Dictionary = poses[i]
+		if _knees(pose) > maxf(ref_knees, 135.0) + 6.0 or _bat_rise(pose) < minf(ref_tip, 0.0) - 0.05:
+			continue
 		var sum := 0.0
 		for d: int in range(-3, 4):
 			sum += speed[clampi(i + d, 0, times.size() - 1)]
-		var score := sum + 0.02 * (_idle_length - times[i])
+		var off := 0.0
+		for joint: StringName in SET_JOINTS:
+			if pose.has(joint) and ref.has(joint):
+				off += (pose[joint] as Vector3).distance_to(ref[joint])
+		var score := sum + 0.5 * off + 0.02 * (_idle_length - times[i])
 		if score < best_score:
 			best_score = score
 			best = i
+	if best < 0:
+		# No moment of the stretch is his set: the pose just before the stride, held.
+		set_time = maxf(stride - SET_BEFORE_STRIDE, 0.0)
+		idle_reach = 0.0
+		return
 	set_time = times[best]
 	var still: Dictionary = poses[best]
 	var reach := 0
@@ -138,6 +160,26 @@ func _find_stance() -> void:
 			break
 		reach += 1
 	idle_reach = reach * step
+
+
+## How bent his knees are (the angle at each, hip to knee to ankle, both averaged: 180 straight).
+static func _knees(pose: Dictionary) -> float:
+	var total := 0.0
+	for side: String in JointClip.SIDES:
+		var hip := StringName(side + "UpperLeg")
+		var knee := StringName(side + "LowerLeg")
+		var ankle := StringName(side + "Foot")
+		if not (pose.has(hip) and pose.has(knee) and pose.has(ankle)):
+			return 0.0
+		total += rad_to_deg(((pose[hip] as Vector3) - pose[knee]).angle_to((pose[ankle] as Vector3) - pose[knee]))
+	return total / JointClip.SIDES.size()
+
+
+## How far the bat's barrel stands above his hands (m).
+static func _bat_rise(pose: Dictionary) -> float:
+	if not (pose.has(&"BatSweetSpot") and pose.has(&"BatGrip")):
+		return 0.0
+	return (pose[&"BatSweetSpot"] as Vector3).y - (pose[&"BatGrip"] as Vector3).y
 
 
 static func _close(pose: Dictionary, still: Dictionary) -> bool:

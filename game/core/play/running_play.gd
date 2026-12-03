@@ -14,6 +14,13 @@ const STEAL_LEAD_IN := 1.0
 const PITCH_FLIGHT := 0.45
 ## Runners in full stride (m/s): about a 4.1 s runner from home to first.
 const RUNNER_SPEED := 7.6
+## A runner from a standing start gets up to speed over START_TAU s (his speed top·(1 − e^(−t/τ)):
+## a pivot and a crossover, then lengthening strides), where he used to be at full stride from
+## the first frame (the user, 2026-12-03). He leaves and arrives when he would at RUNNER_SPEED,
+## so a steal comes out as before: his top speed makes up the start (about 8.9 m/s to second).
+const START_TAU := 0.45
+## The path is drawn through a point this often (s).
+const RUN_KEY_STEP := 0.1
 ## The closest a shown play is: it never looks like a dead heat that went the other way.
 const MIN_MARGIN := 0.05
 ## The catcher at his crouch, where he takes the pitch, and the pitcher's release point.
@@ -54,7 +61,11 @@ static func steal(base: int, runner_id: String, safe: bool, margin: float, cover
 	var key := "F:%s" % Position.code(cover)
 	var breaks := STEAL_LEAD_IN if with_pitch else 0.0
 	tl.add(key, breaks, Vector3(cover_from.x, cover_from.y, 0.0))
-	tl.add(key, maxf(arrive - 0.25, breaks + 0.3), Vector3(bag.x, bag.y, 0.0))
+	# Astride the back of the bag (its side away from the plate), not on it: the runner slides
+	# into the bag's front, the tag goes down in front of it (the user, 2026-12-02: the runner
+	# slid into the legs of a man standing on the bag).
+	var stand := bag + bag.normalized() * BEHIND_BAG
+	tl.add(key, maxf(arrive - 0.25, breaks + 0.3), Vector3(stand.x, stand.y, 0.0))
 	# The runner, from his lead, at full stride, to the bag.
 	var shown := maxf(absf(margin), MIN_MARGIN) * (1.0 if safe else -1.0)
 	var need := arrive + motion.tag
@@ -66,6 +77,10 @@ static func steal(base: int, runner_id: String, safe: bool, margin: float, cover
 	play.fielders = "" if safe else "2-%d" % (int(cover) + 1)
 	tl.duration = call_at + 0.2
 	return play
+
+
+## How far behind the bag (m, away from the plate) the man covering it on a steal stands.
+const BEHIND_BAG := 0.55
 
 
 ## A pickoff at first: the pitcher throws over, the runner dives back and is tagged.
@@ -123,8 +138,7 @@ static func loose_ball(runners: Array[String], from: Vector3, side: float, motio
 		var reach := 0.6 + spot.distance_to(bag) / RUNNER_SPEED
 		var key := "R:%s" % runners[i]
 		tl.add(key, 0.0, Vector3(spot.x, spot.y, 0.0))
-		tl.add(key, 0.6, Vector3(spot.x, spot.y, 0.0))
-		tl.add(key, reach, Vector3(bag.x, bag.y, 0.0))
+		_run_from_standing(tl, key, spot, bag, 0.6, reach)
 		last = maxf(last, reach)
 	tl.duration = last + 0.3
 	return play
@@ -149,5 +163,39 @@ static func _runner(tl: PlayTimeline, id: String, from: int, lead: float, to: in
 		tl.add(key, reach, Vector3(bag.x, bag.y, 0.0))
 		return
 	tl.add(key, 0.0, Vector3(spot.x, spot.y, 0.0))
+	_run_from_standing(tl, key, spot, bag, leave, reach)
+
+
+## A standing runner's path from `spot` (where he waits until `leave`) to `bag` at `reach`, up to
+## speed as run_distance has it.
+static func _run_from_standing(tl: PlayTimeline, key: String, spot: Vector2, bag: Vector2, leave: float, reach: float) -> void:
 	tl.add(key, leave, Vector3(spot.x, spot.y, 0.0))
+	var dist := spot.distance_to(bag)
+	var top := top_speed(dist, reach - leave)
+	var along := (bag - spot).normalized()
+	var k := RUN_KEY_STEP
+	while leave + k < reach - RUN_KEY_STEP * 0.5:
+		var at := spot + along * run_distance(k, top)
+		tl.add(key, leave + k, Vector3(at.x, at.y, 0.0))
+		k += RUN_KEY_STEP
 	tl.add(key, reach, Vector3(bag.x, bag.y, 0.0))
+
+
+## Metres covered t s after a standing start, at top speed `top`.
+static func run_distance(t: float, top: float) -> float:
+	if t <= 0.0:
+		return 0.0
+	return top * (t - START_TAU * (1.0 - exp(-t / START_TAU)))
+
+
+## His speed (m/s) t s after a standing start.
+static func run_speed(t: float, top: float) -> float:
+	return top * (1.0 - exp(-maxf(t, 0.0) / START_TAU))
+
+
+## The top speed at which a standing start covers `dist` m in `time` s (by default the time
+## RUNNER_SPEED takes over it).
+static func top_speed(dist: float, time: float = -1.0) -> float:
+	if time <= 0.0:
+		time = dist / RUNNER_SPEED
+	return dist / maxf(time - START_TAU * (1.0 - exp(-time / START_TAU)), 0.01)

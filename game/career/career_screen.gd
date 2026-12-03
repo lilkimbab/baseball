@@ -15,6 +15,10 @@ const FIELD_ICONS := {"batting": "baseball-helmet", "fielding": "shield", "runni
 const CAREER_TABS: Array[Array] = [["home", "오늘"], ["growth", "성장"], ["money", "계약·투자"], ["records", "기록"], ["table", "순위"]]
 
 var message := ""
+## The investment picked to look at ([kind, level], or empty): its cost, what is left, what it
+## does and when, and the one way to pay for it (coach.md: a row of gold price buttons split the
+## eye).
+static var _invest_pick: Array = []
 var _tab := "home"
 ## The pitch picked in the pitch shop; whether one of his own is laid over it, and which.
 var _pitch_pick: StringName = &""
@@ -1655,6 +1659,7 @@ func _build_money(cs: CareerSeason) -> void:
 		var list := CareerMoney.catalog(str(kind[0]))
 		for level: int in range(1, list.size() + 1):
 			row.add_child(_invest_card(cs, str(kind[0]), level))
+	_invest_detail(middle.body, cs)
 	if message != "":
 		middle.body.add_child(UiKit.label(message, 16, UiTheme.ACCENT, 600))
 	# Gear: the shop takes his money too.
@@ -1669,7 +1674,55 @@ func _build_money(cs: CareerSeason) -> void:
 		go("res://ui/shop_screen.tscn"), "storefront"))
 
 
-## One grade of an investment: its name, price and effect, and the way to take it.
+## The investment picked: what it costs now, what his money will be after, what it does and
+## from when, and the button that pays.
+func _invest_detail(parent: Control, cs: CareerSeason) -> void:
+	parent.add_child(UiKit.rule())
+	if _invest_pick.size() != 2:
+		parent.add_child(UiKit.label("투자 항목 선택", 15, UiTheme.DIM, 500))
+		return
+	var kind := str(_invest_pick[0])
+	var level := int(_invest_pick[1])
+	var list := CareerMoney.catalog(kind)
+	if level < 1 or level > list.size():
+		return
+	var item: Array = list[level - 1]
+	var price := CareerMoney.price_now(cs, kind, level)
+	var why := CareerMoney.problem(cs, kind, level)
+	var row := UiKit.hbox(16)
+	parent.add_child(row)
+	var words := UiKit.vbox(2)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	words.add_child(UiKit.heading(str(item[0]), 24))
+	words.add_child(UiKit.label(_invest_effect(kind, item), 16, UiTheme.GREEN, 600))
+	var money := cs.career.money
+	words.add_child(UiKit.label("이번 지출 %s 원  ·  남을 금액 %s 원" % [FreeAgency.money(price), FreeAgency.money(maxi(money - price, 0))], 16, UiTheme.INK, 600))
+	words.add_child(UiKit.label("적용 · 즉시" if kind == "donations" else "적용 · 이번 시즌 끝까지", 15, UiTheme.DIM, 500))
+	var on := kind != "donations" and CareerMoney.grade(cs, kind) == level
+	var b := UiKit.button("이용 중" if on else "결제", func() -> void:
+		message = CareerMoney.buy(cs, kind, level)
+		CareerSession.autosave()
+		Achievements.check_career(cs)
+		refresh(), "check" if on else "coins", "gold" if why == "" else "button")
+	b.disabled = why != ""
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(b)
+	if why != "" and not on:
+		parent.add_child(UiKit.label(why, 14, UiTheme.ORANGE if why.ends_with("부족") else UiTheme.DIM, 600))
+
+
+static func _invest_effect(kind: String, item: Array) -> String:
+	match kind:
+		"training":
+			return "성장 포인트 +%d%%" % roundi(float(item[2]) * 100.0)
+		"conditioning":
+			return "부상 기간 -%d%% · 나이에 따른 하락 -%d%%" % [roundi(float(item[2]) * 100.0), roundi(float(item[3]) * 100.0)]
+	return "인기도 +%d" % int(item[2])
+
+
+## One grade of an investment: its name, price and effect; picked, it shows below in full
+## (_invest_detail).
 func _invest_card(cs: CareerSeason, kind: String, level: int) -> PanelContainer:
 	var item: Array = CareerMoney.catalog(kind)[level - 1]
 	var have := CareerMoney.grade(cs, kind)
@@ -1679,31 +1732,19 @@ func _invest_card(cs: CareerSeason, kind: String, level: int) -> PanelContainer:
 	well.add_child(box)
 	box.add_child(UiKit.latin(["STANDARD", "PRO", "ELITE"][level - 1], 14, ProductStage.GRADE_RINGS[level - 1], true))
 	box.add_child(UiKit.label(str(item[0]), 17, Color.WHITE, 700))
-	var effect := ""
-	match kind:
-		"training":
-			effect = "성장 포인트 +%d%%" % roundi(float(item[2]) * 100.0)
-		"conditioning":
-			effect = "부상 기간 -%d%% · 노쇠 -%d%%" % [roundi(float(item[2]) * 100.0), roundi(float(item[3]) * 100.0)]
-		_:
-			effect = "인기도 +%d" % int(item[2])
-	box.add_child(UiKit.label(effect, 14, UiTheme.GREEN, 600))
-	var why := CareerMoney.problem(cs, kind, level)
+	box.add_child(UiKit.label(_invest_effect(kind, item), 14, UiTheme.GREEN, 600))
 	var on := kind != "donations" and have == level
-	var label := "이용 중" if on else "%s 원" % FreeAgency.money(CareerMoney.price_now(cs, kind, level))
-	var b := UiKit.button(label, func() -> void:
-		message = CareerMoney.buy(cs, kind, level)
-		CareerSession.autosave()
-		Achievements.check_career(cs)
-		refresh(), "check" if on else "coins", "gold" if why == "" else "button")
-	b.add_theme_font_size_override("font_size", 17)
-	b.custom_minimum_size.y = 40.0
-	b.disabled = why != ""
-	if why != "" and not on:
-		b.tooltip_text = why
+	var picked := _invest_pick.size() == 2 and str(_invest_pick[0]) == kind and int(_invest_pick[1]) == level
+	# (Its price on a plain button that picks it; the gold one is the detail's alone.)
+	var b := UiKit.button("이용 중" if on else "%s 원" % FreeAgency.money(CareerMoney.price_now(cs, kind, level)), func() -> void:
+		_invest_pick = [kind, level]
+		message = ""
+		refresh(), "check" if on else "", "segment")
+	b.toggle_mode = true
+	b.button_pressed = picked
+	b.add_theme_font_size_override("font_size", 16)
+	b.custom_minimum_size.y = 38.0
 	box.add_child(b)
-	if why != "" and not on and why.ends_with("부족"):
-		box.add_child(UiKit.label(why, 13, UiTheme.DIM, 500))
 	if on:
 		well.modulate = Color(1.0, 0.97, 0.85)
 	return well

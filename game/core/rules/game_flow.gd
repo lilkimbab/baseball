@@ -209,6 +209,9 @@ static func _leave_on_base(after: Array[BaseRunner], runner: BaseRunner, m: Runn
 
 
 static func _walk_off_now(state: GameState) -> bool:
+	if not state.top and state.home_lead() > 0 and state.rules.mercy_called(state.inning, state.home_lead()):
+		state.called = true
+		return true
 	return not state.top and state.inning >= state.rules.innings and state.home_lead() > 0
 
 
@@ -225,6 +228,12 @@ static func _end_half(state: GameState) -> void:
 	state.strikes = 0
 	state.phantom_outs = 0
 	var lead := state.home_lead()
+	# The mercy rule: after the visitors' half with the home side that far ahead, or after a
+	# whole inning with either side that far ahead.
+	if (state.top and lead > 0 or not state.top) and state.rules.mercy_called(state.inning, lead):
+		state.called = true
+		_finish(state, GameState.HOME if lead > 0 else GameState.AWAY)
+		return
 	if state.top:
 		if state.inning >= state.rules.innings and lead > 0:
 			# The home team is already ahead: the bottom half is not played.

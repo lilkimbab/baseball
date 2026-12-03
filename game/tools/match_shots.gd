@@ -29,6 +29,8 @@ var _menus := false
 var _manager := false
 var _moves := false
 var _running_only := false
+var _close_play := false
+var _close_frames := 0
 var _fielding := false
 var _manual := false
 var _highlight := false
@@ -42,6 +44,10 @@ var _shot_moves := {}
 ## --burst (with --moves): each catch, throw and slide photographed at these moments around it (s).
 const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
+var _throw_down := false
+var _game_cam := false
+var _game_frames := 0
+const GAME_CAM_FRAMES := 230
 var _pickups := false
 var _catches := false
 var _args_marker := false
@@ -77,7 +83,22 @@ func _initialize() -> void:
 	_menus = args.has("menus")
 	_moves = args.has("moves") or args.has("running")
 	_running_only = args.has("running")
+	# --close-play: every steal made a close one, and frames taken through its slow-motion call.
+	_close_play = args.has("close-play")
+	if _close_play:
+		_running_only = true
+		MatchScene.steal_margin_only = 0.05
 	_burst = args.has("burst")
+	# --throw-down: every runner steals; the catcher photographed from in front (from the mound)
+	# and from the first-base side through his throw (MatchScene._throw_down).
+	_throw_down = args.has("throw-down")
+	_game_cam = args.has("game-cam")
+	# --steal-margin s: every steal shown is decided by s seconds (safe), to see one so close.
+	if args.has("steal-margin"):
+		MatchScene.steal_margin_only = float(str(args["steal-margin"]))
+	if _throw_down:
+		_running_only = true
+		_moves = true
 	# --pickups: each ground ball fielded and thrown with the recorded motion (MatchScene
 	# _field_throws), photographed from beside the fielder every PICKUP_STEP s from just before
 	# the catch to just after the release.
@@ -129,6 +150,8 @@ func _initialize() -> void:
 	if _broadcast:
 		Engine.time_scale = 1.0
 	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual or _catches else -1)
+	if args.has("human"):
+		_scene.human_team = int(str(args["human"]))
 	_scene.manual_always = _manual
 	_scene.innings = 3
 	_scene.seed_value = int(str(args.get("seed", "20261121")))
@@ -143,6 +166,18 @@ func _process(_delta: float) -> bool:
 	if _frames > (200000 if _to_end or _running_only or _highlight else 20000):
 		print("match_shots: gave up after %d frames" % _frames)
 		return true
+	if _game_cam:
+		_scene.resolver.always_steal = true
+	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
+	# game shows it (the cuts in and out of the play included).
+	if _game_cam and (_game_frames > 0 or (_scene._running and _scene._play_time >= 0.0)):
+		Engine.time_scale = 1.0
+		if _close.current:
+			_scene.camera.make_current()
+		if _game_frames % 3 == 0 and _game_frames < GAME_CAM_FRAMES * 3:
+			_shoot("%d_game_%04d" % [_seen, _game_frames / 3])
+		_game_frames += 1
+		return _game_frames >= GAME_CAM_FRAMES * 3 and _due.is_empty()
 	if _broadcast:
 		return _broadcast_shots()
 	if _menus:
@@ -195,7 +230,14 @@ func _process(_delta: float) -> bool:
 	if _running_only:
 		playing = playing and _scene._running
 		Engine.time_scale = 1.0 if playing else 8.0
-	if _moves:
+	if _close_play or _throw_down:
+		_scene.resolver.always_steal = true
+	if _close_play:
+		var h := _scene.highlight()
+		if h != null and h.kind == PlayHighlight.Kind.CLOSE_PLAY and _frames % 3 == 0:
+			_shoot("%d_close_%02d" % [_seen, _close_frames])
+			_close_frames += 1
+	elif _moves:
 		_close_up(playing)
 	elif playing:
 		for at: float in [0.5, 1.5, 3.0, 5.0]:
@@ -253,6 +295,9 @@ func _close_up(playing: bool) -> void:
 	if _calls:
 		_close_up_calls(t)
 		return
+	if _throw_down:
+		_close_up_throw_down(t)
+		return
 	for key: String in _scene._moves.by_key:
 		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
 			for step: float in (BURST if _burst else ([0.0] as Array[float])):
@@ -271,6 +316,61 @@ func _close_up(playing: bool) -> void:
 					_close.make_current()
 					_shoot(tag)
 					return
+
+
+## The catcher's throw on a steal: from the catch to just after the release, in front of him
+## and beside him; and the runner's break off his lead (MatchScene._steal_start), every 0.1 s
+## from just before it into his strides, from the infield side of his path.
+func _close_up_throw_down(t: float) -> void:
+	var tl := _scene._play.timeline
+	# --game-cam: every second frame of the play as the game shows it.
+	for key: String in tl.tracks:
+		if not key.begins_with("R:"):
+			continue
+		var left := MatchScene._left_at(tl, key)
+		if left < 0.0:
+			continue
+		for i: int in 12:
+			var at := left + (i - 1) * 0.05
+			var tag := "%d_break_%02d" % [_seen, i]
+			if t < at or t > at + 0.04 or _shot_moves.has(tag):
+				continue
+			_shot_moves[tag] = true
+			var start := tl.position(key, left)
+			var bag := tl.position(key, tl.duration)
+			var along := Vector3(bag.x - start.x, bag.y - start.y, 0.0).normalized()
+			var side := Vector3(-along.y, along.x, 0.0)
+			if side.dot(Vector3(-start.x, -start.y, 0.0)) < 0.0:
+				side = -side
+			var mid := start + along * 1.5
+			_close.look_at_from_position(Field.to_world(mid + side * 6.0 + Vector3(0.0, 0.0, 3.2)), Field.to_world(mid + Vector3(0.0, 0.0, 0.6)))
+			_close.make_current()
+			_shoot(tag)
+			return
+	var fit := _scene._throw_down()
+	if fit.is_empty():
+		return
+	if not _taken.has("throwdown_fit"):
+		_taken["throwdown_fit"] = true
+		print("match_shots: throw-down caught %.2f release %.2f" % [fit["caught"], (fit["m"] as PlayMoves.Moment).time])
+	var caught: float = fit["caught"]
+	var release: float = (fit["m"] as PlayMoves.Moment).time
+	var times: Array[float] = []
+	for i: int in 6:
+		times.append(lerpf(caught, release, float(i) / 5.0))
+	times.append(release + 0.12)
+	times.append(release + 0.3)
+	for i: int in times.size():
+		for view: int in 2:
+			var tag := "%d_throwdown_%d_%s" % [_seen, i, "front" if view == 0 else "side"]
+			if t < times[i] or t > times[i] + 0.2 or _shot_moves.has(tag):
+				continue
+			_shot_moves[tag] = true
+			var eye := Vector3(-2.2, 6.0, 1.5) if view == 0 else Vector3(4.6, -1.6, 1.2)
+			_close.look_at_from_position(Field.to_world(eye), Field.to_world(Vector3(0.0, -1.0, 0.85)))
+			_close.make_current()
+			_shoot(tag)
+			return
 
 
 func _close_up_calls(t: float) -> void:

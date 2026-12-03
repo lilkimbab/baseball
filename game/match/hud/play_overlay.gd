@@ -22,8 +22,12 @@ func _draw_hud() -> void:
 	begin()
 	var t := scene._play_time
 	var tl := scene._play.timeline
-	if scene.highlight() != null:
-		_call(t)
+	var h := scene.highlight()
+	if h != null:
+		if h.kind == PlayHighlight.Kind.CLOSE_PLAY:
+			_close_call(t, h)
+		else:
+			_call(t)
 		return
 	_base_markers()
 	_landing_spot(t)
@@ -171,6 +175,51 @@ func _call(t: float) -> void:
 		var line := "아웃!" if c.out else "세이프!"
 		var alpha := clampf((c.time + CALL_SHOWN - t) / 0.3, 0.0, 1.0)
 		shout(Vector2(0.0, view.y * 0.42), line, 72, Color(UiTheme.RED if c.out else UiTheme.GREEN, alpha), HORIZONTAL_ALIGNMENT_CENTER, view.x)
+
+
+## The call on a close play shown slowly (PlayHighlight CLOSE_PLAY), as the moment it is: large
+## across the middle of the picture (the user, 2026-12-02: "on a close play, out or safe big in
+## the middle with an effect, unlike the others") — a flash as it is made, a band opening across
+## the screen in the call's colour, the word slammed down from larger, "SAFE" or "OUT" under it.
+func _close_call(t: float, h: PlayHighlight) -> void:
+	# A steal's close call is shown again after the play: marked as the replay it is.
+	if scene._replaying:
+		var tag := Rect2(Vector2(view.x - 196.0, 92.0), Vector2(160.0, 40.0))
+		panel(tag)
+		text(tag.position + Vector2(0.0, 28.0), "다시 보기", 20, UiTheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 700)
+	var call: PlayCall = null
+	for c: PlayCall in scene._play.calls:
+		if c.base == h.base and (call == null or absf(c.margin) < absf(call.margin)):
+			call = c
+	if call == null or t < call.time:
+		return
+	# Seconds as seen: the play runs at the highlight's pace through the call.
+	var seen := (t - call.time) / maxf(h.pace, 0.05)
+	var gone := clampf((h.until + 0.25 - t) / 0.25, 0.0, 1.0)
+	var colour := UiTheme.RED if call.out else UiTheme.GREEN
+	var hit := clampf(seen / 0.14, 0.0, 1.0)
+	# (Above the play: the close camera has the bag in the lower part of the picture.)
+	var middle := Vector2(view.x * 0.5, view.y * 0.33)
+	# The flash.
+	if seen < 0.18:
+		draw_rect(Rect2(Vector2.ZERO, view), Color(1.0, 1.0, 1.0, 0.32 * (1.0 - seen / 0.18)))
+	# The band, opening from a line.
+	var half := lerpf(6.0, 112.0, ease(hit, 0.4))
+	draw_rect(Rect2(Vector2(0.0, middle.y - half), Vector2(view.x, half * 2.0)), Color(0.02, 0.02, 0.04, 0.62 * gone))
+	for edge: float in [-half, half - 5.0]:
+		draw_rect(Rect2(Vector2(0.0, middle.y + edge), Vector2(view.x, 5.0)), Color(colour, 0.95 * gone))
+	# Streaks across the band, out from the middle.
+	var reach := view.x * 0.5 * ease(clampf(seen / 0.35, 0.0, 1.0), 0.3)
+	for i: int in 6:
+		var y := middle.y - half * 0.7 + half * 1.4 * (i + 0.5) / 6.0
+		var w := reach * (0.55 + 0.45 * float((i * 37) % 10) / 10.0)
+		draw_rect(Rect2(Vector2(middle.x - w, y), Vector2(w * 2.0, 2.0)), Color(colour, 0.22 * gone))
+	# The word, from half as large again down to its size.
+	var grow := lerpf(1.55, 1.0, ease(hit, 0.35))
+	draw_set_transform(middle * k * (1.0 - grow), 0.0, Vector2(k * grow, k * grow))
+	shout(Vector2(0.0, middle.y + 52.0), "아웃!" if call.out else "세이프!", 150, Color(colour.lightened(0.15), gone), HORIZONTAL_ALIGNMENT_CENTER, view.x)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	figure(Vector2(0.0, middle.y + 98.0), "OUT" if call.out else "SAFE", 34, Color(1.0, 1.0, 1.0, 0.85 * gone * hit), HORIZONTAL_ALIGNMENT_CENTER, view.x, true)
 
 
 ## Bottom centre, until the fielder has the ball: where the throw can go and the gauge, or

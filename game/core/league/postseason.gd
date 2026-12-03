@@ -97,6 +97,7 @@ static func rules(regular: RuleSet) -> RuleSet:
 	r.innings = regular.innings
 	r.designated_hitter = regular.designated_hitter
 	r.extra_inning_limit = EXTRA_INNING_LIMIT
+	r.mercy = regular.mercy_postseason if not regular.mercy_postseason.is_empty() else regular.mercy
 	return r
 
 

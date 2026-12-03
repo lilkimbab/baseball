@@ -276,9 +276,13 @@ func _plan_steals(state: GameState) -> void:
 	for base: int in [2, 1]:
 		if not _can_steal(state, base):
 			continue
-		if controllers[state.batting()].wants_steal(state, base, steal_margin(state, base)):
+		if always_steal or controllers[state.batting()].wants_steal(state, base, steal_margin(state, base)):
 			_steal_plan[base] = rng.next_int(3)
 			return
+
+
+## A tool's switch: every runner who can steals (to see the plays at the bag).
+var always_steal := false
 
 
 func _can_steal(state: GameState, base: int) -> bool:

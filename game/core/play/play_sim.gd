@@ -12,6 +12,8 @@ const SAMPLE_DT := 1.0 / 30.0
 ## A runner rounding a base swings ROUND_OUT m wide of the line, ROUND_FROM m before it.
 const ROUND_FROM := 4.5
 const ROUND_OUT := 1.2
+## Past a bag he rounds, how far along the line to the next one (m) he is back on it.
+const ROUND_LEAVE := 3.5
 ## Seconds a runner takes to ease up after he is put out (shown after the play is over).
 const EASE_UP := 0.8
 ## A play on a lead runner is worth making when the ball should beat him by this much.
@@ -770,6 +772,16 @@ func _margin(r: PlayRunner, f: PlayFielder, at: Vector2, held: float, release: f
 	return _arrive(r, r.to) - (b.time + (0.0 if _is_force(r, r.to) else m.tag))
 
 
+## Where the man taking a throw at a base stands: on the bag, or for a tag at second or third
+## astride its back (away from the plate: RunningPlay.BEHIND_BAG), the runner sliding into its
+## front (the user, 2026-12-02: a runner slid into the legs of a man standing on the bag).
+static func _receiving_spot(base: int, tag_play: bool) -> Vector2:
+	var bag := base_xy(base)
+	if tag_play and (base == 2 or base == 3):
+		return bag + bag.normalized() * RunningPlay.BEHIND_BAG
+	return bag
+
+
 ## A force play: the next base for a runner the batter pushes on, or first for the batter.
 func _is_force(r: PlayRunner, base: int) -> bool:
 	return (r.forced and base == r.from + 1) or (r == _batter and base == 1)
@@ -787,7 +799,7 @@ func _play_on(r: PlayRunner, thrower: PlayFielder, from: Vector2, held: float, r
 		need += absf(rng.next_normal()) * m.long_throw_scatter * (b.distance - 40.0) / 40.0
 	var runner_at := _arrive(r, base)
 	var margin := runner_at - need
-	_throw_frames(thrower, from, release, b)
+	_throw_frames(thrower, from, release, b, not forced)
 	if not b.by_self:
 		var wild := m.bad_throw * _accuracy_factor(thrower) * (m.rushed_throw if absf(margin) < 0.3 else 1.0) * ctx.throw_wild
 		if rng.chance(wild):
@@ -795,7 +807,7 @@ func _play_on(r: PlayRunner, thrower: PlayFielder, from: Vector2, held: float, r
 			_error(thrower, true)
 			return false
 		_chain.append(str(b.receiver.number()))
-	_hold(b.receiver, b.time, base_xy(base))
+	_hold(b.receiver, b.time, _receiving_spot(base, not forced and not b.by_self))
 	var judged := margin + rng.next_normal() * m.bang_bang_sd
 	# The call comes as the play is made: a force out when the ball is held on the bag, a tag
 	# or a safe call when the runner gets there.
@@ -1180,9 +1192,9 @@ func _ball_frames(until: float) -> void:
 	out.timeline.add("ball", until, ctx.path.position_at(until))
 
 
-func _throw_frames(thrower: PlayFielder, from: Vector2, release: float, b: BallAt) -> void:
+func _throw_frames(thrower: PlayFielder, from: Vector2, release: float, b: BallAt, tag_play: bool = false) -> void:
 	var start := Vector3(from.x, from.y, 1.5)
-	var target := base_xy(b.base)
+	var target := _receiving_spot(b.base, tag_play and not b.by_self)
 	if b.by_self:
 		out.timeline.add("ball", b.time, Vector3(target.x, target.y, 1.0))
 		_fielder_run(thrower, b.time, Vector3(target.x, target.y, 0.0))
@@ -1235,6 +1247,16 @@ func _runner_frames(r: PlayRunner) -> void:
 			var swing := p - into * ROUND_FROM + outward * ROUND_OUT
 			out.timeline.add(key, lerpf(prev_time, when, 1.0 - share), Vector3(swing.x, swing.y, 0.0))
 		out.timeline.add(key, when, Vector3(p.x, p.y, 0.0))
+		if base < last and base < 4:
+			# And on past it he carries on a little the way he was going before he is on the
+			# line to the next: the corner a curve, not a right angle turned on the bag (the
+			# user, 2026-12-02: the home run's trot turned square at each base).
+			var next := base_xy(base + 1)
+			var ahead := (next - p).normalized()
+			var outward := (p - Vector2(0.0, Field.BASE_DISTANCE * sqrt(0.5))).normalized()
+			var next_when := _arrive(r, base + 1)
+			var leave := p + ahead * ROUND_LEAVE + outward * ROUND_OUT * 0.45
+			out.timeline.add(key, lerpf(when, next_when, ROUND_LEAVE / Field.BASE_DISTANCE), Vector3(leave.x, leave.y, 0.0))
 		prev = p
 		prev_time = when
 	_after_the_bag(r, key, last)

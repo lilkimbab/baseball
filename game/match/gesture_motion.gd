@@ -42,10 +42,28 @@ func has(name: StringName) -> bool:
 	return clips.has(name)
 
 
+## How much faster than recorded a gesture is played: the drills it was taken from are shown at
+## a teaching pace, slower than in a game (the user, 2026-12-02: "match them to the real game's
+## speed — they are demonstrations"). Measured against a game broadcast at 60 frames a second:
+## a slide from the drop to the bag about 0.45–0.55 s, a tag 0.15–0.3 s after the catch; a
+## runner's pivot and crossover off his lead about 0.3 s.
+const RATE := {&"slide_feet_first": 1.25, &"tag_bag": 2.3, &"steal_start": 1.45}
+
+
+static func rate_of(name: StringName) -> float:
+	return float(RATE.get(name, 1.0))
+
+
+## Seconds (as played) between two of a gesture's events.
+func seconds(name: StringName, from_event: StringName, to_event: StringName) -> float:
+	var clip := clips[name]
+	return (clip.event(to_event) - clip.event(from_event)) / rate_of(name)
+
+
 ## The gesture's frame `t` seconds after it starts (its "start" event; a held stance at any t,
 ## going back and forth through its recording so it never jumps back to the beginning).
 func frame(name: StringName, t: float) -> Dictionary[StringName, Vector3]:
 	var clip := clips[name]
 	if clip.kind == &"gesture_loop":
 		return clip.sample(pingpong(t, clip.duration))
-	return clip.sample(clip.event(&"start") + t)
+	return clip.sample(clip.event(&"start") + t * rate_of(name))

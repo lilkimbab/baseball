@@ -104,3 +104,22 @@ func test_back_from_the_finish_the_body_turns_instead_of_folding() -> void:
 		# The chest turns back the way the swing turned it (not round through facing the catcher).
 		var want := float(heading.call(done)) - motion.swing_turn * w
 		assert_lt(absf(angle_difference(float(heading.call(mid)), want)), 0.35, "turning back the swing's way at %.2f" % w)
+
+
+func test_every_recorded_swing_waits_in_his_set_not_walking_in() -> void:
+	# (The user, 2026-12-02: a batter waited for the pitch upright, his feet together and the bat
+	# on his shoulder — the first frame of a recording, before he was set.)
+	var checked := 0
+	for i: int in range(1, 21):
+		var form := StringName("b%02d" % i)
+		var clip := MotionLibrary.find(&"swing", form)
+		if clip == null:
+			continue
+		var motion := SwingMotion.new(clip)
+		var set_pose := clip.sample(motion.set_time)
+		var before := clip.sample(maxf(motion.stride - SwingMotion.SET_BEFORE_STRIDE, 0.0))
+		assert_lt(SwingMotion._knees(set_pose), maxf(SwingMotion._knees(before), 135.0) + 6.5, "%s: knees bent as in his set" % form)
+		assert_gt(SwingMotion._bat_rise(set_pose), minf(SwingMotion._bat_rise(before), 0.0) - 0.06, "%s: the bat up as in his set" % form)
+		checked += 1
+	if checked == 0:
+		pending("no recorded swings in content-local/")

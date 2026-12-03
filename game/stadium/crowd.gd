@@ -79,8 +79,13 @@ func _ready() -> void:
 			stages.append([spot, Vector3(home.x - spot.x, 0.0, home.z - spot.z).normalized()])
 	for i: int in park.seat_pos.size():
 		var zone := park.seat_zone[i]
-		# The busier zones fill first; a full house fills them all.
-		if not rng.chance(pow(clampf(fill, 0.0, 1.0), 1.0 / _zone_fill(zone)) * density):
+		# The busier zones fill first; a full house fills them all. Each block of seats (between
+		# its aisles, its tier) a little fuller or emptier than the next, and its back rows the
+		# last to fill: a crowd every seat of which was filled alike read as one band of
+		# repeated wallpaper (coach.md, 2026-12-02).
+		# (A sell-out is full everywhere.)
+		var block := lerpf(_block_fill(park.seat_az[i], park.seat_tier[i], park.seat_row[i]), 1.0, smoothstep(0.92, 1.0, fill))
+		if not rng.chance(pow(clampf(fill * block, 0.0, 1.0), 1.0 / _zone_fill(zone)) * density):
 			continue
 		if _under_stage(park.seat_pos[i], stages):
 			continue
@@ -156,6 +161,16 @@ static func vivid(colours: Array[Color]) -> Color:
 		if c.s * c.v > best.s * best.v:
 			best = c
 	return best
+
+
+## How full a block of seats is next to the rest (0.7 to 1.12): blocks of about nine degrees
+## round the park, each tier its own; and the rows from the front (the back third of a block a
+## little emptier).
+static func _block_fill(az: float, tier: int, row: int) -> float:
+	var block := int(floor(az / 9.0)) * 7 + tier * 131
+	var own := 0.7 + 0.42 * float(absi(hash(block)) % 1000) / 1000.0
+	var back := 1.0 - 0.12 * clampf((row - 10.0) / 12.0, 0.0, 1.0)
+	return own * back
 
 
 ## How full a zone is next to the park as a whole: the cheering sections and the seats behind
@@ -382,8 +397,12 @@ func beat() -> float:
 ## Moves the cheering on by `delta` seconds.
 func tick(delta: float) -> void:
 	_beat += delta * BEATS_PER_SECOND
+	# The air's colour far off, as the park is lit (day, dusk, night).
+	var env := get_world_3d().environment if is_inside_tree() and get_world_3d() != null else null
 	for m: ShaderMaterial in _materials:
 		m.set_shader_parameter("beat", _beat)
+		if env != null:
+			m.set_shader_parameter("haze", env.fog_light_color)
 
 
 func _push() -> void:

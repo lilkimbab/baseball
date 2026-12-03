@@ -6,7 +6,7 @@ extends RefCounted
 ## only a ball that really was crushed, only a chance that really was in doubt, and not one
 ## soon after another. Seen every inning they would be a chore.
 
-enum Kind { CONTACT, CHANCE }
+enum Kind { CONTACT, CHANCE, CLOSE_PLAY }
 
 ## A ball in the air that came down within this (m) of the fence was nearly out.
 const NEAR_FENCE := 4.0
@@ -29,6 +29,21 @@ const CONTACT_FREEZE := 0.22
 const CHANCE_BEFORE := 0.42
 const CHANCE_AFTER := 0.22
 const CHANCE_PACE := 0.22
+## A play at a base this close (s between the runner and the ball) is shown slowly from beside
+## the bag, the ball into the glove and the runner in — sliding, or running through first —
+## for the tension of the call (the user, 2026-12-02): play seconds before and after the call,
+## and how slowly. After a ball in play, so many must pass since the last before another.
+const CLOSE_CALL := 0.12
+## A steal's or a pickoff's tag is the whole play: slowed when it is this close (the user,
+## 2026-12-03: a runner thrown out at second, the ball into the glove, went by at full speed).
+const CLOSE_RUNNING := 0.3
+const CLOSE_BEFORE := 0.55
+const CLOSE_AFTER := 0.3
+const CLOSE_PACE := 0.3
+## A steal's close call replayed once the play is over: slow, but not so slow it drags (the
+## user, 2026-12-03: "too slow").
+const REPLAY_PACE := 0.35
+const CLOSE_REST := 2
 ## Seconds (of the play) over which time slows down and picks up again.
 const EASE := 0.07
 
@@ -39,9 +54,12 @@ var until := 0.0
 var pace := 1.0
 ## Real seconds the picture stands still when it starts (the contact).
 var freeze := 0.0
-## Field coordinates: what is looked at; the fielder's key ("F:CF") for a chance.
+## Field coordinates: what is looked at; the fielder's key ("F:CF") for a chance, the runner's
+## ("R:<id>") for a close play.
 var at := Vector3.ZERO
 var key := ""
+## A close play's base (1..4).
+var base := 0
 
 
 ## The ball was crushed: out of the park, or in the air to the foot of the fence.
@@ -85,6 +103,41 @@ static func of(play: PlayResult, exit_kmh: float, rested: int) -> Array[PlayHigh
 		h.key = "F:%s" % Position.code(play.hard_fielder)
 		found.append(h)
 	return found
+
+
+## The closest play at a base, shown slowly, if it was close enough (null otherwise). Not over
+## another highlight of the same play.
+static func close_play(play: PlayResult, others: Array[PlayHighlight] = [], within: float = CLOSE_CALL) -> PlayHighlight:
+	if play == null or play.foul:
+		return null
+	var best: PlayCall = null
+	for c: PlayCall in play.calls:
+		if c.base >= 1 and absf(c.margin) <= within and (best == null or absf(c.margin) < absf(best.margin)):
+			best = c
+	if best == null or best.time < CLOSE_BEFORE + 0.2:
+		return null
+	var h := PlayHighlight.new()
+	h.kind = Kind.CLOSE_PLAY
+	h.from = best.time - CLOSE_BEFORE
+	h.until = best.time + CLOSE_AFTER
+	h.pace = CLOSE_PACE
+	h.base = best.base
+	var bag := PlaySim.base_xy(best.base)
+	h.at = Vector3(bag.x, bag.y, 0.5)
+	# The runner the call is on: whose path is nearest the bag then.
+	var nearest := INF
+	for k: String in play.timeline.tracks:
+		if not k.begins_with("R:"):
+			continue
+		var at := play.timeline.position(k, best.time)
+		var d := Vector2(at.x, at.y).distance_to(bag)
+		if d < nearest:
+			nearest = d
+			h.key = k
+	for o: PlayHighlight in others:
+		if h.from < o.until + 0.3 and o.from < h.until + 0.3:
+			return null
+	return h
 
 
 ## How fast the play runs at `t` (1 its own speed): slow inside the span, easing in and out.

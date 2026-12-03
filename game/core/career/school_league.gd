@@ -82,7 +82,7 @@ static func season_for(c: CareerPlayer, school_id: String, year: int, seed_value
 	var n := teams.size()
 	var meetings := clampi(roundi(float(data().get("season_games", 14)) / maxf(n - 1, 1.0)), 2, 4)
 	var games := meetings * (n + n % 2 - 1)
-	var season := Season.create(teams, teams.size(), games, seed_value, RuleSet.kbo_2026(), LeagueEnvIO.load_default(), cat, LeagueEnvIO.load_overall(), ClubIO.load_default())
+	var season := Season.create(teams, teams.size(), games, seed_value, RuleSet.high_school(), LeagueEnvIO.load_default(), cat, LeagueEnvIO.load_overall(), ClubIO.load_default())
 	season.season_year = year
 	season.school = true
 	var his: Team = season.teams[school_id]

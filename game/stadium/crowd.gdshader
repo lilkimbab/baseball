@@ -29,6 +29,8 @@ uniform vec2 card = vec2(1.0, 2.0);
 uniform float beat = 0.0;
 // Each zone's state: 0 seated, 1 standing, 2 cheering with arms up, 3 seated clapping.
 uniform float zone_state[8];
+// The air's colour far off (set by the park's lighting for the time of day).
+uniform vec3 haze : source_color = vec3(0.62, 0.66, 0.72);
 
 // The pictures of a person, in the atlas's order.
 const int SEATED = 0;
@@ -52,6 +54,8 @@ varying flat vec2 v_cell;
 varying flat float v_flip;
 varying vec3 v_tint;
 varying float v_dyed;
+// Each person's own light: how brightly his place is lit and how much colour his clothes have.
+varying float v_own;
 
 void vertex() {
 	int zone = int(INSTANCE_CUSTOM.y + 0.5);
@@ -140,6 +144,7 @@ void vertex() {
 	v_flip = person >= fans ? 0.0 : step(0.5, fract(phase * 7.77 + INSTANCE_CUSTOM.w * 3.1));
 	v_tint = COLOR.rgb;
 	v_dyed = INSTANCE_CUSTOM.z;
+	v_own = fract(INSTANCE_CUSTOM.w * 91.7 + INSTANCE_CUSTOM.x * 7.3);
 
 	// The card about its foot: turned toward the eye (most of the way; it keeps a little
 	// of facing the field), each person his own height.
@@ -172,6 +177,15 @@ void fragment() {
 	vec3 colour = mix(c.rgb, dyed, m);
 	// Down among the seats and the people in front it is darker than up by the head.
 	colour *= mix(0.62, 1.0, smoothstep(0.0, 0.55, 1.0 - UV.y));
+	// Not every shirt fresh and every face lit alike: a little darker or lighter each, the
+	// clothes' colour muted toward grey, more so with distance; and far off the air between
+	// greys the stands (all of them full-bright and full-colour, they read as wallpaper:
+	// coach.md, 2026-12-02).
+	float far = smoothstep(40.0, 160.0, length(VERTEX));
+	float grey = dot(colour, vec3(0.3, 0.59, 0.11));
+	colour = mix(vec3(grey), colour, mix(0.92, 0.8, far) + 0.12 * (v_own - 0.5));
+	colour *= 0.74 + 0.3 * v_own;
+	colour = mix(colour, haze * 0.8, far * 0.07);
 	ALBEDO = colour;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;

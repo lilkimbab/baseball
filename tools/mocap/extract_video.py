@@ -3,10 +3,12 @@ fielding, throwing, sliding, catching and umpiring motion that no free motion-ca
 has (the user, 2026-12-01: "take all the key poses out and use real motion").
 
     python tools/mocap/extract_video.py detect <video> <out.npz> [--start s] [--end s] [--pick x,y]
+        [--crop x0,y0,x1,y1] [--upscale k] [--repeat grey]
     python tools/mocap/extract_video.py sheet <video> <out.png> [--count 24] [--start s] [--end s]
     python tools/mocap/extract_video.py overlay <video> <in.npz> <out.png> [--count 24]
-    python tools/mocap/extract_video.py build <in.npz> <out.json> --slow 4 [--name n] [--kind fielding]
+    python tools/mocap/extract_video.py build <in.npz> <out.json> --slow 4 [--kind fielding]
         [--side R] [--mirror] [--events catch=12.3,release=14.0] [--face 12.3] [--trim 11.5,15.2]
+        [--ground-all] [--side-view]
 
 detect runs MediaPipe's pose landmarker (the heavy model in .tools/models) over the frames
 from --start to --end (seconds of the video) and keeps one person: the one nearest --pick (x,y
@@ -87,11 +89,14 @@ def detect(args):
             break
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         # How much the picture changed from the last frame: slow motion made by showing each
-        # frame several times repeats them unchanged.
-        grey = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        # frame several times repeats them unchanged. (Within the crop: a small figure before a
+        # still background changed the whole frame too little, and every frame of a run but a
+        # few was taken for a repeat, 2026-12-03.)
+        h_img, w_img = bgr.shape[:2]
+        grey = cv2.cvtColor(bgr[int(crop[1] * h_img):int(crop[3] * h_img), int(crop[0] * w_img):int(crop[2] * w_img)], cv2.COLOR_BGR2GRAY).astype(np.float32)
         change.append(float(np.abs(grey - last_grey).mean()) if last_grey is not None else 1e9)
         last_grey = grey
-        if change[-1] < REPEAT and image_pts:
+        if change[-1] < args.repeat and image_pts:
             image_pts.append(image_pts[-1])
             world_pts.append(world_pts[-1])
             seen.append(seen[-1])
@@ -127,7 +132,7 @@ def detect(args):
         where = (image_pts[-1][L_HIP, :2] + image_pts[-1][R_HIP, :2]) * 0.5
     landmarker.close()
     np.savez(args.out, image=np.array(image_pts), world=np.array(world_pts), seen=np.array(seen),
-             times=np.array(times), change=np.array(change), fps=fps, size=np.array([cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)]))
+             times=np.array(times), change=np.array(change), repeat=args.repeat, fps=fps, size=np.array([cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT)]))
     print("extract_video: %d frames, %d with the player, %.2f-%.2f s" % (len(seen), sum(seen), times[0], times[-1]))
 
 
@@ -271,6 +276,24 @@ def _resample(track, at):
 def build(args):
     data = np.load(args.npz)
     world, times, fps_video = data["world"], data["times"], float(data["fps"])
+    if args.side_view:
+        # Seen from the side, the picture itself has his forward and up right: the landmarks
+        # on the picture (about the hips, in pixels; scaled to the legs below) for those two,
+        # the model's depth only across him. (The depth the model guesses for a man on the
+        # ground had a slide's lead foot half a metre in the air, where the picture has it
+        # on the ground: 2026-12-02.)
+        image = data["image"]
+        width, height = [float(v) for v in data["size"]]
+        px = image[..., :2] * np.array([width, height])
+        hips_px = (px[:, L_HIP] + px[:, R_HIP]) * 0.5
+        # Pixels to metres by the trunk (hips to shoulders), which a side view shows whole:
+        # the depth stays in the model's metres, so the two must agree.
+        trunk_px = np.linalg.norm((px[:, L_SHOULDER] + px[:, R_SHOULDER]) * 0.5 - hips_px, axis=1)
+        trunk_m = np.linalg.norm((world[:, L_SHOULDER] + world[:, R_SHOULDER]) * 0.5 - (world[:, L_HIP] + world[:, R_HIP]) * 0.5, axis=1)
+        metres = float(np.nanmedian(trunk_m) / max(float(np.nanmedian(trunk_px)), 1e-6))
+        world = world.copy()
+        world[..., 0] = (px[..., 0] - hips_px[:, None, 0]) * metres
+        world[..., 1] = (px[..., 1] - hips_px[:, None, 1]) * metres
     # Arms and legs found with little confidence (blurred in a fast throw, hidden behind the
     # body) are dropped and drawn between the frames either side.
     seen = data["image"][..., 2]
@@ -287,7 +310,8 @@ def build(args):
     # A landmark found with confidence in fewer than two frames is kept as found.
     world = np.where(np.isnan(world), raw, world)
     # Only the frames that are new pictures (slow motion repeats each one several times).
-    fresh = data["change"] >= REPEAT if "change" in data and not args.every_frame else np.ones(len(times), bool)
+    repeat = float(data["repeat"]) if "repeat" in data else REPEAT
+    fresh = data["change"] >= repeat if "change" in data and not args.every_frame else np.ones(len(times), bool)
     fresh[0] = True
     world, times = world[fresh], times[fresh]
     if args.trim:
@@ -348,9 +372,24 @@ def build(args):
     if args.ground_all:
         # Lying (a slide, a dive): whatever of him is lowest is on the ground, a wrist's or knee's
         # width above it (the landmarks are inside the body).
-        ground = np.minimum(ground, pts[:, :, 1].min(axis=1) - 0.04)
+        # (Not the arms: a hand put down behind him, nearer the camera, sits lower in the
+        # picture than the ground under him, and lifted the whole slide off it.)
+        body = [j for j in range(33) if j < 13 or j > 22]
+        ground = np.minimum(ground, pts[:, body, 1].min(axis=1) - 0.04)
+    if args.seat > 0.0:
+        # Sitting on the ground (a slide): the model puts the hips of a man down on one hip a
+        # good way above the leg folded under him, and the whole of him floated; once his hips
+        # are as low as a man's sitting, they are on the ground at `seat`, and no leg goes
+        # into it (2026-12-02).
+        hips_y = (pts[:, L_HIP, 1] + pts[:, R_HIP, 1]) * 0.5
+        up = hips_y - ground
+        down = np.clip((0.62 - up) / 0.15, 0.0, 1.0)
+        ground = ground + np.maximum(up - args.seat, 0.0) * down
     ground = _smooth(ground, 0.03 / real)
     pts[..., 1] -= ground[:, None]
+    if args.seat > 0.0:
+        legs = [L_KNEE, R_KNEE, L_ANKLE, R_ANKLE, L_HEEL, R_HEEL, L_TOE, R_TOE]
+        pts[:, legs, 1] = np.maximum(pts[:, legs, 1], 0.04)
     for s in feet:
         low[s] = low[s] - ground
 
@@ -423,6 +462,9 @@ def main():
     d.add_argument("--crop", default="0,0,1,1")
     d.add_argument("--rotate", type=int, default=0, choices=[0, 90, -90])
     d.add_argument("--upscale", type=float, default=1.0)
+    # Below this mean grey change a frame is taken for a repeat (0: every frame is a new one,
+    # for smooth slow motion of a small figure, whose frames all change little).
+    d.add_argument("--repeat", type=float, default=REPEAT)
     sh = sub.add_parser("sheet")
     sh.add_argument("video")
     sh.add_argument("out")
@@ -444,6 +486,10 @@ def main():
     # frames differ by less than REPEAT).
     b.add_argument("--every-frame", action="store_true")
     b.add_argument("--ground-all", action="store_true")
+    # Forward and up from the picture (a side view), not the model's guess of depth.
+    b.add_argument("--side-view", action="store_true")
+    # Down on his seat (a slide): the hips this high (m) once he is sitting.
+    b.add_argument("--seat", type=float, default=0.0)
     b.add_argument("--kind", default="fielding")
     b.add_argument("--side", default="R")
     b.add_argument("--source", default="video")

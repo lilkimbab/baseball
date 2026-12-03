@@ -84,6 +84,11 @@ func _hero(c: CareerPlayer, team: Team, bat: BattingLine, pitch: PitchingLine, m
 		marks.add_child(UiKit.badge("명예의 전당", Color(0.62, 0.95, 1.0)))
 	if c.number_retired:
 		marks.add_child(UiKit.badge("등번호 %d 영구결번" % c.player.number, Color(0.93, 0.33, 0.3), false))
+	# Where it began: the club he signed with and how — his draft pick, a developmental contract —
+	# beside how it ended (coach.md: the start and the end of one man read together).
+	var start := _entry_line(c)
+	if start != "":
+		words.add_child(UiKit.label(start, 16, Color(1.0, 1.0, 1.0, 0.85), 600))
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(gap)
@@ -248,6 +253,20 @@ func _honour_card(icon_name: String, name: String, count: int, years: String, co
 	when.custom_minimum_size.x = 100.0
 	words.add_child(when)
 	return well
+
+
+## "입단 · KIO 벵갈스 · 2027 KBO 신인 드래프트 2라운드 3순위", or the club alone for a career
+## begun in the pros.
+func _entry_line(c: CareerPlayer) -> String:
+	var club := ""
+	var cs := CareerSession.career_season
+	if c.entry_club != "" and cs != null and cs.season.teams.has(c.entry_club):
+		club = (cs.season.teams[c.entry_club] as Team).name
+	elif not c.seasons.is_empty():
+		club = str((c.seasons[0] as Array)[1])
+	if club == "":
+		return ""
+	return "입단 · %s%s" % [club, (" · " + c.drafted) if c.drafted != "" else ""]
 
 
 func _team_named(cs: CareerSeason, name: String) -> Team:

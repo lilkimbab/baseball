@@ -540,22 +540,74 @@ func _build_bullpens() -> void:
 			_build_plate(plate, -facing + PI)
 
 
-## The batter's eye: a dark, plain face behind centre field, so the hitter sees the pitch
-## against something that does not move.
+## The batter's eye: a dark face behind centre field, so the hitter sees the pitch against
+## something that does not move — planted, as most are, a deep green hedge, matte, under a
+## capping rail, its panels framed by posts (a flat black sheet read as a hole in the park:
+## coach.md, 2026-12-02).
 func _build_batters_eye() -> void:
+	var top := _eye_height()
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var frame := SurfaceTool.new()
+	frame.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const STEPS := 10
+	const CAP := 0.45
 	for i: int in STEPS:
 		var az0 := -EYE_HALF_DEG + 2.0 * EYE_HALF_DEG * i / STEPS
 		var az1 := -EYE_HALF_DEG + 2.0 * EYE_HALF_DEG * (i + 1) / STEPS
 		var r0 := fence.distance_at(az0) + def.outfield_setback + 0.5
 		var r1 := fence.distance_at(az1) + def.outfield_setback + 0.5
-		_quad(tool, Field.to_world(at_az(az0, r0)), Field.to_world(at_az(az1, r1)), Field.to_world(at_az(az1, r1, EYE_HEIGHT)), Field.to_world(at_az(az0, r0, EYE_HEIGHT)))
+		_quad(tool, Field.to_world(at_az(az0, r0)), Field.to_world(at_az(az1, r1)), Field.to_world(at_az(az1, r1, top - CAP)), Field.to_world(at_az(az0, r0, top - CAP)))
+		# The capping rail, a little proud of the hedge, and its top.
+		var c0 := Field.to_world(at_az(az0, r0 - 0.25, top - CAP))
+		var c1 := Field.to_world(at_az(az1, r1 - 0.25, top - CAP))
+		_quad(frame, c0, c1, Field.to_world(at_az(az1, r1 - 0.25, top)), Field.to_world(at_az(az0, r0 - 0.25, top)))
+		_quad(frame, Field.to_world(at_az(az0, r0 - 0.25, top)), Field.to_world(at_az(az1, r1 - 0.25, top)), Field.to_world(at_az(az1, r1 + 0.1, top)), Field.to_world(at_az(az0, r0 + 0.1, top)))
+		# A post between panels (every other step, and at both ends).
+		if i % 2 == 0 or i == STEPS - 1:
+			var az := az0 if i % 2 == 0 else az1
+			var r := r0 if i % 2 == 0 else r1
+			var side := Field.to_world(at_az(az + 0.12, r, 0.0)) - Field.to_world(at_az(az - 0.12, r, 0.0))
+			var foot := Field.to_world(at_az(az, r - 0.2, 0.0))
+			var head := Field.to_world(at_az(az, r - 0.2, top - CAP))
+			_quad(frame, foot - side, foot + side, head + side, head - side)
 	tool.generate_normals()
-	var eye := _material(Color(0.03, 0.06, 0.05), 0.98)
+	frame.generate_normals()
+	var eye := _material(Color(0.34, 0.42, 0.34), 1.0)
+	SurfaceLibrary.dress(eye, "forest", 5.0, 1.4, true)
+	eye.albedo_color = Color(0.2, 0.27, 0.2)
+	eye.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	eye.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_node(tool.commit(), eye, "BattersEye")
+	var rail := _material(Color(0.07, 0.08, 0.09), 0.55)
+	rail.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_node(frame.commit(), rail, "BattersEyeFrame")
+
+
+## How high the batter's eye stands (m): level with the tops of the stands either side of it, a
+## little over, within limits (at its old fixed 14 m it towered over low outfield stands like a
+## grey box against the sky: coach.md, 2026-12-02); with no stands there, its old height.
+func _eye_height() -> float:
+	var highest := 0.0
+	for side: float in [-1.0, 1.0]:
+		highest = maxf(highest, _stand_top(side * (EYE_HALF_DEG + 2.0)))
+	return clampf(highest + 1.0, 6.0, EYE_HEIGHT) if highest > 0.0 else EYE_HEIGHT
+
+
+## The height of the top of the stands at an azimuth (m above the field), 0 with none there.
+func _stand_top(az: float) -> float:
+	for section: Dictionary in def.stands:
+		if not in_span(az, float(section["from_az"]), float(section["to_az"])):
+			continue
+		var rows: Array = section.get("rows", [20])
+		var rakes: Array = section.get("rake_deg", [24])
+		var height := 2.2 if _is_fair(az) else LOWER_LIP
+		for tier: int in rows.size():
+			if tier == 1:
+				height += 4.5
+			height += int(rows[tier]) * ROW_DEPTH * tan(deg_to_rad(float(rakes[mini(tier, rakes.size() - 1)])))
+		return height
+	return 0.0
 
 
 # --- Stands ---
@@ -634,7 +686,8 @@ func _build_stands() -> void:
 				var berm := str(section.get("kind", "seats")) == "berm"
 				for row: int in n:
 					var shade := 0.97 + 0.03 * float(row % 2)
-					var c := Color(0.42, 0.42, 0.44) if aisle else (def.seat_color * shade)
+					# (Weathered concrete: at 0.42 the aisles read as white stripes down the stands.)
+					var c := Color(0.27, 0.27, 0.285) if aisle else (def.seat_color * shade)
 					if berm:
 						# A grass bank to sit on: no seats, no aisles.
 						c = Color(0.2, 0.42, 0.16) * shade
@@ -1027,6 +1080,22 @@ func _build_ads() -> void:
 		var az0 := reach + (360.0 - 2.0 * reach) * i / STEPS
 		var az1 := reach + (360.0 - 2.0 * reach) * (i + 1) / STEPS
 		_ad_quad(_rim(az0, -0.03, 0.15), _rim(az1, -0.03, 0.15), 0.95)
+	# Along the outfield wall's padding, as in the KBO's parks (the wall had been one plain band:
+	# coach.md, 2026-12-02): boards across its face, clear of the batter's eye, the distance
+	# figures and the corners by the poles.
+	const WALL_STEPS := 120
+	for i: int in WALL_STEPS:
+		var az0 := -45.0 + 90.0 * i / WALL_STEPS
+		var az1 := -45.0 + 90.0 * (i + 1) / WALL_STEPS
+		var mid := (az0 + az1) * 0.5
+		if absf(mid) < EYE_HALF_DEG + 1.0 or absf(mid) > 43.0 or absf(absf(mid) - 22.5) < 2.2:
+			_ads_along += at_az(az0, fence.distance_at(az0)).distance_to(at_az(az1, fence.distance_at(az1)))
+			continue
+		var low := 0.3
+		var high := minf(fence.height_at(az0), fence.height_at(az1)) - 0.35
+		if high - low < 0.8:
+			continue
+		_ad_quad(Field.to_world(at_az(az0, fence.distance_at(az0) - 0.03, low)), Field.to_world(at_az(az1, fence.distance_at(az1) - 0.03, low)), minf(high - low, 1.6))
 	var strip := SubViewport.new()
 	strip.size = Vector2i(AD_SLOTS * 384, 96)
 	strip.render_target_update_mode = SubViewport.UPDATE_ONCE

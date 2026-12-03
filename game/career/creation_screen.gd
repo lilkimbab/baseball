@@ -47,6 +47,50 @@ func build() -> void:
 	for t: Team in _clubs:
 		if t.id == team_id:
 			team = t
+	# Where his career starts, chosen first, across the top (coach.md: the two ways in — a high
+	# school's last year and the draft, or a pro club's second team — had been a small choice
+	# beside his looks).
+	var paths := UiKit.hbox(14)
+	content.add_child(paths)
+	for spec_path: Array in [["school", "고교 3학년", "고교리그 · 신인 드래프트 · 지명 구단 입단", "graduation-cap"],
+			["pro", "프로 2군", "드래프트 없이 고른 구단의 퓨처스리그에서 시작", "baseball"]]:
+		var kind := str(spec_path[0])
+		var on := start_kind == kind
+		var card := Button.new()
+		card.focus_mode = Control.FOCUS_NONE
+		card.toggle_mode = true
+		card.button_pressed = on
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.custom_minimum_size = Vector2(0.0, 76.0)
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(tint, 0.2) if on else Color(1.0, 1.0, 1.0, 0.07 if state.begins_with("hover") else 0.04)
+			box.border_width_left = 5 if on else 1
+			box.border_color = tint if on else Color(1.0, 1.0, 1.0, 0.15)
+			if state == "focus":
+				box.bg_color = Color(0, 0, 0, 0)
+				box.set_border_width_all(0)
+			card.add_theme_stylebox_override(state, box)
+		card.pressed.connect(func() -> void:
+			start_kind = kind
+			refresh())
+		var line := UiKit.hbox(14)
+		line.set_anchors_preset(Control.PRESET_FULL_RECT)
+		line.offset_left = 22.0
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(line)
+		var mark := UiKit.icon(str(spec_path[3]), 30.0, tint if on else UiTheme.DIM)
+		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(mark)
+		var words := UiKit.vbox(0)
+		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(words)
+		words.add_child(UiKit.heading(str(spec_path[1]), 26, Color.WHITE if on else UiTheme.INK))
+		words.add_child(UiKit.label(str(spec_path[2]), 15, UiTheme.DIM, 500))
+		for n: Node in line.find_children("*", "Control", true, false):
+			(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		paths.add_child(card)
+	content.add_child(UiKit.spacer(0.0, 6.0))
 	var columns := UiKit.hbox(20)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(columns)
@@ -127,10 +171,9 @@ func build() -> void:
 	if strengths != "":
 		who.body.add_child(UiKit.label("강점: %s (성장 비용 20%% 할인)" % strengths, 16, UiTheme.DIM, 500))
 
-	var where := panel("출발", "graduation-cap", columns, 540.0, "START")
-	choices("시작", ["school", "pro"], ["고교 3학년", "바로 프로 입단"], start_kind, func(v: String) -> void: start_kind = v, where.body)
+	var where := panel("학교 선택" if start_kind == "school" else "구단 선택", "graduation-cap" if start_kind == "school" else "baseball", columns, 540.0, "START")
 	if start_kind == "school":
-		where.body.add_child(UiKit.label("고교리그 (주말리그 · 왕중왕전) → 신인 드래프트 → 지명 구단 입단  ·  구단 선택 불가", 15, UiTheme.DIM, 500))
+		where.body.add_child(UiKit.label("주말리그 · 왕중왕전 → 신인 드래프트 → 지명 구단 입단  ·  구단 선택 불가", 15, UiTheme.DIM, 500))
 		var regions: Array = SchoolLeague.data().get("leagues", [])
 		choices("권역", regions, regions, region, func(v: String) -> void:
 			region = v
@@ -149,7 +192,7 @@ func build() -> void:
 			refresh())
 		where.body.add_child(schools)
 	else:
-		where.body.add_child(UiKit.label("드래프트 없이 선택한 구단의 2군 (퓨처스리그)에서 시작", 15, UiTheme.DIM, 500))
+		where.body.add_child(UiKit.label("고른 구단의 2군 (퓨처스리그)에서 시작", 15, UiTheme.DIM, 500))
 		var table := DataTable.new()
 		table.row_height = 36.0
 		table.set_columns([["구단", 380.0, 0]])

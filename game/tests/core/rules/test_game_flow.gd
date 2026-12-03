@@ -385,3 +385,48 @@ func test_a_runner_cut_off_by_the_third_out_is_still_left_on_base() -> void:
 	assert_true(out.half_over)
 	assert_eq(out.left_on_base, 2, "the batter and the runner from first")
 	assert_eq(out.scored.size(), 0)
+
+
+func test_the_kbo_has_no_mercy_rule_and_a_high_school_does() -> void:
+	# (The user, 2026-12-02: games called by the margin, as the rules have it.)
+	var pro := F.game()
+	for i: int in 7:
+		F.three_outs(pro)
+		pro.score[0] = 15
+		F.three_outs(pro)
+	assert_false(pro.over, "15-0 after seven: the KBO plays on")
+	var school := F.game(RuleSet.high_school())
+	for i: int in 6:
+		F.three_outs(school)
+		F.three_outs(school)
+	school.score[0] = 7
+	F.three_outs(school)
+	assert_false(school.over, "the home side still bats in the seventh")
+	F.three_outs(school)
+	assert_true(school.over, "seven runs after seven innings: called")
+	assert_true(school.called)
+	assert_eq(school.winner, GameState.AWAY)
+	assert_eq(school.inning, 7)
+
+
+func test_a_tournament_game_is_called_at_ten_after_five_and_the_home_side_ends_it_at_once() -> void:
+	var rules := Postseason.rules(RuleSet.high_school())
+	var s := F.game(rules)
+	for i: int in 4:
+		F.three_outs(s)
+		F.three_outs(s)
+	s.score[1] = 9
+	F.three_outs(s)
+	assert_false(s.over, "nine runs after the top of the fifth")
+	# The home side's tenth run in the bottom of the fifth ends it then and there.
+	F.put_runners(s, [3])
+	_apply(s, F.pa(PaResult.Kind.SINGLE, [F.move(3, 4), F.move(0, 1)]))
+	assert_true(s.over)
+	assert_true(s.called)
+	assert_eq(s.winner, GameState.HOME)
+	var weekend := F.game(RuleSet.high_school())
+	for i: int in 5:
+		F.three_outs(weekend)
+		weekend.score[1] = 12
+		F.three_outs(weekend)
+	assert_false(weekend.over, "a weekend league game is not called after five")

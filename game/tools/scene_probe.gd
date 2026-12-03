@@ -1,13 +1,13 @@
 extends SceneTree
 ## Plays a game with the person at bat and photographs one thing closely, for checking it:
 ##
-##   ./dev tool-win scene_probe build/probe/trot --what trot [--hbp] [--mine]
+##   ./dev tool-win scene_probe build/probe/trot --what trot [--hbp] [--mine] [--shot n]
 ##       the walk to first after four balls (the bat is left on the shoulder until one comes):
 ##       a frame every quarter second of the scene and of the dissolve after it; with --hbp
 ##       the first one is shown as a pitch that hit him.
-##   ./dev tool-win scene_probe build/probe/hr --what hr
-##       the person bats, swinging hard at strikes, until a home run: frames every 0.4 s of its
-##       trot (the close camera beside him, the fist at home).
+##   ./dev tool-win scene_probe build/probe/hr --what hr [--every 0.4]
+##       the person bats, swinging hard at strikes, until a home run: frames every 0.4 s (or as
+##       given) of its trot (the close camera beside him, the fist at home).
 ##   ./dev tool-win scene_probe build/probe/stage --what stage
 ##       the broadcast's look at the cheering stages (home, then away: the cheerleaders and
 ##       the fans behind them) and at the scoreboard introducing the batter: a frame every
@@ -37,6 +37,8 @@ var _last_state := -1
 
 func _initialize() -> void:
 	_args = CmdArgs.parse(OS.get_cmdline_user_args())
+	# --shot n: the walk to first in that shot of MatchScene.TROT_SHOTS.
+	MatchScene.trot_shot_only = int(str(_args.get("shot", "-1")))
 	HudCanvas.style = StringName(str(_args.get("hud-style", String(HudCanvas.style))))
 	_prefix = _args.get("out", _prefix)
 	_what = str(_args.get("what", "trot"))
@@ -184,7 +186,7 @@ func _hr_frames(delta: float) -> bool:
 	if _scene.hr_trot_on():
 		Engine.time_scale = 1.0
 		_clock += delta
-		if _clock >= 0.4 or _shots == 0:
+		if _clock >= float(str(_args.get("every", "0.4"))) or _shots == 0:
 			_clock = 0.0
 			_due.append("%02d" % _shots)
 			_shots += 1

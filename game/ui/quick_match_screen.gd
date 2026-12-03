@@ -20,6 +20,10 @@ static var pending := false
 static var roster := ""
 
 var _clubs: Array[Team] = []
+## The side whose list of clubs is open ("원정", "홈" or none): the others show the match-up —
+## the club's starting pitcher large in its uniform (coach.md: the grids of emblems always open
+## left the men who would play small).
+static var _changing := ""
 var _strengths: Dictionary[String, Array] = {}
 
 
@@ -29,6 +33,8 @@ func setup() -> void:
 	heading_icon = "baseball"
 	vantage = &"outfield"
 	dock_id = "quick"
+	# (Each visit opens on the match-up.)
+	_changing = ""
 
 
 func build() -> void:
@@ -133,7 +139,8 @@ func _build_options(parent: Control) -> void:
 
 
 ## One side: a band in the club's colours with its emblem, name and strength, its best hitter
-## standing in the uniform; its strengths as bars; the clubs to switch to as a grid of emblems.
+## standing in the uniform; its strengths as bars; then its starting pitcher large in the
+## uniform and a button to change the club — or, while changing, the clubs as a grid of emblems.
 func _club_panel(parent: Control, label: String, current: int, pick: Callable) -> void:
 	var team := _clubs[current]
 	var p := GlassPanel.make("", "", 0.0, team.primary.lightened(0.25), "")
@@ -168,11 +175,42 @@ func _club_panel(parent: Control, label: String, current: int, pick: Callable) -
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bars.add_child(bar)
 	p.body.add_child(UiKit.rule())
+	if _changing != label:
+		var starter := team.starter_ahead(0)
+		if starter != null:
+			var who := UiKit.hbox(10)
+			p.body.add_child(who)
+			who.add_child(UiKit.caption("선발 투수"))
+			var name := UiKit.heading(starter.name, 24)
+			name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			who.add_child(name)
+			var big := PlayerStage.make(0.0, 0.0)
+			big.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			big.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			big.custom_minimum_size.y = 220.0
+			big.show_player(starter, team, label == "홈")
+			p.body.add_child(big)
+		else:
+			p.body.add_child(UiKit.spacer(0.0, 0.0, true))
+		var change := UiKit.button("팀 변경", func() -> void:
+			_changing = label
+			refresh(), "arrows-left-right")
+		p.body.add_child(change)
+		return
+	var head := UiKit.hbox(8)
+	p.body.add_child(head)
+	var title := UiKit.caption("구단 선택")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(UiKit.button("닫기", func() -> void:
+		_changing = ""
+		refresh(), "x"))
 	var scroll := UiKit.scroll()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.body.add_child(scroll)
 	scroll.add_child(UiKit.emblem_grid(_clubs, current, func(i: int) -> void:
 		pick.call(i)
+		_changing = ""
 		refresh(), 5, 46.0))
 
 

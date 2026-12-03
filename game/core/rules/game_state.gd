@@ -52,6 +52,8 @@ var count_pitcher_id := ""
 ## Balls and strikes when the pitcher was replaced during the count.
 var count_at_relief := Vector2i(-1, -1)
 var over := false
+## Ended early by the margin (RuleSet.mercy): 콜드게임.
+var called := false
 ## 0 visitors won, 1 home won, -1 a tie. Meaningful once over.
 var winner := -1
 
