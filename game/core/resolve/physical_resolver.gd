@@ -259,7 +259,7 @@ func _pickoff(state: GameState) -> GameEvent:
 	var runner := state.batting_team().player(lead.player_id)
 	var speed := runner.batting.speed if runner != null else 50.0
 	var hold := pitcher.pitching.hold if pitcher != null and pitcher.pitching != null else 50.0
-	if rng.chance(env.value("pickoff") * exp(0.2 * (hold - 50.0) / 15.0 + 0.15 * (speed - 50.0) / 15.0)):
+	if always_pickoff or rng.chance(env.value("pickoff") * exp(0.2 * (hold - 50.0) / 15.0 + 0.15 * (speed - 50.0) / 15.0)):
 		var m := RunnerMove.out_at_base(1, 1, RunnerMove.OutKind.TAG)
 		var e := GameEvent.running(GameEvent.Kind.PICKOFF, [m] as Array[RunnerMove])
 		e.fielders = "1-3"
@@ -283,6 +283,8 @@ func _plan_steals(state: GameState) -> void:
 
 ## A tool's switch: every runner who can steals (to see the plays at the bag).
 var always_steal := false
+## A tool's switch: a runner alone on first is picked off (to see the play at first).
+var always_pickoff := false
 
 
 func _can_steal(state: GameState, base: int) -> bool:

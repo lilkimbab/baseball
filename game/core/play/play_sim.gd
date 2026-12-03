@@ -20,8 +20,9 @@ const EASE_UP := 0.8
 const SURE_MARGIN := 0.15
 ## Balls fielded farther out than this are outfield plays, even by an infielder.
 const INFIELD_PLAY_DISTANCE := 50.0
-## Jogging speed round the bases on a home run (m/s).
-const JOG := 6.5
+## Jogging speed round the bases on a home run (m/s): a trot of about 22 s, the major
+## leagues' usual.
+const JOG := 5.0
 ## Seconds a runner takes to see that a ball in the air will fall in for a hit.
 const HIT_READ := 0.9
 ## A runner shuffling in his secondary lead at contact is this much ahead of a standing start.
@@ -1005,6 +1006,9 @@ static func _direction_of(p: Vector3) -> int:
 func _arrive(r: PlayRunner, base: int) -> float:
 	if base <= r.from:
 		return r.start
+	# A home run's trot: at a jog (he was drawn at full speed, scoring at the jog's time).
+	if out.result == PaResult.Kind.HOME_RUN:
+		return r.start + Field.BASE_DISTANCE * (base - r.from) / JOG
 	if r.from == 0:
 		return r.start + m.batter_to_base(r.speed, r.bats_left, base)
 	var slide := m.slide_gain if base > 1 else 0.0

@@ -46,7 +46,15 @@ const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
 var _throw_down := false
 var _game_cam := false
+var _review := false
+var _review_clock := 0.0
+var _review_n := 0
+var _review_play := 0
+var _review_was := false
+const REVIEW_EVERY := 0.25
 var _leads_shots := false
+var _tags := false
+var _pickoffs := false
 var _lead_pitch := 0
 var _game_frames := 0
 const GAME_CAM_FRAMES := 230
@@ -95,9 +103,25 @@ func _initialize() -> void:
 	# and from the first-base side through his throw (MatchScene._throw_down).
 	_throw_down = args.has("throw-down")
 	_game_cam = args.has("game-cam")
+	# --review: the player at bat (swings scripted), every play from its first tick to its last
+	# as the game shows it, a frame every REVIEW_EVERY s, each play's frames numbered on their
+	# own (to see whether each scene is the one meant, start to end).
+	_review = args.has("review")
+	if _review:
+		_highlight = true
 	# --leads: the runner on first through a pitch, every 0.1 s from the pitcher's stride to
 	# the ball at the plate, from the infield side (MatchScene._recorded_shuffle).
 	_leads_shots = args.has("leads")
+	# --tags: each tag in the plays (at every base), from beside the tag spot, every 0.15 s
+	# from just before the catch to after the tag; --pickoffs: a runner alone on first is
+	# picked off (with --running, the pickoffs and steals only).
+	_tags = args.has("tags")
+	_pickoffs = args.has("pickoffs")
+	# --throwovers: a throw-over to first before every pitch it may come before (no steals).
+	if args.has("throwovers"):
+		MatchScene.throw_over_always = true
+	if _tags:
+		_moves = true
 	# --steal-margin s: every steal shown is decided by s seconds (safe), to see one so close.
 	if args.has("steal-margin"):
 		MatchScene.steal_margin_only = float(str(args["steal-margin"]))
@@ -177,7 +201,7 @@ func _process(_delta: float) -> bool:
 		return true
 	if _leads_shots:
 		return _lead_shots()
-	if _game_cam:
+	if _game_cam and not MatchScene.throw_over_always:
 		_scene.resolver.always_steal = true
 	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
 	# game shows it (the cuts in and out of the play included).
@@ -243,6 +267,8 @@ func _process(_delta: float) -> bool:
 		Engine.time_scale = 1.0 if playing else 8.0
 	if _close_play or _throw_down:
 		_scene.resolver.always_steal = true
+	if _pickoffs:
+		_scene.resolver.always_pickoff = true
 	if _close_play:
 		var h := _scene.highlight()
 		if h != null and h.kind == PlayHighlight.Kind.CLOSE_PLAY and _frames % 3 == 0:
@@ -309,6 +335,9 @@ func _close_up(playing: bool) -> void:
 	if _throw_down:
 		_close_up_throw_down(t)
 		return
+	if _tags:
+		_close_up_tags(t)
+		return
 	for key: String in _scene._moves.by_key:
 		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
 			for step: float in (BURST if _burst else ([0.0] as Array[float])):
@@ -327,6 +356,34 @@ func _close_up(playing: bool) -> void:
 					_close.make_current()
 					_shoot(tag)
 					return
+
+
+## Each tag: from TAG_SHOTS before the tag to after it, from beside the tag spot, square to the
+## way the ball comes in.
+const TAG_SHOTS: Array[float] = [-0.45, -0.3, -0.15, 0.0, 0.15, 0.35]
+
+
+func _close_up_tags(t: float) -> void:
+	for key: String in _scene._moves.by_key:
+		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
+			if m.kind != PlayMoves.Kind.TAG:
+				continue
+			for i: int in TAG_SHOTS.size():
+				var at: float = m.time + TAG_SHOTS[i]
+				var tag := "%d_tag_%s_%.1f_%d" % [_seen, key.replace(":", ""), m.time, i]
+				if t < at or t > at + 0.1 or _shot_moves.has(tag):
+					continue
+				_shot_moves[tag] = true
+				var spot := Vector2(m.at.x, m.at.y)
+				var from := spot.normalized() if spot.length() > 1.0 else Vector2(0.0, 1.0)
+				var side := Vector2(-from.y, from.x)
+				if side.dot(Vector2(0.0, 20.0) - spot) < 0.0:
+					side = -side
+				var eye := spot + side * 4.5 - from * 1.5
+				_close.look_at_from_position(Field.to_world(Vector3(eye.x, eye.y, 1.3)), Field.to_world(Vector3(spot.x, spot.y, 0.6)))
+				_close.make_current()
+				_shoot(tag)
+				return
 
 
 ## The runner on first through each pitch's secondary lead, until three pitches are taken.
@@ -619,6 +676,23 @@ func _highlight_shots() -> bool:
 	# (At its own speed while a pitch is on its way, so that a play is seen from its first
 	# tick: the highlights are forced before anything of it is shown.)
 	Engine.time_scale = 1.0 if h != null or _scene.state == DuelScene.State.LIVE else 6.0
+	if _review:
+		Engine.time_scale = 1.0 if playing or _scene.state == DuelScene.State.LIVE or _scene.broadcast.current != null else 6.0
+		var showing := _scene._play_time >= 0.0 and _scene._play != null
+		if showing:
+			if not _review_was:
+				_review_n = 0
+				_review_clock = REVIEW_EVERY
+			_review_clock += 1.0 / 60.0
+			if _review_clock >= REVIEW_EVERY:
+				_review_clock = 0.0
+				_shoot("r%02d_%03d" % [_review_play, _review_n])
+				_review_n += 1
+		elif _review_was:
+			print("match_shots: review play %d: %s, %d frames" % [_review_play, _scene.last_text, _review_n])
+			_review_play += 1
+		_review_was = showing
+		return _review_play >= _plays and _due.is_empty()
 	if h != null:
 		var kind: String = PlayHighlight.Kind.keys()[h.kind]
 		var t := _scene._play_time

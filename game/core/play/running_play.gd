@@ -79,35 +79,62 @@ static func steal(base: int, runner_id: String, safe: bool, margin: float, cover
 	return play
 
 
+## Where the first baseman holding a runner on stands (m): in front of the bag (toward the
+## plate) and inside it (on the fair side).
+const HOLD_IN_FRONT := 0.5
+const HOLD_INSIDE := 0.25
+## Where a runner going back to first stands when he gets there (m past the middle of the
+## bag, on the side he came from).
+const BACK_OF_BAG := 0.35
+
 ## How far behind the bag (m, away from the plate) the man covering it on a steal stands.
 const BEHIND_BAG := 0.55
 
 
 ## A pickoff at first: the pitcher throws over, the runner dives back and is tagged.
-static func pickoff(runner_id: String, first_from: Vector2, motion: MotionModel) -> PlayResult:
+## `out` false: a throw-over he beats back by `margin` s (most are: the user, 2026-12-03,
+## "a pickoff is hardly ever an out").
+static func pickoff(runner_id: String, first_from: Vector2, motion: MotionModel, out: bool = true, margin: float = 0.1) -> PlayResult:
 	var play := PlayResult.new()
 	var tl := play.timeline
 	var bag := PlaySim.base_xy(1)
-	var target := Vector3(bag.x, bag.y, 1.0)
 	var hand := Vector3(0.6, Field.RUBBER_Y - 0.3, 1.6)
+	# Thrown to the first baseman's glove, held out toward the mound in front of him (thrown at
+	# the middle of the bag, behind him, the glove reached back for it).
+	var home := -bag.normalized()
+	var fair := Vector2(-bag.normalized().y, bag.normalized().x)
+	if fair.dot(PlaySim.base_xy(2) - bag) < 0.0:
+		fair = -fair
+	var holder := bag + home * HOLD_IN_FRONT + fair * HOLD_INSIDE
+	var glove := holder + (Vector2(hand.x, hand.y) - holder).normalized() * 0.55
+	var target := Vector3(glove.x, glove.y, 1.05)
 	var arrive := LEAD_IN + motion.throw_time(Vector2(hand.x, hand.y).distance_to(bag), motion.throw_speed(Position.Kind.P, 50.0))
 	tl.add("ball", 0.0, hand)
 	tl.add("ball", LEAD_IN, hand)
 	tl.add("ball", arrive, target)
 	tl.add_throw(LEAD_IN, hand, arrive, target)
 	_stay(tl, "F:P", Vector2(0.0, Field.RUBBER_Y), arrive)
+	# Holding him on: at the front corner of the bag on the fair side, his right foot against
+	# it, facing the pitcher (stood on the middle of the bag, the runner came back into him:
+	# the user, 2026-12-03).
+	var hold := holder
 	tl.add("F:1B", 0.0, Vector3(first_from.x, first_from.y, 0.0))
-	tl.add("F:1B", maxf(arrive - 0.2, 0.1), Vector3(bag.x, bag.y, 0.0))
-	# Back to the bag he left, a little too late.
+	tl.add("F:1B", maxf(arrive - 0.2, 0.1), Vector3(hold.x, hold.y, 0.0))
+	# Back to the bag he left: a little too late, or in time by `margin`.
 	var need := arrive + motion.tag
 	var lead := bag + (PlaySim.base_xy(2) - bag).normalized() * motion.leads[0]
 	var key := "R:%s" % runner_id
+	var back := need + (0.1 if out else -absf(margin))
+	# To the back corner of the bag, on the outfield side, away from the tag (the first baseman
+	# is at its front corner toward the infield; back on the side toward second, they stood
+	# inside each other).
+	var touch := bag + bag.normalized() * BACK_OF_BAG + (lead - bag).normalized() * 0.1
 	tl.add(key, 0.0, Vector3(lead.x, lead.y, 0.0))
-	tl.add(key, LEAD_IN - 0.1, Vector3(lead.x, lead.y, 0.0))
-	tl.add(key, need + 0.1, Vector3(bag.x, bag.y, 0.0))
+	tl.add(key, minf(LEAD_IN - 0.1, back - 0.4), Vector3(lead.x, lead.y, 0.0))
+	tl.add(key, back, Vector3(touch.x, touch.y, 0.0))
 	tl.add("ball", need, Vector3(bag.x + 0.3, bag.y + 0.3, 0.3))
-	play.calls.append(PlayCall.make(need, 1, true, 0.1, true))
-	play.fielders = "1-3"
+	play.calls.append(PlayCall.make(need, 1, out, 0.1 if out else absf(margin), true))
+	play.fielders = "1-3" if out else ""
 	tl.duration = need + 0.4
 	return play
 

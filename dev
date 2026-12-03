@@ -36,7 +36,9 @@ start_voice() {
 }
 
 quiet_window_on() {
-  printf '[display]\n\nwindow/size/no_focus=true\n' > "$GAME/override.cfg"
+  # No focus, and moved off the screen once it is up (game/tools/tool_window.gd): Windows puts
+  # a window started off-screen back in the screen's corner, over whatever the person plays.
+  printf '[display]\n\nwindow/size/no_focus=true\n\n[autoload]\n\nToolWindow="*res://tools/tool_window.gd"\n' > "$GAME/override.cfg"
   ( sleep 8; rm -f "$GAME/override.cfg" ) >/dev/null 2>&1 &
 }
 

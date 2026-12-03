@@ -22,6 +22,11 @@ func _draw_hud() -> void:
 	begin()
 	var t := scene._play_time
 	var tl := scene._play.timeline
+	# A home run's trot can be skipped.
+	if scene.hr_trot_on():
+		var line := Rect2(Vector2(view.x - 230.0, view.y - BottomBar.HEIGHT - 58.0), Vector2(200.0, 40.0))
+		panel(line)
+		keycaps(line.position + Vector2(0.0, 26.0), "Space 건너뛰기", line.size.x, 16)
 	var h := scene.highlight()
 	if h != null:
 		if h.kind == PlayHighlight.Kind.CLOSE_PLAY:

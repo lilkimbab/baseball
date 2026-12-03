@@ -937,6 +937,12 @@ func signal_call(u: Puppet, kind: StringName, t: float = 0.0) -> void:
 		u.ease_from_shown(SIGNAL_EASE)
 		_signalling[u] = doing
 	var lib := GestureMotion.shared()
+	# Standing easy (a ball out of the park): the end of the recorded out call, arms down.
+	if kind == &"stand" and lib != null and lib.has(&"umpire_out"):
+		var rest := lib.clips[&"umpire_out"]
+		u.apply_joints(rest.sample(rest.duration), rest)
+		u.ease_step(_frame_time)
+		return
 	var name := StringName("umpire_" + String(RECORDED_SIGNAL.get(doing, doing)))
 	if lib != null and lib.has(name):
 		# (Each at his own place in the stance: four officials swaying as one looked wound up.)

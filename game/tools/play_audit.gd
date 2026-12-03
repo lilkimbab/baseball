@@ -76,6 +76,7 @@ var _glide := {}
 
 ## --steals: every runner who can steals, and the running plays are looked at too.
 var _steals := false
+var _trot_cuts_seen := 0
 
 
 func _initialize() -> void:
@@ -85,6 +86,10 @@ func _initialize() -> void:
 	_field = args.has("field")
 	_force = args.has("force")
 	_steals = args.has("steals")
+	# --throwovers: a throw-over before every pitch it may come before (looked at with --steals).
+	if args.has("throwovers"):
+		MatchScene.throw_over_always = true
+		_steals = true
 	Settings.manual_fielding = _field
 	Settings.highlights = true
 	_scene = (load("res://match/match.tscn") as PackedScene).instantiate() as MatchScene
@@ -285,13 +290,21 @@ func _look() -> void:
 	# pitch.)
 	var shot := _scene._running_bag_shot()
 	var steal_cut := not shot.is_empty() and t >= float(shot["caught"]) and t - step < float(shot["caught"]) + 0.02
-	if _camera_last.is_finite() and close == _was_close and trot == _was_trot and not steal_cut:
+	# (A home run's trot cuts between its pieces, and into its finish.)
+	var plan := _scene._finish_plan()
+	var finish_cut := not plan.is_empty() and t >= float(plan["home"]) - MatchScene.FINISH_SHOWN_BEFORE and t - step < float(plan["home"]) - MatchScene.FINISH_SHOWN_BEFORE + 0.02
+	var trot_cut := _scene.trot_cuts != _trot_cuts_seen
+	_trot_cuts_seen = _scene.trot_cuts
+	if _camera_last.is_finite() and close == _was_close and trot == _was_trot and not steal_cut and not trot_cut and not finish_cut:
 		var swung := cam.global_position.distance_to(_camera_last)
 		if swung > CAMERA_JUMP:
 			_note("camera", "t=%.2f moved %.1f m" % [t, swung])
 	_camera_last = cam.global_position
 	# (A close-up is on the fielder: the ball may go by out of it.)
-	if not close and not trot and not cam.is_position_in_frustum(Field.to_world(ball)) and t < _scene._play.timeline.duration:
+	# (A ball high in the air may go out of the top of the picture: the camera keeps where it
+	# comes down and the man going for it, and the ball is marked at the edge.)
+	var above := ball.z > MatchScene.FLY_LOOK_UP and cam.unproject_position(Field.to_world(ball)).y < 0.0
+	if not close and not trot and not above and not cam.is_position_in_frustum(Field.to_world(ball)) and t < _scene._play.timeline.duration:
 		_lost += step
 		if _lost > LOST_TIME and not _lost_noted:
 			_lost_noted = true

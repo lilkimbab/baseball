@@ -23,6 +23,8 @@ const SNAP_WITHIN := 32.0
 const CROW_HOP_BEYOND := 35.0
 ## A runner who slides into a base he was this near (m) at the start is diving back to it.
 const BACK_TO := 6.0
+## A runner going back to the bag he left dives only when it is this close (s).
+const DIVE_BACK_WITHIN := 0.15
 const STEP := 0.04
 ## Seconds after contact before anyone can field the ball.
 const LEAVES_BAT := 0.2
@@ -137,6 +139,11 @@ static func read(tl: PlayTimeline, calls: Array[PlayCall], batted: bool = true) 
 			if absf(c.margin) > CLOSE or (c.base == 1 and start.length() < 3.0):
 				continue
 			var base := PlaySim.base_xy(c.base)
+			# Back to the bag he led off (a pickoff): on his feet, a quick step or two and a foot
+			# on it, unless it is tight; then he dives (the user, 2026-12-03: "run back in, or
+			# slide when it is urgent").
+			if start.distance_to(base) < BACK_TO and absf(c.margin) > DIVE_BACK_WITHIN:
+				continue
 			var when := c.time - 2.0
 			while when <= c.time + 1.5:
 				var at := tl.position(key, when)

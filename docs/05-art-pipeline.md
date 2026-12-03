@@ -295,7 +295,7 @@ flowchart TD
 
 **수비는 영상에서 뽑은 동작으로 한다**(2026-12-01). `tools/mocap/extract_video.py`가 슬로모션 수비 연습 영상에서 MediaPipe 포즈(heavy 모델, CPU)로 관절을 찾아 관절 클립을 만든다(`content-local/animations/fielding/`, 원본 영상은 `content-local/raw/video/`에만 둔다). 같은 프레임을 여러 번 보여 주는 슬로모션은 반복된 프레임을 걸러 실제 시간으로 되돌리고(`--slow`), 인식이 흐린 팔다리(신뢰도 0.3 미만, 빠른 송구 팔)는 버리고 앞뒤 사이를 잇는다. 뼈 길이는 하나로 맞추고, 낮은 발을 바닥에 두고, 디딘 발이 미끄러지지 않게 몸이 간 거리(`Root`)를 구한다. 확인은 `./dev tool-win clip_shots`(클립을 게임 모델로 촬영)와 `match_shots --pickups`(경기 중 장면).
 - 깊이(카메라 쪽 앞뒤)는 MediaPipe의 추정이라 틀리기 쉽다. 옆에서 찍은 영상은 `--side-view`(앞뒤·위아래를 화면에서, 슬라이딩처럼 앉으면 `--seat`), 앞에서 찍은 영상은 `--front-view`(좌우·위아래를 화면에서, 각 뼈의 깊이는 그 뼈 길이가 남기는 만큼, 축척은 뼈마다 화면에 가장 길게 보인 순간으로: 리드 자세가 허리만 숙이고 다리가 펴진 채 머리를 떨군 모양으로 나왔다, 2026-12-03). 3/4 각도는 기본(3D)이 낫다. 작은 인물이 고정 배경 앞에서 부드러운 슬로모션으로 움직이면 프레임 차이가 작아 반복 프레임으로 잘못 걸러지므로 `detect --repeat 0`(차이는 `--crop` 안에서만 잰다)
-- 영상에서 뽑은 동작(2026-12-03): 포수 2루 송구 `catcher_throw`(실제 속도 옆모습, 포구~송구 0.79초를 플레이의 송구 준비 시간에 맞춤), 도루 스타트 `steal_start`, 2차 리드 `runner_shuffle`(앞모습, 옆걸음 거리를 `MotionModel.secondary_lead`에 맞춤), 태그 `tag_first`·`tag_bag`·`tag_home`(루마다)
+- 영상에서 뽑은 동작(2026-12-03): 포수 2루 송구 `catcher_throw`(실제 속도 옆모습, 포구~송구 0.79초를 플레이의 송구 준비 시간에 맞춤), 도루 스타트 `steal_start`, 2차 리드 `runner_shuffle`(앞모습, 옆걸음 거리를 `MotionModel.secondary_lead`에 맞춤), 태그 `tag_first`·`tag_bag`·`tag_home`(루마다; 홈은 무릎 꿇는 태그, 인식이 미트를 발로 잘못 잡은 구간은 `--gap`으로 빼고 잇는다), 가슴 높이 포구 `catch_chest`(직선타·가슴 높이 뜬공·베이스에서 받는 송구, 글러브를 공으로 끌어 맞추되 0.45 m까지). CMU 141(`high_five_walk`, `stand_wait`, 조깅 141_02·141_03은 움직임 매칭 자료에)
 
 
 | 동작 | 녹화 | 쓰는 때 |

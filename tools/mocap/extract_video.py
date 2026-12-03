@@ -350,6 +350,14 @@ def build(args):
         for ankle, ends in ((L_ANKLE, (L_HEEL, L_TOE)), (R_ANKLE, (R_HEEL, R_TOE)), (L_WRIST, (L_PINKY, L_INDEX, 21)), (R_WRIST, (R_PINKY, R_INDEX, 22))):
             for e in ends:
                 world[:, e, 2] = world[:, ankle, 2] + (guess[:, e, 2] - guess[:, ankle, 2])
+    # Spans the landmarker got wrong (--gap a,b;c,d: seconds of the video) are left out and
+    # drawn between the frames either side (a catcher going down to a knee had his mitt taken
+    # for his foot for half a second, and kicked his leg up, 2026-12-03).
+    if args.gap:
+        world = world.copy()
+        for span in args.gap.split(";"):
+            a, b = [float(v) for v in span.split(",")]
+            world[(times >= a) & (times <= b)] = np.nan
     # Arms and legs found with little confidence (blurred in a fast throw, hidden behind the
     # body) are dropped and drawn between the frames either side.
     seen = data["image"][..., 2]
@@ -548,6 +556,7 @@ def main():
     # Forward and up from the picture (a side view), not the model's guess of depth.
     b.add_argument("--side-view", action="store_true")
     b.add_argument("--front-view", action="store_true")
+    b.add_argument("--gap", default="")
     # Down on his seat (a slide): the hips this high (m) once he is sitting.
     b.add_argument("--seat", type=float, default=0.0)
     b.add_argument("--kind", default="fielding")
