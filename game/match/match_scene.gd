@@ -279,6 +279,8 @@ var _moves: PlayMoves
 ## the creep and the secondary lead the last poses were.
 var _stands: Dictionary[Position.Kind, Vector2] = {}
 var _leads: Array[Vector2] = []
+## Where the secondary lead was when the cast was last posed (_shuffle_time).
+var _cast_shuffle := -1.0
 var _cast_k := -1.0
 var _cast_lead := -1.0
 var _pending: Array[GameEvent] = []
@@ -1093,18 +1095,27 @@ func _close_running_play() -> void:
 	_close = false
 	# Into the play with a cut (the camera swept over from where the pitch was shown).
 	_cut = true
-	_replaying = false
-	_bag_replay = null
+	_release_from.clear()
 	_take_loaded = false
 	_take_relaxed = false
-	# Played at its own speed; a close one is then shown again slowly from beside the bag, as
-	# other games and broadcasts replay it (the user, 2026-12-03: slowed from the pitch on, and
-	# too slow).
+	# Played at its own speed, as other games show a steal; a close tag slows for a moment
+	# in the same picture, the call drawn large (the user, 2026-12-03: slowed from the pitch
+	# on and too slow; then a replay after the play was one scene twice).
 	if Settings.highlights:
-		_bag_replay = PlayHighlight.close_play(_play, [], PlayHighlight.CLOSE_RUNNING)
-		if _bag_replay != null:
-			_bag_replay.pace = PlayHighlight.REPLAY_PACE
-			_bag_replay.from = maxf(_bag_replay.from, 0.0)
+		var close := PlayHighlight.close_play(_play, [], PlayHighlight.CLOSE_RUNNING)
+		if close != null:
+			var call := close.from + PlayHighlight.CLOSE_BEFORE
+			close.from = call - TAG_SLOW_BEFORE
+			close.until = call + TAG_SLOW_AFTER
+			close.pace = TAG_SLOW_PACE
+			_highlights.append(close)
+
+
+## A steal's close tag in the live play: slowed from this long (play seconds) before the call
+## to this long after, at this pace.
+const TAG_SLOW_BEFORE := 0.25
+const TAG_SLOW_AFTER := 0.35
+const TAG_SLOW_PACE := 0.4
 
 
 ## The player's team is in the field / at bat in this play.
@@ -1923,16 +1934,7 @@ func step(delta: float) -> void:
 		_tick_choice(delta)
 		state_time = 0.0
 		banner_time = maxf(banner_time - delta, 0.0)
-		if _bag_replay != null and not _replaying and _play_time >= _play.timeline.duration + BAG_REPLAY_GAP:
-			# The close call again, slowly, from beside the bag (its highlight: the camera, the
-			# pace and the call drawn large).
-			_replaying = true
-			_highlights = [_bag_replay]
-			_play_time = maxf(_bag_replay.from - BAG_REPLAY_LEAD, 0.0)
-			_cut = true
-			return
-		var tail := BAG_REPLAY_TAIL if _replaying else PLAY_TAIL
-		if _play_time >= (_bag_replay.until if _replaying else _play.timeline.duration) + tail:
+		if _play_time >= _play.timeline.duration + PLAY_TAIL:
 			_end_play()
 		return
 	super.step(delta)
@@ -1945,8 +1947,7 @@ func _end_play() -> void:
 	_manual = null
 	_highlights.clear()
 	_pace = 1.0
-	_replaying = false
-	_bag_replay = null
+	_release_from.clear()
 	_dropped_bat.visible = false
 	_running = false
 	_running_pitch = false
@@ -2533,11 +2534,13 @@ func _pose_cast() -> void:
 	var release := release_time()
 	var k := smoothstep(release - CREEP_LEAD, release, _pitch_clock)
 	var lead := clampf((_pitch_clock - release) / SHUFFLE_TIME, 0.0, float(SHUFFLES))
+	var shuffled := _shuffle_time(release)
 	var stealing := not is_nan(_steal_jump)
-	if absf(k - _cast_k) < 0.02 and absf(lead - _cast_lead) < 0.02 and not stealing:
+	if absf(k - _cast_k) < 0.02 and absf(lead - _cast_lead) < 0.02 and absf(shuffled - _cast_shuffle) < 0.01 and not stealing:
 		return
 	_cast_k = k
 	_cast_lead = lead
+	_cast_shuffle = shuffled
 	for kind: Position.Kind in _stands:
 		var f := fielders[kind]
 		var p := _stands[kind]
@@ -2572,6 +2575,8 @@ func _pose_cast() -> void:
 				r.ease_from_shown(STEAL_START_EASE if doing == &"steal_run" else POSE_EASE)
 				_doing[r] = doing
 			continue
+		if _recorded_shuffle(r, i, toward, shuffled):
+			continue
 		var at := _leads[i] + toward * (SHUFFLE * lead)
 		r.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 		var side := signf(r.to_local(r.position + Field.to_world(Vector3(toward.x, toward.y, 0.0)) - Field.to_world(Vector3.ZERO)).x)
@@ -2581,6 +2586,52 @@ func _pose_cast() -> void:
 			r.apply(PuppetClips.shuffle(step, SHUFFLE, side))
 		else:
 			_lead_stance(r)
+
+
+## The runners' secondary lead, recorded from video (GestureMotion runner_shuffle: from his
+## lead stance a step out with the near foot, the other drawn to it, a step out again and set,
+## hands out), in place of the key-pose shuffle: begun so he is set as the pitch reaches the
+## plate. Seconds into it (as played), −1 before it starts or without the recording.
+func _shuffle_time(release: float) -> float:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"runner_shuffle"):
+		return -1.0
+	var start := release + RunningPlay.PITCH_FLIGHT - lib.seconds(&"runner_shuffle", &"start", &"set")
+	return _pitch_clock - start if _pitch_clock >= start else -1.0
+
+
+## Poses runner i in his secondary lead `dt` s in (his lead stance before it), square to the
+## base path with it going off to his right, carried as far along it as the plays have him at
+## contact (MotionModel.secondary_lead: the recording's own 0.7 m a little stretched, so he
+## does not jump on when the ball is hit). False without the recording.
+func _recorded_shuffle(r: Puppet, i: int, toward: Vector2, dt: float) -> bool:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"runner_shuffle"):
+		return false
+	r.rotation.y = _yaw_toward(Vector2.ZERO, toward.rotated(PI / 2.0))
+	r.frame_time = _frame_time
+	# Eased from his stance into the shuffle and back for the next pitch (two recordings: he
+	# jumped from the one to the other). The frame's ease step follows, for everyone.
+	var doing := &"lead" if dt < 0.0 else &"shuffle"
+	var was: StringName = _doing.get(r, &"")
+	_doing[r] = doing
+	if dt < 0.0:
+		r.position = Field.to_world(Vector3(_leads[i].x, _leads[i].y, 0.0))
+		_lead_stance(r)
+		if was != doing:
+			r.ease_from_shown(POSE_EASE * 2.0)
+		return true
+	var clip := lib.clips[&"runner_shuffle"]
+	var frame := lib.frame(&"runner_shuffle", dt)
+	var from: float = clip.sample(clip.event(&"start")).get(&"Root", Vector3.ZERO).x
+	var whole: float = clip.sample(clip.duration).get(&"Root", Vector3.ZERO).x - from
+	var went := clampf((float(frame.get(&"Root", Vector3.ZERO).x) - from) / maxf(whole, 0.05), 0.0, 1.0)
+	var at := _leads[i] + toward * (resolver.motion.secondary_lead * went)
+	r.position = Field.to_world(Vector3(at.x, at.y, 0.0))
+	r.apply_joints(frame, clip)
+	if was != doing:
+		r.ease_from_shown(POSE_EASE)
+	return true
 
 
 ## A runner off his base, set: recorded from video (GestureMotion runner_lead: feet wide, knees
@@ -2637,6 +2688,7 @@ func _place_cast() -> void:
 		_stands[kind] = p
 	_cast_k = 0.0
 	_cast_lead = 0.0
+	_cast_shuffle = -1.0
 	_leads.clear()
 	pitcher.position = Field.to_world(Vector3(0.0, Field.RUBBER_Y - (0.06 if pitch_motion != null else 0.0), Field.MOUND_HEIGHT))
 	pitcher.rotation.y = PI
@@ -3107,6 +3159,12 @@ func shown_ball(t: float) -> Vector3:
 		var thrown := _throw_down_ball(t)
 		if thrown.is_finite():
 			return thrown
+		# A steal's pitch: in the pitcher's hand until he lets it go, then out of it.
+		if _running_pitch and _play.calls[0].base != 1 and t < RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT:
+			var held := Field.to_field(pitcher.global_transform * pitcher.ball_spot(_throwing_hand))
+			if t < RunningPlay.STEAL_LEAD_IN:
+				return held
+			return _from_the_hand(RunningPlay.STEAL_LEAD_IN, RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT, held, t)
 		# Otherwise as in any play: in the glove of whoever took it (the man covering the bag
 		# holds it through the tag; it hung over the bag, the user 2026-12-03).
 	# Who has the ball: the last fielder to take it, until he lets it go. It is in his glove,
@@ -3128,10 +3186,12 @@ func shown_ball(t: float) -> Vector3:
 	# The next throw after he took it (from the play's own throws: who is shown throwing it
 	# is a guess, PlayMoves._nearest).
 	var release := INF
+	var arrive := INF
 	var from := Vector3.ZERO
 	for th: PackedVector4Array in _play.timeline.throws:
 		if th[0].x >= since - 0.001 and th[0].x < release:
 			release = th[0].x
+			arrive = th[1].x
 			from = Vector3(th[0].y, th[0].z, th[0].w)
 	var p: Puppet = fielders[Position.from_code(holder.substr(2))]
 	var at := Field.to_field(p.global_position)
@@ -3151,7 +3211,7 @@ func shown_ball(t: float) -> Vector3:
 		return flying
 	# Just let go: out of the hand onto the throw's line.
 	var hand := Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
-	return hand.lerp(flying, smoothstep(release, release + THROW_JOINS, t))
+	return _from_the_hand(release, arrive, hand, t)
 
 
 ## Through a recorded throw-down (_throw_down) the ball is in the catcher's mitt and then his
@@ -3161,12 +3221,36 @@ func _throw_down_ball(t: float) -> Vector3:
 	if fit.is_empty():
 		return Vector3(NAN, NAN, NAN)
 	var m: PlayMoves.Moment = fit["m"]
-	if t < float(fit["caught"]) or t > m.time + THROW_JOINS:
+	var arrive := _throw_arrives(m.time)
+	if t < float(fit["caught"]) or t > arrive:
 		return Vector3(NAN, NAN, NAN)
 	if t < float(fit["hand"]):
 		return Field.to_field(catcher.global_transform * catcher.glove_pocket())
 	var hand := Field.to_field(catcher.global_transform * catcher.ball_spot(&"RightHand"))
-	return hand if t < m.time else hand.lerp(_ball_at(_play.timeline, t), smoothstep(m.time, m.time + THROW_JOINS, t))
+	return hand if t < m.time else _from_the_hand(m.time, arrive, hand, t)
+
+
+## When the play's throw let go at `release` gets there (play seconds; the release itself if
+## there is none).
+func _throw_arrives(release: float) -> float:
+	for th: PackedVector4Array in _play.timeline.throws:
+		if absf(th[0].x - release) < 0.001:
+			return th[1].x
+	return release
+
+
+## The ball just let go: out of the hand where it was at the release (the play's throw starts
+## from a set point, a metre and two from the recorded hand: the ball jumped there), joining
+## the throw's own line by the time it gets there.
+var _release_from: Dictionary = {}
+
+
+func _from_the_hand(release: float, arrive: float, hand: Vector3, t: float) -> Vector3:
+	var line := _ball_at(_play.timeline, t)
+	if not _release_from.has(release):
+		_release_from[release] = hand - _ball_at(_play.timeline, release)
+	var off: Vector3 = _release_from[release]
+	return line + off * (1.0 - smoothstep(release, maxf(arrive, release + 0.05), t))
 
 
 ## Seconds before a release the ball is in the throwing hand, and after it until it is on the
@@ -3303,7 +3387,12 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	# On a steal the pitcher delivers and the catcher waits in his crouch for the pitch.
 	if _running_pitch and key == "F:P" and t < RunningPlay.STEAL_LEAD_IN + 0.4 and _play.calls[0].base != 1:
 		p.rotation.y = PI
-		p.apply(PuppetClips.pitch(t - RunningPlay.STEAL_LEAD_IN + PuppetClips.PITCH_RELEASE))
+		# His own recorded delivery, as in every other pitch (it was the key poses here).
+		if pitch_motion != null:
+			p.frame_time = _frame_time
+			p.apply_joints(pitch_motion.frame(t - RunningPlay.STEAL_LEAD_IN + release_time()), pitch_motion.clip)
+		else:
+			p.apply(PuppetClips.pitch(t - RunningPlay.STEAL_LEAD_IN + PuppetClips.PITCH_RELEASE))
 		return &"steal_pitch"
 	if _running_pitch and key == "F:C" and t < RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT:
 		p.rotation.y = 0.0
@@ -3324,6 +3413,8 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				return &"steal_start"
 	if _recorded_fielding(p, tl, key, t):
 		return &"recorded_fielding"
+	if key.begins_with("F:") and _tag_at_bag(p, tl, key, t):
+		return &"tag"
 	if m != null:
 		match m.kind:
 			PlayMoves.Kind.THROW:
@@ -3337,21 +3428,12 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if here.distance_to(Vector2(m.at.x, m.at.y)) > 0.3:
 					_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)), QUICK_TURN)
 				var dt := t - m.time
-				# Recorded (GestureMotion tag_bag, from video: the throw taken at the bag and
-				# the glove swept down in front of it), the glove on the bag as the play has the
-				# tag (the user, 2026-12-02: real motion for what a close play shows up close).
-				var gestures := GestureMotion.shared()
-				if gestures != null and gestures.has(&"tag_bag"):
-					var clip: JointClip = gestures.clips[&"tag_bag"]
-					p.frame_time = _frame_time
-					p.apply_joints(gestures.frame(&"tag_bag", gestures.seconds(&"tag_bag", &"start", &"tag") + dt), clip)
-					return &"tag"
+				# (The recorded tag is _tag_at_bag; the key poses without the pack.)
 				catch_at(p, PuppetClips.ground_catch(), p.to_local(Field.to_world(m.at)), smoothstep(-0.25, -0.05, dt) * (1.0 - smoothstep(0.2, 0.4, dt)))
 				return &"tag"
 			PlayMoves.Kind.SLIDE:
 				if here.distance_to(Vector2(m.at.x, m.at.y)) > 0.3:
 					_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)), QUICK_TURN)
-				var down := PuppetClips.head_first() if m.head_first else PuppetClips.slide()
 				var lib := GestureMotion.shared()
 				var feet := not m.head_first and lib != null and lib.has(&"slide_feet_first")
 				# Feet first, recorded (GestureMotion slide_feet_first, from video: the bent-leg
@@ -3361,22 +3443,7 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if feet:
 					from = _at_bag(tl, key, m) - _slide_to_bag(lib)
 				if t >= from:
-					# Head first: the recorded dive along the ground, reaching for the bag
-					# (GestureMotion slide_head_first), when the pack has it.
-					if m.head_first and lib != null and lib.has(&"slide_head_first"):
-						p.frame_time = _frame_time
-						p.apply_joints(lib.frame(&"slide_head_first", t - from), lib.clips[&"slide_head_first"])
-					elif feet:
-						p.frame_time = _frame_time
-						p.apply_joints(lib.frame(&"slide_feet_first", t - from), lib.clips[&"slide_feet_first"])
-						# His hips stop short of the bag by as far as his lead foot reaches past
-						# them: the foot on the bag, not the seat of his trousers.
-						var to_bag := Vector2(m.at.x - here.x, m.at.y - here.y)
-						var going := to_bag.normalized() if to_bag.length() > 0.05 else Vector2(sin(p.rotation.y), cos(p.rotation.y))
-						var back := going * _slide_reach(lib) * smoothstep(from, from + _slide_to_bag(lib), t)
-						p.position = Field.to_world(Vector3(here.x - back.x, here.y - back.y, Field.ground_height(here.x, here.y)))
-					else:
-						p.apply(down)
+					_show_slide(p, tl, key, t, m, from)
 					return &"slide"
 				# Running in to it: recorded strides.
 				if not _run_matched(p, tl, key, t, here, step):
@@ -3425,6 +3492,8 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				# (Which catch it is: he may go from one to another as the ball comes.)
 				# (Running into it or set for it: his legs differ, so that is a change too.)
 				return StringName("catch_%s%s" % [PuppetClips.catch_kind(p.to_local(Field.to_world(aim)), aim.z), "_on_the_run" if legs != null else ""])
+	if _held_after_slide(p, tl, key, t):
+		return &"slide"
 	if speed > RUN_POSE_SPEED:
 		# Drifting back under a fly ball a fielder faces it and backpedals; otherwise he turns
 		# and runs.
@@ -3455,6 +3524,144 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	else:
 		fielder_stance(p, 1.0)
 	return &"ready"
+
+
+## Poses p from a recorded frame with his glove brought `weight` of the way to `target` (a
+## point in the field): the recording's glove was where its own ball was, a metre and more
+## from where the play's ball is taken or the tag is made (the ball jumped into it). Both hands
+## go together, as a two-handed catch does.
+func _apply_to_glove(p: Puppet, frame: Dictionary[StringName, Vector3], clip: JointClip, target: Vector3, weight: float) -> void:
+	p.apply_joints(frame, clip)
+	if weight <= 0.0:
+		return
+	var miss := p.to_local(Field.to_world(target)) - p.glove_pocket()
+	p.apply_joints(frame, clip, miss * clampf(weight, 0.0, 1.0))
+
+
+## A tag at a bag, recorded from video (the base's own, tag_clip; at second: set just behind
+## the bag, the throw taken in front of his face in the middle of his body, the glove put
+## straight down in front of the bag where the runner comes, and held there: the standard tag;
+## the user, 2026-12-03: "that is not how a KBO infielder takes the throw"). From TAG_LEAD s before the
+## catch to TAG_HOLD s after the tag: the recording's catch on the play's catch and its tag on
+## the play's tag, as recorded before and after; turned so the recorded glove goes down where
+## the play has the tag. False when he has no catch and tag together, or without the recording.
+const TAG_LEAD := 0.3
+const TAG_HOLD := 0.6
+const TAG_WITHIN := 1.6
+## How high the glove's pocket is over the ground at the tag (m).
+const TAG_GLOVE_HEIGHT := 0.12
+
+
+## Which recorded tag a tag at `at` is made with, by its base (the user, 2026-12-03: "the tag
+## should differ by base"): at first the first baseman's on a pickoff (set at the bag facing
+## the pitcher, the throw taken and the glove swept down on the side the runner dives back
+## to, GestureMotion tag_first); at home the catcher's (arms up in front of the plate, the
+## throw taken and down with the mitt in front of it, tag_home); at second and third the
+## infielder's (tag_bag). &"" without one with a catch and a tag marked.
+static func tag_clip(lib: GestureMotion, at: Vector2) -> StringName:
+	var base := 2
+	var nearest := INF
+	for b: int in [1, 2, 3, 4]:
+		var d := at.distance_to(PlaySim.base_xy(b))
+		if d < nearest:
+			nearest = d
+			base = b
+	var name: StringName = {1: &"tag_first", 4: &"tag_home"}.get(base, &"tag_bag")
+	if not lib.has(name):
+		name = &"tag_bag"
+	if not lib.has(name) or not lib.clips[name].events.has(&"catch") or not lib.clips[name].events.has(&"tag"):
+		return &""
+	return name
+
+
+func _tag_at_bag(p: Puppet, tl: PlayTimeline, key: String, t: float) -> bool:
+	if _moves == null or not _moves.by_key.has(key):
+		return false
+	var lib := GestureMotion.shared()
+	if lib == null:
+		return false
+	var caught: PlayMoves.Moment = null
+	var tag: PlayMoves.Moment = null
+	for m: PlayMoves.Moment in _moves.by_key[key]:
+		if m.kind == PlayMoves.Kind.CATCH:
+			caught = m
+		elif m.kind == PlayMoves.Kind.TAG and caught != null and m.time - caught.time <= TAG_WITHIN and t >= caught.time - TAG_LEAD and t <= m.time + TAG_HOLD:
+			tag = m
+			break
+	if tag == null:
+		return false
+	var name := tag_clip(lib, Vector2(tag.at.x, tag.at.y))
+	if name == &"":
+		return false
+	var clip: JointClip = lib.clips[name]
+	var c_ev := clip.event(&"catch")
+	var t_ev := clip.event(&"tag")
+	var at := t_ev + (t - tag.time)
+	if t < caught.time:
+		at = c_ev + (t - caught.time)
+	elif t <= tag.time:
+		at = c_ev + (t - caught.time) / maxf(tag.time - caught.time, 0.05) * (t_ev - c_ev)
+	var down := clip.sample(t_ev)
+	var hips: Vector3 = down[&"LeftUpperLeg"].lerp(down[&"RightUpperLeg"], 0.5)
+	var aim := FieldingMotion.heading(down[&"LeftHand"] - hips)
+	var here := tl.position(key, t)
+	_turn(p, _yaw_toward(Vector2(here.x, here.y), Vector2(tag.at.x, tag.at.y)) - aim, QUICK_TURN)
+	p.frame_time = _frame_time
+	# The glove to the ball as it comes in, then down to where the play has the tag.
+	var spot := Vector3(tag.at.x, tag.at.y, TAG_GLOVE_HEIGHT)
+	var target := caught.at.lerp(spot, smoothstep(caught.time, tag.time, t))
+	var weight := smoothstep(caught.time - TAG_LEAD, caught.time, t)
+	_apply_to_glove(p, clip.sample(at), clip, target, weight)
+	return true
+
+
+## A runner's slide into the bag of moment m from play time `from`: the recorded slide feet
+## first (GestureMotion slide_feet_first, its lead foot to the bag as the play has him there,
+## his hips held short of it by as far as the foot reaches past them) or head first
+## (slide_head_first), else the key poses; the recording's last frame once it is over.
+func _show_slide(p: Puppet, tl: PlayTimeline, key: String, t: float, m: PlayMoves.Moment, from: float) -> void:
+	var lib := GestureMotion.shared()
+	p.frame_time = _frame_time
+	if m.head_first and lib != null and lib.has(&"slide_head_first"):
+		p.apply_joints(lib.frame(&"slide_head_first", t - from), lib.clips[&"slide_head_first"])
+		return
+	if m.head_first or lib == null or not lib.has(&"slide_feet_first"):
+		p.apply(PuppetClips.head_first() if m.head_first else PuppetClips.slide())
+		return
+	p.apply_joints(lib.frame(&"slide_feet_first", t - from), lib.clips[&"slide_feet_first"])
+	# Along the way he came in (from where he was a moment before he got to the bag): taken from
+	# where he was each frame, it turned about once he was on the bag and threw him a metre
+	# and more the other way (the user, 2026-12-03: "he teleports once he touches").
+	var bag := Vector2(m.at.x, m.at.y)
+	var came := tl.position(key, _at_bag(tl, key, m) - 0.6)
+	var going := bag - Vector2(came.x, came.y)
+	going = going.normalized() if going.length() > 0.3 else Vector2(0.0, 1.0)
+	var back := going * _slide_reach(lib) * smoothstep(from, from + _slide_to_bag(lib), t)
+	var here := tl.position(key, t)
+	p.position = Field.to_world(Vector3(here.x - back.x, here.y - back.y, Field.ground_height(here.x, here.y)))
+
+
+## After his slide a runner stays down where it left him, his foot on the bag, until the play
+## is over (once the slide's moment had passed he stood up on the bag in a frame, a metre on).
+## False for a runner without a slide behind him, or one who has gone on from it.
+func _held_after_slide(p: Puppet, tl: PlayTimeline, key: String, t: float) -> bool:
+	if _moves == null or not key.begins_with("R:"):
+		return false
+	var last: PlayMoves.Moment = null
+	for m: PlayMoves.Moment in _moves.by_key.get(key, []):
+		if m.kind == PlayMoves.Kind.SLIDE and m.time <= t:
+			last = m
+	if last == null:
+		return false
+	var here := tl.position(key, t)
+	if Vector2(here.x, here.y).distance_to(Vector2(last.at.x, last.at.y)) > 0.5:
+		return false
+	var from := last.time - (0.3 if last.head_first else 0.15)
+	var lib := GestureMotion.shared()
+	if not last.head_first and lib != null and lib.has(&"slide_feet_first"):
+		from = _at_bag(tl, key, last) - _slide_to_bag(lib)
+	_show_slide(p, tl, key, t, last, from)
+	return true
 
 
 ## Fielding recorded from video (FieldingMotion), in place of the key poses (the user,
@@ -3629,22 +3836,21 @@ func _throw_down() -> Dictionary:
 
 
 ## How many times faster than recorded the throw-down plays up to the release: from the catch to
-## the release over the play's own transfer time (MotionModel.catcher_transfer), the drill it was
-## taken from showing it slower than a game (the user, 2026-12-03: demonstrations matched to game
-## speed).
+## the release over the play's own transfer time (MotionModel.catcher_transfer; the recording, a
+## catcher's throw at game speed, takes 0.79 s).
 static func throw_down_rate(clip: JointClip, caught: float, release: float) -> float:
 	return (clip.event(&"release") - clip.event(&"catch")) / maxf(release - caught, 0.2)
 
 
 ## The recording's time at play time t: the catch on the catch, the release on the release,
-## after it THROW_DOWN_AFTER times as fast as recorded.
+## after it as recorded.
 static func throw_down_time(clip: JointClip, caught: float, release: float, t: float) -> float:
 	if t <= release:
 		return clip.event(&"catch") + (t - caught) * throw_down_rate(clip, caught, release)
 	return clip.event(&"release") + (t - release) * THROW_DOWN_AFTER
 
 
-const THROW_DOWN_AFTER := 1.5
+const THROW_DOWN_AFTER := 1.0
 
 
 ## Poses the catcher in his recorded throw-down, turning him from the pitcher to the bag over
@@ -3677,7 +3883,8 @@ func _throw_down_at(p: Puppet, tl: PlayTimeline, t: float) -> StringName:
 		fielder_stance(p, 0.0)
 		return &"throw_down_after"
 	p.rotation.y = lerp_angle(0.0, to_bag, smoothstep(caught, m.time - 0.1, t))
-	p.apply_joints(frame, clip)
+	# His mitt where the pitch is taken, let go as the ball goes to his throwing hand.
+	_apply_to_glove(p, frame, clip, _ball_at(tl, caught), 1.0 - smoothstep(caught, float(fit["hand"]), t))
 	return &"throw_down"
 
 
@@ -3924,7 +4131,8 @@ func _move_camera_play(delta: float) -> void:
 	catcher.visible = true
 	umpire.visible = true
 	var h := highlight()
-	if h != null:
+	# (A steal's slow tag stays in the steal's own picture.)
+	if h != null and not _running:
 		_leave_fielder_view()
 		_close_camera(h, ball, delta)
 		return
@@ -3934,8 +4142,7 @@ func _move_camera_play(delta: float) -> void:
 	# A steal or a pickoff as other games show one (the user, 2026-12-03, after the view cut
 	# about and the tag at second was a speck beyond the plate): the pitch from behind the
 	# pitcher; from the catch high behind the plate, the picture going with the throw to the
-	# bag and closing in on it for the tag. One cut. (A close call is replayed afterwards from
-	# beside the bag: its highlight, above.)
+	# bag and closing in on it for the tag. One cut. (A close tag slows down in it.)
 	var shot := _running_bag_shot()
 	if not shot.is_empty():
 		_close = false
@@ -3982,15 +4189,6 @@ func _move_camera_play(delta: float) -> void:
 
 ## The next camera move is a cut, not a follow.
 var _cut := false
-## A steal's or a pickoff's close call, shown again slowly once the play is over (null for
-## none), and whether that is showing now.
-var _bag_replay: PlayHighlight = null
-var _replaying := false
-## The live play holds this long (s) after it ends before the replay; the replay starts this
-## long before its slow part, and the picture holds this long after it.
-const BAG_REPLAY_GAP := 0.5
-const BAG_REPLAY_LEAD := 0.25
-const BAG_REPLAY_TAIL := 0.7
 
 
 ## A home run's trot (2026-11-23: "a short scene of him going round, close on

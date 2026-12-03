@@ -74,12 +74,17 @@ var _spot := {}
 var _glide := {}
 
 
+## --steals: every runner who can steals, and the running plays are looked at too.
+var _steals := false
+
+
 func _initialize() -> void:
 	var args := CmdArgs.parse(OS.get_cmdline_user_args())
 	_want = int(str(args.get("plays", "120")))
 	_bat = args.has("bat")
 	_field = args.has("field")
 	_force = args.has("force")
+	_steals = args.has("steals")
 	Settings.manual_fielding = _field
 	Settings.highlights = true
 	_scene = (load("res://match/match.tscn") as PackedScene).instantiate() as MatchScene
@@ -128,6 +133,8 @@ func _process(_delta: float) -> bool:
 
 
 func _tick() -> void:
+	if _steals and _scene.resolver != null:
+		_scene.resolver.always_steal = true
 	_play_for_the_player()
 	var was := _scene._play_time
 	_scene.step(DT)
@@ -138,7 +145,8 @@ func _tick() -> void:
 	if playing:
 		_play_seen = _scene._play
 	_scene.refresh(DT)
-	if playing and not _scene._play.foul and not _scene._running:
+	# (Steals and pickoffs too, with --steals every runner who can goes.)
+	if playing and not _scene._play.foul and (not _scene._running or _steals):
 		_look()
 	else:
 		_forget()
@@ -250,7 +258,12 @@ func _look() -> void:
 						_note("catch gap", "%s t=%.2f (moment %.2f) ball %.2f m from the glove, doing %s; catch at %s, he at %s, glove at %s, ball now %s, throws %s" % [key, t, m.time, gap, str(_scene._doing.get(p, &"")), m.at, him, glove, _scene._ball_at(tl, t), tl.throws])
 				elif m.kind == PlayMoves.Kind.THROW:
 					var hand := Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
-					var gap := hand.distance_to(ball)
+					# (Where it left from: the ball shown less the way the throw has gone since its
+					# release, a frame or two back; the ball flies from the hand at the throw's
+					# speed, a metre in a thirtieth of a second.)
+					var tl := _scene._play.timeline
+					var left_from := ball - (_scene._ball_at(tl, t) - _scene._ball_at(tl, m.time))
+					var gap := hand.distance_to(left_from)
 					if gap > THROW_GAP:
 						_note("throw gap", "%s t=%.2f (moment %.2f) ball %.2f m from the hand, doing %s: he is at %s, the ball at %s, track %s" % [key, t, m.time, gap, str(_scene._doing.get(p, &"")), Field.to_field(p.global_position), ball, _scene._play.timeline.tracks[key]])
 	# People inside each other.
@@ -268,7 +281,11 @@ func _look() -> void:
 				_overlaps.erase(pair)
 	# The camera.
 	var cam := _scene.camera
-	if _camera_last.is_finite() and close == _was_close and trot == _was_trot:
+	# (A steal cuts once, from behind the pitcher to behind the plate, as the catcher takes the
+	# pitch.)
+	var shot := _scene._running_bag_shot()
+	var steal_cut := not shot.is_empty() and t >= float(shot["caught"]) and t - step < float(shot["caught"]) + 0.02
+	if _camera_last.is_finite() and close == _was_close and trot == _was_trot and not steal_cut:
 		var swung := cam.global_position.distance_to(_camera_last)
 		if swung > CAMERA_JUMP:
 			_note("camera", "t=%.2f moved %.1f m" % [t, swung])
@@ -281,7 +298,8 @@ func _look() -> void:
 			_note("lost ball", "t=%.2f ball at %s" % [t, ball])
 	else:
 		_lost = 0.0
-	if close:
+	# (A steal's slow tag is in the steal's own picture, from behind the plate.)
+	if close and not _scene._running:
 		var subject := Field.to_world(Vector3(0.0, 0.3, 1.0))
 		var who := "the batter"
 		if h.kind == PlayHighlight.Kind.CONTACT:

@@ -45,9 +45,9 @@ func has(name: StringName) -> bool:
 ## How much faster than recorded a gesture is played: the drills it was taken from are shown at
 ## a teaching pace, slower than in a game (the user, 2026-12-02: "match them to the real game's
 ## speed — they are demonstrations"). Measured against a game broadcast at 60 frames a second:
-## a slide from the drop to the bag about 0.45–0.55 s, a tag 0.15–0.3 s after the catch; a
-## runner's pivot and crossover off his lead about 0.3 s.
-const RATE := {&"slide_feet_first": 1.25, &"tag_bag": 2.3, &"steal_start": 1.45}
+## a slide from the drop to the bag about 0.45–0.55 s; a runner's pivot and crossover off his
+## lead about 0.3 s. (The tag at a bag is fitted to the play's own catch and tag.)
+const RATE := {&"slide_feet_first": 1.25, &"steal_start": 1.45}
 
 
 static func rate_of(name: StringName) -> float:

@@ -8,7 +8,7 @@ has (the user, 2026-12-01: "take all the key poses out and use real motion").
     python tools/mocap/extract_video.py overlay <video> <in.npz> <out.png> [--count 24]
     python tools/mocap/extract_video.py build <in.npz> <out.json> --slow 4 [--kind fielding]
         [--side R] [--mirror] [--events catch=12.3,release=14.0] [--face 12.3] [--trim 11.5,15.2]
-        [--ground-all] [--side-view]
+        [--ground-all] [--side-view] [--front-view]
 
 detect runs MediaPipe's pose landmarker (the heavy model in .tools/models) over the frames
 from --start to --end (seconds of the video) and keeps one person: the one nearest --pick (x,y
@@ -294,6 +294,62 @@ def build(args):
         world = world.copy()
         world[..., 0] = (px[..., 0] - hips_px[:, None, 0]) * metres
         world[..., 1] = (px[..., 1] - hips_px[:, None, 1]) * metres
+    if args.front_view:
+        # Seen from in front (or behind), the picture has his across and up right and the
+        # model's depth is the guess: a runner in his lead, knees bent and hips down, came out
+        # bent over at the waist with straight legs and his head hanging (2026-12-03). Across
+        # and up from the picture (about the hips; pixels to metres by the shoulders' and hips'
+        # widths, which a front view shows whole), and each bone's depth what its length leaves
+        # over, on the side the model has it.
+        image = data["image"]
+        width, height = [float(v) for v in data["size"]]
+        px = image[..., :2] * np.array([width, height])
+        hips_px = (px[:, L_HIP] + px[:, R_HIP]) * 0.5
+        # (Scaled so each long bone, at the frame where the picture shows it longest, lies in the
+        # picture: a scale a little short gave bones lying across the picture a depth they do
+        # not have, and his feet stood one in front of the other.)
+        ratios = []
+        for a, b in ((L_HIP, L_KNEE), (R_HIP, R_KNEE), (L_KNEE, L_ANKLE), (R_KNEE, R_ANKLE), (L_SHOULDER, L_ELBOW), (R_SHOULDER, R_ELBOW), (L_ELBOW, L_WRIST), (R_ELBOW, R_WRIST)):
+            seen_px = np.nanpercentile(np.linalg.norm(px[:, b] - px[:, a], axis=1), 95)
+            length_m = np.nanmedian(np.linalg.norm(world[:, b] - world[:, a], axis=1))
+            if seen_px > 1.0:
+                ratios.append(length_m / seen_px)
+        metres = float(np.median(ratios))
+        flat = (px - hips_px[:, None]) * metres
+        guess = world.copy()
+        world = world.copy()
+        world[..., 0] = flat[..., 0]
+        world[..., 1] = flat[..., 1]
+
+        def bone(a, b):
+            return float(np.nanmedian(np.linalg.norm(guess[:, b] - guess[:, a], axis=1)))
+
+        def down(parent, child, length=None):
+            ln = bone(parent, child) if length is None else length
+            dx = world[:, child, 0] - world[:, parent, 0]
+            dy = world[:, child, 1] - world[:, parent, 1]
+            dz = np.sqrt(np.maximum(ln * ln - dx * dx - dy * dy, 0.0))
+            sign = np.sign(guess[:, child, 2] - guess[:, parent, 2])
+            world[:, child, 2] = world[:, parent, 2] + np.where(sign == 0, 1.0, sign) * dz
+
+        # The hips as the model has them about their middle; the trunk to the shoulders' middle.
+        mid_guess = (guess[:, L_SHOULDER] + guess[:, R_SHOULDER]) * 0.5
+        trunk = float(np.nanmedian(np.linalg.norm(mid_guess - (guess[:, L_HIP] + guess[:, R_HIP]) * 0.5, axis=1)))
+        mid = (world[:, L_SHOULDER] + world[:, R_SHOULDER]) * 0.5
+        hips_z = (guess[:, L_HIP, 2] + guess[:, R_HIP, 2]) * 0.5
+        lean = np.sqrt(np.maximum(trunk * trunk - mid[:, 0] ** 2 - mid[:, 1] ** 2, 0.0))
+        sign = np.sign(mid_guess[:, 2] - hips_z)
+        mid_z = hips_z + np.where(sign == 0, -1.0, sign) * lean
+        for j in (L_SHOULDER, R_SHOULDER):
+            world[:, j, 2] = mid_z + (guess[:, j, 2] - mid_guess[:, 2])
+        for j in range(0, 11):
+            world[:, j, 2] = mid_z + (guess[:, j, 2] - mid_guess[:, 2])
+        for chain in ((L_HIP, L_KNEE, L_ANKLE), (R_HIP, R_KNEE, R_ANKLE), (L_SHOULDER, L_ELBOW, L_WRIST), (R_SHOULDER, R_ELBOW, R_WRIST)):
+            for a, b in zip(chain, chain[1:]):
+                down(a, b)
+        for ankle, ends in ((L_ANKLE, (L_HEEL, L_TOE)), (R_ANKLE, (R_HEEL, R_TOE)), (L_WRIST, (L_PINKY, L_INDEX, 21)), (R_WRIST, (R_PINKY, R_INDEX, 22))):
+            for e in ends:
+                world[:, e, 2] = world[:, ankle, 2] + (guess[:, e, 2] - guess[:, ankle, 2])
     # Arms and legs found with little confidence (blurred in a fast throw, hidden behind the
     # body) are dropped and drawn between the frames either side.
     seen = data["image"][..., 2]
@@ -339,6 +395,9 @@ def build(args):
     i_face = int(np.argmin(np.abs(times - args.face))) if args.face is not None else 0
     right = pts[i_face, R_HIP] - pts[i_face, L_HIP]
     right[1] = 0.0
+    if args.front_view:
+        # Facing the camera then: his right is straight across the picture.
+        right[2] = 0.0
     right /= np.linalg.norm(right)
     up = np.array([0.0, 1.0, 0.0])
     forward = np.cross(up, right)
@@ -488,6 +547,7 @@ def main():
     b.add_argument("--ground-all", action="store_true")
     # Forward and up from the picture (a side view), not the model's guess of depth.
     b.add_argument("--side-view", action="store_true")
+    b.add_argument("--front-view", action="store_true")
     # Down on his seat (a slide): the hips this high (m) once he is sitting.
     b.add_argument("--seat", type=float, default=0.0)
     b.add_argument("--kind", default="fielding")

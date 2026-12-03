@@ -27,13 +27,12 @@ func test_a_close_play_does_not_overlap_another_highlight() -> void:
 	assert_null(PlayHighlight.close_play(play, [other] as Array[PlayHighlight]))
 
 
-func test_a_steal_is_replayed_within_a_wider_margin() -> void:
-	# (The tag is the whole of a steal: a quarter of a second is close enough to see again.)
-	var play := _steal(0.25, false)
+func test_a_steal_is_slowed_at_its_tag_within_a_wider_margin() -> void:
+	# (The tag is the whole of a steal: a fifth of a second is close enough to slow it.)
+	var play := _steal(0.18, false)
 	assert_null(PlayHighlight.close_play(play), "not a close call after a ball in play")
-	var replay := PlayHighlight.close_play(play, [], PlayHighlight.CLOSE_RUNNING)
-	assert_not_null(replay, "but replayed after a steal")
-	assert_gt(PlayHighlight.REPLAY_PACE, PlayHighlight.CLOSE_PACE - 0.001, "and not slower than a live one")
+	assert_not_null(PlayHighlight.close_play(play, [], PlayHighlight.CLOSE_RUNNING), "but after a steal")
+	assert_gt(MatchScene.TAG_SLOW_PACE, PlayHighlight.CLOSE_PACE - 0.001, "and not slower than a live close play")
 
 
 func test_a_runner_from_his_lead_gets_up_to_speed_and_still_arrives_on_time() -> void:

@@ -46,6 +46,8 @@ const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
 var _throw_down := false
 var _game_cam := false
+var _leads_shots := false
+var _lead_pitch := 0
 var _game_frames := 0
 const GAME_CAM_FRAMES := 230
 var _pickups := false
@@ -93,6 +95,9 @@ func _initialize() -> void:
 	# and from the first-base side through his throw (MatchScene._throw_down).
 	_throw_down = args.has("throw-down")
 	_game_cam = args.has("game-cam")
+	# --leads: the runner on first through a pitch, every 0.1 s from the pitcher's stride to
+	# the ball at the plate, from the infield side (MatchScene._recorded_shuffle).
+	_leads_shots = args.has("leads")
 	# --steal-margin s: every steal shown is decided by s seconds (safe), to see one so close.
 	if args.has("steal-margin"):
 		MatchScene.steal_margin_only = float(str(args["steal-margin"]))
@@ -123,6 +128,10 @@ func _initialize() -> void:
 		Engine.time_scale = 1.0
 		_close = Camera3D.new()
 		_close.fov = 38.0
+		root.add_child.call_deferred(_close)
+	if _leads_shots and _close == null:
+		_close = Camera3D.new()
+		_close.fov = 40.0
 		root.add_child.call_deferred(_close)
 	_fielding = args.has("fielding")
 	_manual = args.has("manual")
@@ -166,6 +175,8 @@ func _process(_delta: float) -> bool:
 	if _frames > (200000 if _to_end or _running_only or _highlight else 20000):
 		print("match_shots: gave up after %d frames" % _frames)
 		return true
+	if _leads_shots:
+		return _lead_shots()
 	if _game_cam:
 		_scene.resolver.always_steal = true
 	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
@@ -316,6 +327,35 @@ func _close_up(playing: bool) -> void:
 					_close.make_current()
 					_shoot(tag)
 					return
+
+
+## The runner on first through each pitch's secondary lead, until three pitches are taken.
+func _lead_shots() -> bool:
+	Engine.time_scale = 1.0 if _scene.game.runner_on(1) != null else 6.0
+	var r: Puppet = _scene.runner_puppets[0]
+	if _scene.game.runner_on(1) == null or not r.visible or _scene._pitch_clock < 0.0 or _scene._leads.is_empty():
+		if _close.current:
+			_scene.camera.make_current()
+		return _lead_pitch >= 3 and _due.is_empty()
+	var release := _scene.release_time()
+	var lead: Vector2 = _scene._leads[0]
+	var toward := (PlaySim.base_xy(2) - PlaySim.base_xy(1)).normalized()
+	var side := Vector2(-toward.y, toward.x)
+	if side.dot(-lead) < 0.0:
+		side = -side
+	var mid := lead + toward * 0.6
+	for i: int in 16:
+		var at := release - 0.9 + i * 0.1
+		var tag := "lead%d_%02d" % [_lead_pitch, i]
+		if _scene._pitch_clock < at or _scene._pitch_clock > at + 0.05 or _taken.has(tag):
+			continue
+		_close.look_at_from_position(Field.to_world(Vector3(mid.x + side.x * 6.5, mid.y + side.y * 6.5, 1.6)), Field.to_world(Vector3(mid.x, mid.y, 0.8)))
+		_close.make_current()
+		_shoot(tag)
+		if i == 15:
+			_lead_pitch += 1
+		return false
+	return false
 
 
 ## The catcher's throw on a steal: from the catch to just after the release, in front of him

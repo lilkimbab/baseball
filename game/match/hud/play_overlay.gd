@@ -182,11 +182,6 @@ func _call(t: float) -> void:
 ## the middle with an effect, unlike the others") — a flash as it is made, a band opening across
 ## the screen in the call's colour, the word slammed down from larger, "SAFE" or "OUT" under it.
 func _close_call(t: float, h: PlayHighlight) -> void:
-	# A steal's close call is shown again after the play: marked as the replay it is.
-	if scene._replaying:
-		var tag := Rect2(Vector2(view.x - 196.0, 92.0), Vector2(160.0, 40.0))
-		panel(tag)
-		text(tag.position + Vector2(0.0, 28.0), "다시 보기", 20, UiTheme.GOLD, HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 700)
 	var call: PlayCall = null
 	for c: PlayCall in scene._play.calls:
 		if c.base == h.base and (call == null or absf(c.margin) < absf(call.margin)):

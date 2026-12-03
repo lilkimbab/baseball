@@ -34,15 +34,13 @@ const CHANCE_PACE := 0.22
 ## for the tension of the call (the user, 2026-12-02): play seconds before and after the call,
 ## and how slowly. After a ball in play, so many must pass since the last before another.
 const CLOSE_CALL := 0.12
-## A steal's or a pickoff's tag is the whole play: slowed when it is this close (the user,
-## 2026-12-03: a runner thrown out at second, the ball into the glove, went by at full speed).
-const CLOSE_RUNNING := 0.3
+## A steal's or a pickoff's tag is the whole play: slowed a moment when it is this close (the
+## user, 2026-12-03: a runner thrown out at second, the ball into the glove, went by at full
+## speed).
+const CLOSE_RUNNING := 0.2
 const CLOSE_BEFORE := 0.55
 const CLOSE_AFTER := 0.3
 const CLOSE_PACE := 0.3
-## A steal's close call replayed once the play is over: slow, but not so slow it drags (the
-## user, 2026-12-03: "too slow").
-const REPLAY_PACE := 0.35
 const CLOSE_REST := 2
 ## Seconds (of the play) over which time slows down and picks up again.
 const EASE := 0.07
