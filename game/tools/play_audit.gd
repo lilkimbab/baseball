@@ -104,7 +104,11 @@ func _initialize() -> void:
 	_scene = (load("res://match/match.tscn") as PackedScene).instantiate() as MatchScene
 	_scene.human_team = 0 if _bat else (1 if _field else -1)
 	_scene.innings = 9
-	_scene.use_motion = false
+	# The recorded deliveries and swings as the game plays them (they were left out here, and so
+	# none of what the user saw of the pitcher's and the batter's motion was ever checked);
+	# --no-motion for the key poses only.
+	_no_motion = args.has("no-motion")
+	_scene.use_motion = not _no_motion
 	_scene.seed_value = int(str(args.get("seed", "31")))
 	root.add_child(_scene)
 	_drive_alone(_scene)
@@ -133,7 +137,7 @@ func _process(_delta: float) -> bool:
 			_scene = (load("res://match/match.tscn") as PackedScene).instantiate() as MatchScene
 			_scene.human_team = team
 			_scene.innings = 9
-			_scene.use_motion = false
+			_scene.use_motion = not _no_motion
 			_scene.seed_value = seed_value
 			root.add_child(_scene)
 			_drive_alone(_scene)
@@ -160,6 +164,12 @@ func _tick() -> void:
 		if _scene._play.errors > 0:
 			_counts["errors"] = int(_counts.get("errors", 0)) + 1
 		_foul_look()
+		# Underhand tosses (the recorded throw_toss), to know they were seen at all.
+		if _scene._moves != null:
+			for key: String in _scene._moves.by_key:
+				for m: PlayMoves.Moment in _scene._moves.by_key[key]:
+					if m.kind == PlayMoves.Kind.THROW and m.style == &"toss":
+						_counts["tosses"] = int(_counts.get("tosses", 0)) + 1
 		# Outfield balls, and how many had another outfielder go after it too (PlaySim._back_up).
 		var tl := _scene._play.timeline
 		if tl.fielded_key in ["F:LF", "F:CF", "F:RF"]:
@@ -288,10 +298,126 @@ func _bat_check() -> void:
 	var up := (shoulders - hips).normalized()
 	var near := Geometry3D.get_closest_points_between_segments(a, tip, hips + up * 0.05, shoulders + up * 0.25)
 	var into := 0.14 - near[0].distance_to(near[1])
+	# (And the shoulders with the top of the back: a bat rested on the shoulder went through it.)
+	var l: Vector3 = b.joints[&"LeftUpperArm"]
+	var r: Vector3 = b.joints[&"RightUpperArm"]
+	var across := (r - l).normalized()
+	var by := Geometry3D.get_closest_points_between_segments(a, tip, l - across * 0.04, r + across * 0.04)
+	into = maxf(into, 0.08 - by[0].distance_to(by[1]))
 	var key := "%d %s" % [_plays, _scene.game.batter_id() if _scene.game != null else ""]
 	if into > BAT_THROUGH and key != _bat_noted:
 		_bat_noted = key
 		_note("bat through", "play %d %.0f cm, state %s t %.2f" % [_plays, into * 100.0, DuelScene.State.keys()[_scene.state], _scene.state_time])
+
+
+## What the user found by playing on 2026-12-04, checked every frame ("고쳤다 하고 안 고쳐진 게
+##한두 개가 아니야, 게임을 돌리면서 이상한 걸 꼼꼼하게 찾아봐"):
+##   ball pops       the ball drawn again after not being drawn, in a delivery or a play (it
+##                   appeared from nowhere)
+##   ball off glove  the pitcher's ball more than BALL_OFF_GLOVE m off his glove's pocket while
+##                   his hands are together (in the set and the leg lift)
+##   umpire turned   the plate umpire's shoulders more than UMPIRE_TURN degrees off square to
+##                   the pitcher
+##   mitt drift      the catcher's mitt moving more than MITT_DRIFT m in a pitch's flight before
+##                   its last MITT_LATE s
+##   stride hitch    a running man's recording jumping to another moment twice within 0.5 s
+##   bat left        a dropped bat lying by the plate as a pitch starts
+const BALL_OFF_GLOVE := 0.06
+const UMPIRE_TURN := 15.0
+const MITT_DRIFT := 0.12
+const MITT_LATE := 0.17
+var _ball_shown := false
+var _no_motion := false
+var _pitch_key := ""
+var _noted_this := {}
+var _mitt_from := Vector3.INF
+var _stride := {}
+
+
+func _once(what: String, where: String) -> void:
+	var key := what + "|" + _pitch_key
+	if _noted_this.has(key):
+		return
+	_noted_this[key] = true
+	_note(what, where)
+
+
+func _scene_checks() -> void:
+	var g := _scene.game
+	if g == null or g.over:
+		return
+	var key := "%d%s%s-%d" % [g.inning, g.top, g.batter_id(), _scene._pitch_count]
+	if key != _pitch_key:
+		_pitch_key = key
+		_mitt_from = Vector3.INF
+	var state := _scene.state
+	var where := "play %d %s t %.2f" % [_plays, DuelScene.State.keys()[state], _scene.state_time]
+	# The ball popping into sight.
+	var shown := _scene.ball_actor.visible
+	var playing := _scene._play_time > 0.1 and _scene._play != null
+	if shown and not _ball_shown and (state == DuelScene.State.WINDUP or (state == DuelScene.State.LIVE and _scene._play_time < 0.0) or playing):
+		_once("ball pops", where + (" play_t %.2f" % _scene._play_time))
+	_ball_shown = shown
+	# The ball in the pitcher's glove in his set.
+	var pm := _scene.pitch_motion
+	var pitcher := _scene.pitcher as SkinnedPuppet
+	if pm != null and pitcher != null and _scene._play_time < 0.0 and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.CHARGE or state == DuelScene.State.WINDUP):
+		var clock := _scene._pitch_clock if state == DuelScene.State.WINDUP else 0.0
+		if pm.hands_together(clock) >= 0.95:
+			var ball: Vector3 = pitcher.global_transform * pitcher.ball_spot(_scene._throwing_hand)
+			var pocket: Vector3 = pitcher.global_transform * pitcher.glove_pocket()
+			if ball.distance_to(pocket) > BALL_OFF_GLOVE:
+				_once("ball off glove", where + " %.0f cm" % (ball.distance_to(pocket) * 100.0))
+	# The plate umpire square to the pitcher.
+	var u := _scene.umpire
+	if u.joints.has(&"LeftUpperArm") and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.WINDUP) and _scene._play_time < 0.0:
+		var across: Vector3 = u.global_transform.basis * ((u.joints[&"RightUpperArm"] as Vector3) - (u.joints[&"LeftUpperArm"] as Vector3))
+		across.y = 0.0
+		var to_pitcher := _scene.pitcher.global_position - u.global_position
+		to_pitcher.y = 0.0
+		if across.length() > 0.01 and to_pitcher.length() > 0.01:
+			var off := rad_to_deg(asin(clampf(absf(across.normalized().dot(to_pitcher.normalized())), 0.0, 1.0)))
+			if off > UMPIRE_TURN:
+				_once("umpire turned", where + " %.0f deg" % off)
+	# The catcher's mitt still through the flight until the end.
+	var duel := _scene.duel
+	if state == DuelScene.State.LIVE and duel != null and duel.phase == PitchDuel.Phase.FLIGHT and duel.ball.vel.y < -1.0:
+		var coming := (duel.ball.pos.y - PitchDuel.CATCH_Y) / -duel.ball.vel.y
+		var mitt: Vector3 = _scene.catcher.global_transform * _scene.catcher.glove_pocket()
+		if coming > MITT_LATE:
+			if not _mitt_from.is_finite():
+				_mitt_from = mitt
+			elif mitt.distance_to(_mitt_from) > MITT_DRIFT:
+				_once("mitt drift", where + " %.0f cm with %.2f s to come" % [mitt.distance_to(_mitt_from) * 100.0, coming])
+	# A dropped bat by the plate as the next pitch starts.
+	if state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.1 and _scene._dropped_bat.visible:
+		_once("bat left", where)
+	# Runs that hitch: the recording jumping to another moment while he runs straight on.
+	for p: Puppet in _scene._playbacks:
+		var pb: MotionMatcher.Playback = _scene._playbacks[p]
+		var last: Array = _stride.get(p, [])
+		# (A new playback for him is a fresh start after another action, eased as any change of
+		# what he does: not a jump within his stride.)
+		if not last.is_empty() and last.size() > 3 and last[3] != pb:
+			last = []
+		if not last.is_empty() and last[0] == pb.clip:
+			var expected: float = last[1] + DT * pb.rate
+			# (A jump that lands on the same pose, a recording looped by a whole stride, is
+			# seamless: only one that puts the feet somewhere else counts.)
+			var rec: JointClip = MotionMatcher.shared().clips[pb.clip]
+			var was_f := rec.sample(minf(expected, rec.duration))
+			var now_f := rec.sample(pb.time)
+			var feet_moved := (was_f[&"LeftFoot"] - now_f[&"LeftFoot"]).length() + (was_f[&"RightFoot"] - now_f[&"RightFoot"]).length()
+			if absf(pb.time - expected) > 0.05 and feet_moved > 0.2 and p.visible and _scene._play_time > 0.3:
+				var jumps: Array = last[2]
+				jumps.append(_scene._play_time)
+				while not jumps.is_empty() and _scene._play_time - float(jumps[0]) > 0.5:
+					jumps.pop_front()
+				if jumps.size() >= 2:
+					_once("stride hitch", where + " play_t %.2f %s in %s: %.3f -> %.3f (expected %.3f) feet %.2f, rate %.2f, blend %.2f" % [_scene._play_time, p.name, rec.source, float(last[1]), pb.time, expected, feet_moved, pb.rate, pb.blend])
+				_stride[p] = [pb.clip, pb.time, jumps, pb]
+				continue
+		_stride[p] = [pb.clip, pb.time, last[2] if not last.is_empty() and last[0] == pb.clip else [], pb]
 
 
 ## The recordings the fielders run with (MotionMatcher), counted by frames.
@@ -315,6 +441,7 @@ func _rules() -> void:
 	_lines()
 	_runs()
 	_bat_check()
+	_scene_checks()
 	var g := _scene.game
 	if g == null or g.over:
 		return
@@ -637,7 +764,7 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff", "line late", "bat through", "foul look"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "stride hitch", "bat left"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])
@@ -645,6 +772,7 @@ func _report() -> void:
 			print("audit:      %s" % where)
 	print("audit: plays with a dive: %d, with an error: %d" % [int(_counts.get("dives", 0)), int(_counts.get("errors", 0))])
 	print("audit: outfield balls: %d, another outfielder backing up: %d" % [int(_counts.get("outfield balls", 0)), int(_counts.get("backed up", 0))])
+	print("audit: underhand tosses: %d" % int(_counts.get("tosses", 0)))
 	if not _run_clips.is_empty():
 		var names := _run_clips.keys()
 		names.sort_custom(func(a: String, b: String) -> bool: return int(_run_clips[a]) > int(_run_clips[b]))

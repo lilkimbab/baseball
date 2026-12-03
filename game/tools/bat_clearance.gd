@@ -10,6 +10,7 @@ extends SceneTree
 ## behind him has to clear this), and the head with its helmet.
 const TRUNK_RADIUS := 0.14
 const HEAD_RADIUS := 0.13
+const SHOULDER_RADIUS := 0.08
 ## The bat from this far past the grip (the hands are on it).
 const PAST_HANDS := 0.12
 
@@ -63,7 +64,7 @@ func _process(_delta: float) -> bool:
 			if hit.x > worst:
 				worst = hit.x
 				worst_at = t
-				worst_what = "head" if hit.y > 0.5 else "trunk"
+				worst_what = ["trunk", "head", "shoulders"][int(hit.y)]
 			t += 1.0 / 60.0
 		worst_all = maxf(worst_all, worst)
 		print("bat_clearance: %-8s %s  %.0f cm into the %s at %.2f s of %.2f (contact %.2f)" % [form, "THROUGH" if worst > 0.02 else "clear  ", worst * 100.0, worst_what, worst_at, clip.duration, clip.event(&"contact", -1.0)])
@@ -90,7 +91,7 @@ func _process(_delta: float) -> bool:
 				var into := deepest(batter)
 				if into.x > deepest_played:
 					deepest_played = into.x
-					deepest_when = "%s %s at %.2f s" % [SwingMotion.Phase.keys()[motion.phase], "head" if into.y > 0.5 else "trunk", played]
+					deepest_when = "%s %s at %.2f s" % [SwingMotion.Phase.keys()[motion.phase], ["trunk", "head", "shoulders"][int(into.y)], played]
 				played += dt
 				steps += 1
 			worst_all = maxf(worst_all, deepest_played)
@@ -119,4 +120,12 @@ static func deepest(p: SkinnedPuppet) -> Vector2:
 	var crown := neck + up * 0.2
 	var near_head := Geometry3D.get_closest_point_to_segment(crown, a, b)
 	var into_head := HEAD_RADIUS - near_head.distance_to(crown)
+	# The shoulders and the top of the back (a bat rested on the shoulder went through it).
+	var l: Vector3 = p.joints[&"LeftUpperArm"]
+	var r: Vector3 = p.joints[&"RightUpperArm"]
+	var across := (r - l).normalized()
+	var by := Geometry3D.get_closest_points_between_segments(a, b, l - across * 0.04, r + across * 0.04)
+	var into_shoulders := SHOULDER_RADIUS - by[0].distance_to(by[1])
+	if into_shoulders > into_head and into_shoulders > into_trunk:
+		return Vector2(into_shoulders, 2.0)
 	return Vector2(into_head, 1.0) if into_head > into_trunk else Vector2(into_trunk, 0.0)

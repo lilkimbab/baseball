@@ -35,13 +35,16 @@ func _init(source: JointClip) -> void:
 	clip = source
 	_full_release = clip.event(&"release", clip.duration * 0.85)
 	release_time = _full_release
-	var t := 0.0
-	while t < _full_release:
+	# The last moment before the release that his hands are together (some windups start with
+	# the hands apart and bring them together after: from the start, the break was found before
+	# the set, and the ball hand was left 20 cm off the glove in it).
+	var t := _full_release
+	while t > 0.0:
 		var f := clip.sample(t)
-		if f.has(&"LeftHand") and f.has(&"RightHand") and (f[&"LeftHand"] as Vector3).distance_to(f[&"RightHand"]) > HANDS_APART:
+		if f.has(&"LeftHand") and f.has(&"RightHand") and (f[&"LeftHand"] as Vector3).distance_to(f[&"RightHand"]) <= HANDS_APART:
 			break
-		t += 1.0 / 60.0
-	hand_break = t
+		t -= 1.0 / 60.0
+	hand_break = maxf(t, 0.0)
 
 
 ## How much of the way the ball hand is held in the glove `clock` s into the delivery: wholly
@@ -155,6 +158,24 @@ static func set_hands(f: Dictionary[StringName, Vector3], weight: float) -> Dict
 	for joint: StringName in want:
 		if out.has(joint):
 			out[joint] = (out[joint] as Vector3).lerp(want[joint], weight)
+	return out
+
+
+## The glove's pocket toward the ball hand, that hand's palm into it, for as long as the hands are
+## together (`together` above a half): the glove hides the hand from the batter (left to the
+## arm's own roll, the pocket faced out and the bare hand sat in front of it with its fingers
+## spread: the user, 2026-12-04, "투수 공 던지기 전 손 모양이 아예 이상하다"; given only in the
+## set, the pocket turned away a fifth of a second into the windup and the ball was 20 cm out).
+static func palms(f: Dictionary[StringName, Vector3], together: float) -> Dictionary[StringName, Vector3]:
+	if together < 0.5 or not f.has(&"ThoraxTop") or not f.has(&"ThoraxBottom") or not f.has(&"LeftUpperArm"):
+		return f
+	var up := (f[&"ThoraxTop"] - f[&"ThoraxBottom"]).normalized()
+	var across := (f[&"RightUpperArm"] - f[&"LeftUpperArm"])
+	across = (across - up * across.dot(up)).normalized()
+	var ahead := up.cross(across)
+	var out := f.duplicate()
+	out[&"LeftPalm"] = f[&"LeftHand"] + across * 0.3 - ahead * 0.1
+	out[&"RightPalm"] = f[&"RightHand"] - across * 0.3 + ahead * 0.05
 	return out
 
 

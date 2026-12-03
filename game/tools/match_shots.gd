@@ -54,7 +54,7 @@ var _review_was := false
 var _review_want := ""
 var _chase_cam := false
 var _review_match := true
-const REVIEW_EVERY := 0.2
+var REVIEW_EVERY := 0.2
 var _leads_shots := false
 var _tags := false
 var _pickoffs := false
@@ -129,6 +129,8 @@ func _initialize() -> void:
 	_lefty_after = args.has("lefty-after") or args.has("pitch-view")
 	_pitch_view = args.has("pitch-view")
 	_runner_cam = args.has("runner-cam")
+	if args.has("every"):
+		REVIEW_EVERY = float(str(args["every"]))
 	_pitcher_close = args.has("pitcher-close")
 	_pickoff_base = int(str(args.get("pickoff-key", "0")))
 	# --review: the player at bat (swings scripted), every play from its first tick to its last
@@ -243,7 +245,9 @@ func _process(_delta: float) -> bool:
 		_scene.resolver.always_steal = true
 	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
 	# game shows it (the cuts in and out of the play included).
-	if _game_cam and (_game_frames > 0 or (_scene._running and _scene._play_time >= 0.0) or not is_nan(_scene.steal_jump())):
+	# (With --throwovers, from the first throw-over.)
+	var started := (_scene._running and _scene._play_time >= 0.0 and _scene._pickoff_play) if MatchScene.throw_over_always else ((_scene._running and _scene._play_time >= 0.0) or not is_nan(_scene.steal_jump()))
+	if _game_cam and (_game_frames > 0 or started):
 		Engine.time_scale = 1.0
 		if _close != null and _close.current:
 			_scene.camera.make_current()
@@ -415,7 +419,7 @@ func _close_up(playing: bool) -> void:
 		for m: PlayMoves.Moment in _scene._moves.by_key[key]:
 			for step: float in (BURST if _burst else ([0.0] as Array[float])):
 				var at := m.time + (0.0 if m.kind == PlayMoves.Kind.CATCH else 0.12) + step
-				var tag := "%d_%s_%s_%.1f" % [_seen, key.replace(":", ""), PlayMoves.Kind.keys()[m.kind], m.time]
+				var tag := "%d_%s_%s%s_%.1f" % [_seen, key.replace(":", ""), PlayMoves.Kind.keys()[m.kind], ("_" + String(m.style)) if m.kind == PlayMoves.Kind.THROW else "", m.time]
 				if _burst:
 					tag += "_%+.2f" % step
 				if m.kind == PlayMoves.Kind.SLIDE:
@@ -842,7 +846,7 @@ func _highlight_shots() -> bool:
 						print("match_shots:   runner speed %.1f m/s" % (Vector2(b.x - a.x, b.y - a.y).length() / 0.1))
 				var pb: MotionMatcher.Playback = _scene._playbacks.get(fp)
 				if pb != null and MotionMatcher.shared() != null:
-					print("match_shots:   clip %s" % MotionMatcher.shared().clips[pb.clip].source)
+					print("match_shots:   clip %s t %.3f rate %.2f blend %.2f" % [MotionMatcher.shared().clips[pb.clip].source, pb.time, pb.rate, pb.blend])
 				print("match_shots: r%02d_%03d t %.2f pace %.2f hl %s ball %s | %s %.1f m doing %s" % [_review_play, _review_n, _scene._play_time, _scene._pace, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), ball_now, Position.code(near_kind), near_d, _scene._doing.get(fp, &"-")])
 				_review_n += 1
 		elif _review_was and watched:

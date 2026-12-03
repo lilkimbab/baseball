@@ -308,7 +308,9 @@ func test_two_hands_on_a_bat_stay_together_and_the_bat_follows_the_recording() -
 		var apart := _bone_at(puppet, "LeftHand").distance_to(_bone_at(puppet, "RightHand"))
 		assert_almost_eq(apart, recorded * (puppet.upper_arm + puppet.lower_arm) / clip.arm_length, 0.02, "wrists as far apart as recorded")
 		assert_lt(puppet.joints[&"LeftHand"].distance_to(puppet.joints[&"RightHand"]), 0.16, "both hands on the handle")
-		assert_almost_eq(puppet.bat_dir, Puppet.bat_direction(frame), Vector3.ONE * 1e-4)
+		# The recording's bat, turned at most a little to keep it out of his shoulder (the made-up
+		# stance holds it through the top of the right shoulder: Puppet.bat_clear_of_body).
+		assert_lt(rad_to_deg(puppet.bat_dir.angle_to(Puppet.bat_direction(frame))), 15.0, "the bat follows the recording")
 		var along := (puppet.sweet_spot() - puppet.bat_grip).normalized()
 		assert_almost_eq(along, puppet.bat_dir, Vector3.ONE * 1e-4, "the sweet spot lies along the bat")
 

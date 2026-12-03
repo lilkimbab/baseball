@@ -20,8 +20,8 @@ const RUN_POSE_SPEED := 0.8
 ## the ball and his hand do not match"); a pitch arriving lower than BLOCK_BELOW (m) is
 ## blocked; framing draws a caught pitch at most FRAME_PULL (m) inward.
 const SIGN_TIME := 1.2
-const CATCHER_REACH_TIME := 0.18
-const CATCHER_REACH_PER_M := 0.3
+const CATCHER_REACH_TIME := 0.1
+const CATCHER_REACH_PER_M := 0.12
 const CATCHER_SET_BEFORE := 0.04
 const BLOCK_BELOW := 0.18
 ## How far in front of himself (m) the catcher holds his mitt in his crouch: his catching plane
@@ -32,6 +32,8 @@ const FRAME_PULL := 0.04
 const TARGET_LOWEST := 0.3
 const TARGET_HIGHEST := 1.2
 const TARGET_SET_TIME := 0.35
+## Where the catcher holds his mitt through a delivery (INF before one).
+var _mitt_set := Vector3.INF
 ## After this long (s) into a result the catcher is still, and is left as he is.
 const CATCHER_SETTLED := 0.45
 ## The mitt's give as the ball goes in (m) and how long it takes to go and come back (s).
@@ -1662,6 +1664,10 @@ func _new_duel() -> void:
 	if game == null:
 		return
 	_after_running = false
+	# (The last batter's dropped bat goes with him: shown again by a replay of his play, it lay
+	# by the plate through the next man's turn, the user 2026-12-04: "바닥에 있는 배트는 또 뭐야".)
+	if _dropped_bat != null:
+		_dropped_bat.visible = false
 	_apply_forms()
 	_pitch_count += 1
 	if _clear_track:
@@ -2974,6 +2980,8 @@ func _place_cast() -> void:
 	_cast_lead = 0.0
 	_cast_shuffle = -1.0
 	_leads.clear()
+	if _dropped_bat != null:
+		_dropped_bat.visible = false
 	pitcher.position = Field.to_world(Vector3(0.0, Field.RUBBER_Y - (0.06 if pitch_motion != null else 0.0), Field.MOUND_HEIGHT))
 	pitcher.rotation.y = PI
 	pitcher.scale.x = -1.0 if settings.throws_left else 1.0
@@ -3035,6 +3043,17 @@ func _show_target() -> void:
 	# (it was held up beside his shoulder wherever the pitch was meant, the user 2026-12-04:
 	# "포수 모션도 이상해").
 	var target_at := Vector3(aim.x, PitchDuel.CATCH_Y, clampf(aim.z, TARGET_LOWEST, TARGET_HIGHEST))
+	# Set once the pitcher starts his delivery: held still there through it and the pitch's
+	# flight, the ball taken with one short reach at the end (the target moved as the aim did,
+	# and the mitt went with the pitch through its flight: the user, 2026-12-04, "공 던지는
+	# 구간에 포수 손은 왜 또 따라가는 거야").
+	if state == State.WINDUP or state == State.LIVE or state == State.RESULT:
+		if _mitt_set.is_finite():
+			target_at = _mitt_set
+		else:
+			_mitt_set = target_at
+	else:
+		_mitt_set = Vector3.INF
 	var presenting := 1.0
 	if state == State.PRE_PITCH and not human_pitches():
 		presenting = smoothstep(SIGN_TIME, SIGN_TIME + TARGET_SET_TIME, state_time)
@@ -3358,8 +3377,6 @@ func _show_play(t: float) -> void:
 		elif tl.tracks.has(key):
 			_move_puppet(fielders[kind], tl, key, t)
 	ball_actor.show_at(shown_ball(t))
-	if _ball_in_pitchers_glove(t):
-		ball_actor.visible = false
 	for i: int in 3:
 		var id := _runners_at_start[i]
 		if id != "" and tl.tracks.has("R:%s" % id):
@@ -3392,23 +3409,6 @@ func _show_play(t: float) -> void:
 	elif _running:
 		_batter_takes(t)
 	_umpire_signals(t)
-
-
-## In a steal or a pickoff the ball is in the pitcher's glove, out of sight, while he stands in
-## his set and through his delivery until his hands come apart (DuelScene.ball_in_hand_shown).
-func _ball_in_pitchers_glove(t: float) -> bool:
-	if not _running or pitch_motion == null or _play == null:
-		return false
-	if _running_pitch and _play.calls[0].base != 1 and t < RunningPlay.STEAL_LEAD_IN:
-		return not ball_in_hand_shown(t - RunningPlay.STEAL_LEAD_IN + release_time())
-	if _pickoff_play and not _play.timeline.throws.is_empty():
-		# (In his set until his throw's pose starts, then out of the glove as the hands part.)
-		return t < _play.timeline.throws[0][0].x - PICKOFF_BALL_OUT
-	return false
-
-
-## How long before a pickoff throw's release the ball comes out of the pitcher's glove (s).
-const PICKOFF_BALL_OUT := 0.3
 
 
 ## The batter in the box through a steal's or a pickoff's play: in his recorded stance, loading
@@ -4442,7 +4442,7 @@ const SHORT_THROW_LEAD := 0.45
 
 func _recorded_throw(p: Puppet, here: Vector2, t: float, m: PlayMoves.Moment) -> bool:
 	if m.style == &"toss":
-		return false
+		return _recorded_toss(p, here, t, m)
 	var clip: JointClip = null
 	var release := 0.0
 	var from := -INF
@@ -4474,6 +4474,28 @@ func _recorded_throw(p: Puppet, here: Vector2, t: float, m: PlayMoves.Moment) ->
 	_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)) - stride * signf(p.scale.x), QUICK_TURN)
 	p.frame_time = _frame_time
 	p.apply_joints(clip.sample(clampf(release + t - m.time, maxf(from, 0.0), clip.duration)), clip)
+	return true
+
+
+## An underhand toss (under TOSS_WITHIN m: the feed to second, the first baseman to the pitcher
+## covering), recorded from a drill video (GestureMotion throw_toss: the ball out of the glove,
+## the throwing arm swung low out to the target and held up after it; the user, 2026-12-04:
+## "언더핸드 토스도 녹화로"), from TOSS_LEAD s before its release, turned so the hand's swing at
+## the release goes at the target.
+const TOSS_LEAD := 0.4
+
+
+func _recorded_toss(p: Puppet, here: Vector2, t: float, m: PlayMoves.Moment) -> bool:
+	var lib := GestureMotion.shared()
+	if lib == null or not lib.has(&"throw_toss"):
+		return false
+	var clip: JointClip = lib.clips[&"throw_toss"]
+	var release := clip.event(&"release")
+	var swing := clip.sample(release)[&"RightHand"] - clip.sample(release - 0.1)[&"RightHand"]
+	var heading := FieldingMotion.heading(swing)
+	_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)) - heading * signf(p.scale.x), QUICK_TURN)
+	p.frame_time = _frame_time
+	p.apply_joints(clip.sample(clampf(release + t - m.time, maxf(release - TOSS_LEAD, 0.0), clip.duration)), clip)
 	return true
 
 

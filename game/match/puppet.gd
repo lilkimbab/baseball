@@ -223,6 +223,10 @@ func solve(pose: PuppetPose) -> void:
 const BAT_BODY_CLEARANCE := 0.17
 ## ... and from the middle of his head, helmet and all.
 const BAT_HEAD_CLEARANCE := 0.17
+## The shoulders' and upper back's line (between the shoulder joints, BAT_SHOULDER_OUT past each)
+## the bat keeps BAT_SHOULDER_CLEARANCE off: a shoulder with its jersey on.
+const BAT_SHOULDER_CLEARANCE := 0.085
+const BAT_SHOULDER_OUT := 0.04
 
 
 ## The bat's direction turned about his hands, as little as will do, out of his own body (the
@@ -238,40 +242,61 @@ func bat_clear_of_body(direction: Vector3) -> Vector3:
 		if not joints.has(joint):
 			return direction
 	var hips: Vector3 = joints[&"Hips"]
-	var shoulders: Vector3 = (joints[&"LeftUpperArm"] as Vector3).lerp(joints[&"RightUpperArm"], 0.5)
+	var left: Vector3 = joints[&"LeftUpperArm"]
+	var right: Vector3 = joints[&"RightUpperArm"]
+	var shoulders := left.lerp(right, 0.5)
 	var up := (shoulders - hips).normalized()
 	var spine_from := hips + up * 0.05
 	var crown := shoulders + up * 0.3
+	# The shoulders and the top of the back, from one shoulder's outside to the other's (a bat
+	# rested on the shoulder in the stance went in at the shoulder and out of the back, off the
+	# spine's line by more than its clearance: the user, 2026-12-04, "몇몇 타자는 아직도 배트
+	# 관통").
+	var across := (right - left).normalized()
+	var shoulder_l := left - across * BAT_SHOULDER_OUT
+	var shoulder_r := right + across * BAT_SHOULDER_OUT
 	var grip: Vector3 = (joints[&"LeftHand"] as Vector3).lerp(joints[&"RightHand"], bat_grip_share)
 	var dir := direction.normalized()
 	var end := PuppetClips.BAT_LENGTH - BAT_GRIP_FROM_KNOB
 	var head: Vector3 = joints.get(&"Head", Vector3.INF)
-	for i: int in 16:
-		var near := Geometry3D.get_closest_points_between_segments(grip + dir * BAT_PAST_HANDS, grip + dir * end, spine_from, crown)
-		var away: Vector3 = near[0] - near[1]
-		var gap := away.length()
-		# The head with its helmet, where it is (forward of the spine's line): a bat laid
-		# behind it in a stance went through the helmet.
+	for i: int in 20:
+		var a := grip + dir * BAT_PAST_HANDS
+		var b := grip + dir * end
+		# The deepest it is into any of them: the trunk's line, the shoulders, the head.
+		var worst := 0.0
+		var out_to := Vector3.ZERO
+		var on_bat := Vector3.ZERO
+		var near := Geometry3D.get_closest_points_between_segments(a, b, spine_from, crown)
+		var depth := BAT_BODY_CLEARANCE - near[0].distance_to(near[1])
+		if depth > worst:
+			worst = depth
+			on_bat = near[0]
+			out_to = near[0] - near[1]
+			if out_to.length() < 0.001:
+				var to_hands := grip - spine_from
+				out_to = to_hands - up * to_hands.dot(up)
+				if out_to.length() < 0.001:
+					out_to = across.cross(up)
+		near = Geometry3D.get_closest_points_between_segments(a, b, shoulder_l, shoulder_r)
+		depth = BAT_SHOULDER_CLEARANCE - near[0].distance_to(near[1])
+		if depth > worst:
+			worst = depth
+			on_bat = near[0]
+			out_to = near[0] - near[1]
+			if out_to.length() < 0.001:
+				out_to = up
 		if head.is_finite():
-			var by_head := Geometry3D.get_closest_point_to_segment(head, grip + dir * BAT_PAST_HANDS, grip + dir * end)
-			if by_head.distance_to(head) < BAT_HEAD_CLEARANCE and by_head.distance_to(head) - BAT_HEAD_CLEARANCE < gap - BAT_BODY_CLEARANCE:
-				var off := by_head - head
-				if off.length() < 0.001:
-					off = Vector3.UP
-				var out_of_head: Vector3 = by_head + off.normalized() * (BAT_HEAD_CLEARANCE - off.length() + 0.01)
-				dir = (out_of_head - grip).normalized()
-				continue
-		if gap >= BAT_BODY_CLEARANCE:
+			var by_head := Geometry3D.get_closest_point_to_segment(head, a, b)
+			depth = BAT_HEAD_CLEARANCE - by_head.distance_to(head)
+			if depth > worst:
+				worst = depth
+				on_bat = by_head
+				out_to = by_head - head
+				if out_to.length() < 0.001:
+					out_to = Vector3.UP
+		if worst <= 0.0:
 			break
-		if gap < 0.001:
-			# (Right through the line: out to the side his hands are on.)
-			var to_hands := grip - spine_from
-			away = to_hands - up * to_hands.dot(up)
-			if away.length() < 0.001:
-				away = (joints[&"RightUpperArm"] as Vector3 - joints[&"LeftUpperArm"]).cross(up)
-			gap = 0.0
-		var point: Vector3 = near[0] + away.normalized() * (BAT_BODY_CLEARANCE - gap + 0.01)
-		dir = (point - grip).normalized()
+		dir = (on_bat + out_to.normalized() * (worst + 0.01) - grip).normalized()
 	return dir
 
 

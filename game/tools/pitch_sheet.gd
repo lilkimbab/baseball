@@ -110,19 +110,24 @@ func _show(shot: Dictionary) -> void:
 	pitcher.right_grip = Puppet.Grip.RELAXED if ball_out else Puppet.Grip.BALL
 	_scene.pose_delivery(pitcher, clock)
 	_scene.pose_delivery(pitcher, clock)
-	# The ball where the game draws it (WINDUP: in the throwing hand; hidden while it is in
-	# the glove, see DuelScene._show_ball).
+	# The ball where the game draws it: in the throwing hand (in the glove, which covers it).
 	var hand: Vector3 = pitcher.global_transform * pitcher.ball_spot(_scene._throwing_hand)
 	if ball_out:
 		_scene.ball_actor.visible = false
 	else:
 		_scene.ball_actor.show_at(Field.to_field(hand))
-		_scene.ball_actor.visible = _scene.ball_in_hand_shown(clock)
 	var chest := pitcher.global_position + Vector3.UP * 1.3
 	if shot["view"] == "back":
 		var preset: Array = DuelScene.PITCH_CAMERA
 		_camera.fov = float(preset[2])
 		_camera.look_at_from_position(Field.to_world(preset[0]), Field.to_world(preset[1]))
+	elif shot["view"] == "hands":
+		# Close on his hands from the plate's side, a little to the first-base side (as a batter
+		# sees them).
+		var hands_at: Vector3 = pitcher.global_transform * (pitcher.joints[&"LeftHand"] as Vector3)
+		var at_f := Field.to_field(hands_at)
+		_camera.fov = 22.0
+		_camera.look_at_from_position(Field.to_world(at_f + Vector3(0.5, -1.6, 0.1)), hands_at)
 	else:
 		var at := Field.to_field(pitcher.global_position)
 		_camera.fov = 30.0

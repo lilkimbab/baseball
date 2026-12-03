@@ -1006,9 +1006,22 @@ func _orient_hand(basis_for: Dictionary[int, Basis], side: String, frame: Dictio
 			basis_for[hand] = _align(along, across.normalized(), _grip_rest[side], rest_across) * _rest[hand].basis
 			return
 	var turned := Basis(Quaternion(straight, want)) * forearm_turn
+	var wrist := joints[StringName(side + "Hand")]
+	# Where the palm faces, when the frame says (a point it faces: "LeftPalm", "RightPalm"; a
+	# pitcher's set, PitchMotion.set_hands, has the glove's pocket toward the ball hand and that
+	# hand's palm into it).
+	var palm_at := StringName(side + "Palm")
+	if frame.has(palm_at):
+		var to_palm := _to_skeleton.basis * (frame[palm_at] - frame[StringName(side + "Hand")])
+		to_palm -= want * to_palm.dot(want)
+		if to_palm.length() > 1e-4:
+			var palm_now := _square_to(turned * _palm_rest[side], want)
+			turned = Basis(want, palm_now.signed_angle_to(to_palm.normalized(), want)) * turned
+			_wrist_last[side] = wrist
+			basis_for[hand] = turned * _rest[hand].basis
+			return
 	# The recording does not say how the forearm is rolled. A free hand moving fast leads with
 	# its palm: the throwing hand is behind the ball as it comes forward, not beside it.
-	var wrist := joints[StringName(side + "Hand")]
 	if _wrist_last.has(side) and frame_time > 0.0:
 		var moved := wrist - _wrist_last[side]
 		var weight := smoothstep(1.5, 6.0, moved.length() / frame_time)

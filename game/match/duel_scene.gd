@@ -947,7 +947,7 @@ func signal_call(u: Puppet, kind: StringName, t: float = 0.0) -> void:
 	if lib != null and lib.has(name):
 		# (Each at his own place in the stance: four officials swaying as one looked wound up.)
 		var at := t if kind != &"" else _umpire_clock + float(absi(u.get_instance_id()) % 997) * 0.01
-		var frame := lib.frame(name, at)
+		var frame := square_shoulders(lib.frame(name, at))
 		if u == umpire and doing == &"set":
 			frame = slot_stance(frame)
 		u.apply_joints(frame, lib.clips[name])
@@ -956,6 +956,32 @@ func signal_call(u: Puppet, kind: StringName, t: float = 0.0) -> void:
 	else:
 		u.apply(PuppetClips.umpire_signal(kind, t))
 	u.ease_step(_frame_time)
+
+
+## An official's shoulders turned square with his hips about his spine: the umpire recordings
+## (taken from in front, the depth guessed) have the shoulders turned 24 degrees off the hips
+## all through, and the plate umpire looked off to one side instead of out at the pitcher (the
+## user, 2026-12-04: "심판 자세 이상한 거 아직도, 정면 안 바라보잖아").
+const UPPER_BODY: Array[StringName] = [&"ThoraxTop", &"ThoraxRight", &"LeftUpperArm", &"LeftLowerArm", &"LeftHand", &"LeftHandTip",
+	&"RightUpperArm", &"RightLowerArm", &"RightHand", &"RightHandTip", &"Head"]
+
+
+static func square_shoulders(frame: Dictionary[StringName, Vector3]) -> Dictionary[StringName, Vector3]:
+	if not frame.has(&"LeftUpperArm") or not frame.has(&"LeftUpperLeg") or not frame.has(&"ThoraxBottom"):
+		return frame
+	var hips := frame[&"RightUpperLeg"] - frame[&"LeftUpperLeg"]
+	var shoulders := frame[&"RightUpperArm"] - frame[&"LeftUpperArm"]
+	var twist := atan2(-shoulders.z, shoulders.x) - atan2(-hips.z, hips.x)
+	twist = wrapf(twist, -PI, PI)
+	if absf(twist) < deg_to_rad(3.0):
+		return frame
+	var out := frame.duplicate()
+	var about := frame[&"ThoraxBottom"]
+	var turn := Basis(Vector3.UP, -twist)
+	for joint: StringName in UPPER_BODY:
+		if out.has(joint):
+			out[joint] = about + turn * (frame[joint] - about)
+	return out
 
 
 ## The plate umpire's stance: the recorded set (a base umpire's, hands on his knees) sunk
@@ -979,13 +1005,15 @@ static func slot_stance(frame: Dictionary[StringName, Vector3]) -> Dictionary[St
 ## was beside the glove, not in it — the recording's wrists are together, but the glove's
 ## pocket is a hand's length off the wrist). Drawn into the pocket over a few passes, the arm
 ## bending to it.
-const BALL_IN_GLOVE_PASSES := 3
+const BALL_IN_GLOVE_PASSES := 8
+## How much of the way to each other the ball hand goes (the glove the rest).
+const BALL_HAND_SHARE := 0.65
 
 
 func pose_delivery(p: Puppet, clock: float) -> void:
-	var frame := pitch_motion.frame(clock)
-	p.apply_joints(frame, pitch_motion.clip)
 	var weight := pitch_motion.hands_together(clock)
+	var frame := PitchMotion.palms(pitch_motion.frame(clock), weight)
+	p.apply_joints(frame, pitch_motion.clip)
 	var model := p as SkinnedPuppet
 	if weight <= 0.0 or model == null or _throwing_hand != &"RightHand":
 		return
@@ -994,8 +1022,14 @@ func pose_delivery(p: Puppet, clock: float) -> void:
 		var miss := (model.target_glove_pocket() - model.ball_spot(&"RightHand")) * weight
 		if miss.length() < 0.01:
 			break
-		for joint: StringName in [&"RightHand", &"RightHandTip"]:
-			moved[joint] = moved[joint] + miss
+		# The two hands meet, the glove coming part of the way (the ball hand alone fell 20 cm
+		# short of the pocket in some forms, its arm at full stretch).
+		for joint: StringName in [&"RightHand", &"RightHandTip", &"RightPalm"]:
+			if moved.has(joint):
+				moved[joint] = moved[joint] + miss * BALL_HAND_SHARE
+		for joint: StringName in [&"LeftHand", &"LeftHandTip", &"LeftPalm"]:
+			if moved.has(joint):
+				moved[joint] = moved[joint] - miss * (1.0 - BALL_HAND_SHARE)
 		p.apply_joints(moved, pitch_motion.clip)
 
 
@@ -1038,22 +1072,16 @@ func _show_ball() -> void:
 	match state:
 		State.LIVE, State.RESULT:
 			ball_actor.show_at(duel.ball.pos)
-		State.WINDUP:
+		State.WINDUP, State.PRE_PITCH, State.CHARGE, State.ACCURACY:
+			# In his hand from the moment he stands in his set: in the glove there, where the glove
+			# covers it, and out with the hand as it comes out (hidden while the hands were
+			# together, it appeared from nowhere as they came apart: the user, 2026-12-04, "갑자기
+			# 공이 없다가 나타나는 것도 이상해").
 			var hand: Vector3 = pitcher.global_transform * pitcher.ball_spot(_throwing_hand)
 			ball_actor.show_at(Field.to_field(hand))
-			ball_actor.visible = ball_in_hand_shown(_pitch_clock)
 		_:
 			ball_actor.visible = false
 
-
-## Whether the ball is drawn in the pitcher's hand `clock` s into his delivery: not while his
-## hands are together, when it is in his glove and out of sight (drawn in the hand pushed into
-## the glove, it showed beside or under the glove whenever the arm could not quite reach the
-## pocket: the user, 2026-12-04, "공이 글러브에서 아직도 떠 있는 느낌").
-func ball_in_hand_shown(clock: float) -> bool:
-	if pitch_motion == null:
-		return true
-	return pitch_motion.hands_together(clock) < 0.5
 
 
 func _camera_preset() -> Array:

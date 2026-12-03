@@ -63,6 +63,8 @@ func size() -> int:
 
 ## Each recording's file (basename), by its index.
 var _files := {}
+## Where each recording's entries start.
+var _first_entry := PackedInt32Array()
 
 
 func _load() -> bool:
@@ -82,6 +84,7 @@ func _load() -> bool:
 			clips.append(upright)
 	for c: int in clips.size():
 		var clip := clips[c]
+		_first_entry.append(entry_clip.size())
 		var t := 0.0
 		while t <= clip.duration - 0.45:
 			var f := _clip_features(clip, t)
@@ -174,31 +177,87 @@ func clip_indices(names: Array[String]) -> PackedInt32Array:
 func search(vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array, avoid: PackedInt32Array = PackedInt32Array()) -> int:
 	var best := -1
 	var best_cost := INF
-	var speed := vel.length()
 	for e: int in size():
 		if not avoid.is_empty() and avoid.has(entry_clip[e]):
 			continue
-		var o := e * FEATURES
-		# Recordings are time-scaled to his speed: compare their shape, not their pace.
-		var rate := clampf(speed / maxf(entry_speed[e], 0.3), RATE.x, RATE.y)
-		var off_pace := log(rate)
-		var c := (W_RATE_FASTER if rate > 1.0 else W_RATE) * off_pace * off_pace
-		var dv := Vector2(features[o] * rate - vel.x, features[o + 1] * rate - vel.y)
-		c += W_VEL * dv.length_squared()
-		# (Already worse on speed alone: most of the database, which is twice what it was.)
-		if c >= best_cost:
-			continue
-		var d1 := Vector2(features[o + 2] * rate - p1.x, features[o + 3] * rate - p1.y)
-		var d2 := Vector2(features[o + 4] * rate - p2.x, features[o + 5] * rate - p2.y)
-		c += W_FUTURE * (d1.length_squared() + d2.length_squared() * 0.5)
-		if feet.size() == 4:
-			var dl := Vector2(features[o + 6] - feet[0], features[o + 7] - feet[1])
-			var dr := Vector2(features[o + 8] - feet[2], features[o + 9] - feet[3])
-			c += W_FEET * (dl.length_squared() + dr.length_squared())
+		var c := cost(e, vel, p1, p2, feet, best_cost)
 		if c < best_cost:
 			best_cost = c
 			best = e
 	return best
+
+
+## How well entry e fits a man moving as given (see search); INF once it is past `beat`.
+func cost(e: int, vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array, beat: float = INF) -> float:
+	var o := e * FEATURES
+	# Recordings are time-scaled to his speed: compare their shape, not their pace.
+	var rate := clampf(vel.length() / maxf(entry_speed[e], 0.3), RATE.x, RATE.y)
+	var off_pace := log(rate)
+	var c := (W_RATE_FASTER if rate > 1.0 else W_RATE) * off_pace * off_pace
+	var dv := Vector2(features[o] * rate - vel.x, features[o + 1] * rate - vel.y)
+	c += W_VEL * dv.length_squared()
+	# (Already worse on speed alone: most of the database, which is twice what it was.)
+	if c >= beat:
+		return INF
+	var d1 := Vector2(features[o + 2] * rate - p1.x, features[o + 3] * rate - p1.y)
+	var d2 := Vector2(features[o + 4] * rate - p2.x, features[o + 5] * rate - p2.y)
+	c += W_FUTURE * (d1.length_squared() + d2.length_squared() * 0.5)
+	if feet.size() == 4:
+		var dl := Vector2(features[o + 6] - feet[0], features[o + 7] - feet[1])
+		var dr := Vector2(features[o + 8] - feet[2], features[o + 9] - feet[3])
+		c += W_FEET * (dl.length_squared() + dr.length_squared())
+	# A moment near a recording's end leaves little to run on before he must be moved again (a
+	# runner went back and forth between two jogs every tenth of a second or two).
+	var left := clips[entry_clip[e]].duration - entry_time[e]
+	c += W_END * maxf(0.0, 1.0 - left / END_SOON)
+	return c
+
+
+## The entry of recording `c` nearest `t` s into it (-1 for none): entries are kept recording
+## by recording, SAMPLE_FPS a second from its start.
+func entry_at(c: int, t: float) -> int:
+	if c < 0 or c >= _first_entry.size():
+		return -1
+	var last := (_first_entry[c + 1] if c + 1 < _first_entry.size() else size()) - 1
+	# (Past its last entry, till the recording ends, the last: he may stay on it till then.)
+	return clampi(_first_entry[c] + roundi(t * SAMPLE_FPS), _first_entry[c], last) if last >= _first_entry[c] else -1
+
+
+## The moment of recording `c`, with at least END_SOON s of it left, whose feet are nearest
+## `feet` (left x, z, right x, z): where to loop it in step. -1 for none.
+func in_step(c: int, feet: PackedFloat32Array) -> int:
+	if c < 0 or c >= _first_entry.size():
+		return -1
+	var last := (_first_entry[c + 1] if c + 1 < _first_entry.size() else size()) - 1
+	var best := -1
+	var gap := INF
+	for e: int in range(_first_entry[c], last + 1):
+		if clips[c].duration - entry_time[e] < END_SOON:
+			continue
+		var o := e * FEATURES
+		var d := Vector2(features[o + 6] - feet[0], features[o + 7] - feet[1]).length_squared() + Vector2(features[o + 8] - feet[2], features[o + 9] - feet[3]).length_squared()
+		if d < gap:
+			gap = d
+			best = e
+	return best
+
+
+## How far (m, both feet together) entry e's feet are from `feet`.
+func feet_off(e: int, feet: PackedFloat32Array) -> float:
+	var o := e * FEATURES
+	return Vector2(features[o + 6] - feet[0], features[o + 7] - feet[1]).length() + Vector2(features[o + 8] - feet[2], features[o + 9] - feet[3]).length()
+
+
+## Feet this near (m, both together) are in step.
+const IN_STEP := 0.15
+
+
+## How much better (in search cost) another moment must fit before a man running on in one
+## recording is moved to it.
+const KEEP_STRIDE := 0.6
+## A moment with less than END_SOON s of its recording left costs up to W_END more.
+const END_SOON := 0.8
+const W_END := 0.8
 
 
 ## One player's playback: which recording, where in it, and the blend from the last one.
@@ -230,8 +289,41 @@ class Playback:
 			if not current.is_empty():
 				feet = PackedFloat32Array([current[&"LeftFoot"].x, current[&"LeftFoot"].z, current[&"RightFoot"].x, current[&"RightFoot"].z])
 			var e := matcher.search(vel, p1, p2, feet, avoid)
+			# Going on where he is in his stride, unless another moment fits clearly better: a
+			# looped run has the same pose with the legs the other way half a stride on, which
+			# fit nearly as well, and the playback jumped there and back, the legs changing over
+			# in a blend (the user, 2026-12-04: "1루로 출루할 때 더블스텝"). Never back to an
+			# earlier moment of the recording he is on but to loop it at its end (a jog went back
+			# a quarter of a second over and over, the same two steps again). Staying is going on
+			# playing from where he is.
+			var stay := false
+			if e >= 0 and clip >= 0 and not at_end and (avoid.is_empty() or not avoid.has(clip)):
+				var here := matcher.entry_at(clip, time)
+				if here >= 0:
+					if matcher.entry_clip[e] == clip:
+						# Never another moment of the recording he is on while it plays: forward
+						# half a stride on a curve, his legs changed over in a blend.
+						stay = true
+					else:
+						stay = matcher.cost(here, vel, p1, p2, feet) <= matcher.cost(e, vel, p1, p2, feet) + KEEP_STRIDE
+					if stay:
+						e = here
+			# Looping the recording he is on at its end: back to the moment his feet are as they
+			# are now, in step (back to the best fit, the feet changed over 0.3 m in a blend).
+			# A recording too short to loop in step is left for another at its end (a short jog
+			# looped with the feet 0.5 m off where they were).
+			if e >= 0 and clip >= 0 and at_end and matcher.entry_clip[e] == clip and feet.size() == 4:
+				var step_on := matcher.in_step(clip, feet)
+				if step_on >= 0 and matcher.feet_off(step_on, feet) <= IN_STEP:
+					e = step_on
+				else:
+					var without := avoid.duplicate()
+					without.append(clip)
+					var other := matcher.search(vel, p1, p2, feet, without)
+					if other >= 0:
+						e = other
 			if e >= 0:
-				var same := matcher.entry_clip[e] == clip and absf(matcher.entry_time[e] - time) < 0.2
+				var same := stay or (matcher.entry_clip[e] == clip and absf(matcher.entry_time[e] - time) < 0.2)
 				if not same:
 					if not current.is_empty():
 						from = _show(current)
