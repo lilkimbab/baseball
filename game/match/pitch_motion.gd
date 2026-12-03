@@ -22,12 +22,33 @@ var release_time := 0.0
 ## lift from the set position.
 var offset := 0.0
 var _full_release := 0.0
+## When (s into the recording) the hands come apart for the throw: until then the ball is in
+## the glove.
+var hand_break := 0.0
+## Wrists further apart than this (m) have broken.
+const HANDS_APART := 0.35
+## Seconds over which the ball hand leaves the glove's pocket for the recording's own path.
+const BREAK_EASE := 0.15
 
 
 func _init(source: JointClip) -> void:
 	clip = source
 	_full_release = clip.event(&"release", clip.duration * 0.85)
 	release_time = _full_release
+	var t := 0.0
+	while t < _full_release:
+		var f := clip.sample(t)
+		if f.has(&"LeftHand") and f.has(&"RightHand") and (f[&"LeftHand"] as Vector3).distance_to(f[&"RightHand"]) > HANDS_APART:
+			break
+		t += 1.0 / 60.0
+	hand_break = t
+
+
+## How much of the way the ball hand is held in the glove `clock` s into the delivery: wholly
+## in the set and the leg lift, letting go over BREAK_EASE before the hands break.
+func hands_together(clock: float) -> float:
+	var at := maxf(clock, 0.0) + offset
+	return 1.0 - smoothstep(hand_break - BREAK_EASE * 1.5, hand_break - BREAK_EASE * 0.5, at)
 
 
 ## With runners on the pitcher works from the set position: the delivery starts at the leg

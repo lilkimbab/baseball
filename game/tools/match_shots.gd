@@ -51,12 +51,29 @@ var _review_clock := 0.0
 var _review_n := 0
 var _review_play := 0
 var _review_was := false
+var _review_want := ""
+var _review_match := true
 const REVIEW_EVERY := 0.25
 var _leads_shots := false
 var _tags := false
 var _pickoffs := false
 var _lead_pitch := 0
+var _leads_base := 1
 var _game_frames := 0
+## --lefty-after: a left-handed pitcher from his windup through the play after it and the next
+## pitch's set, every third frame as the game shows it (the user, 2026-12-03: after a pitch the
+## pitcher's hand briefly turned to the other one).
+var _lefty_after := false
+## --pickoff-key N: the player pitching throws over to base N (1-3) with the pickoff key, twice,
+## each play every third frame as the game shows it (a runner on first is moved to N first).
+var _pickoff_base := 0
+var _pickoff_shots := 0
+var _pickoff_frames := 0
+var _pickoff_was := false
+const PICKOFF_SHOTS := 2
+var _lefty_frames := 0
+var _pitcher_close := false
+const LEFTY_FRAMES := 420
 const GAME_CAM_FRAMES := 230
 var _pickups := false
 var _catches := false
@@ -103,15 +120,23 @@ func _initialize() -> void:
 	# and from the first-base side through his throw (MatchScene._throw_down).
 	_throw_down = args.has("throw-down")
 	_game_cam = args.has("game-cam")
+	_lefty_after = args.has("lefty-after")
+	_pitcher_close = args.has("pitcher-close")
+	_pickoff_base = int(str(args.get("pickoff-key", "0")))
 	# --review: the player at bat (swings scripted), every play from its first tick to its last
 	# as the game shows it, a frame every REVIEW_EVERY s, each play's frames numbered on their
 	# own (to see whether each scene is the one meant, start to end).
 	_review = args.has("review")
 	if _review:
 		_highlight = true
+	# --want dp|error|dive (with --review): only plays of that kind, the rest hurried by.
+	_review_want = str(args.get("want", ""))
 	# --leads: the runner on first through a pitch, every 0.1 s from the pitcher's stride to
 	# the ball at the plate, from the infield side (MatchScene._recorded_shuffle).
 	_leads_shots = args.has("leads")
+	# (--leads 3: the runner on third, a runner put there from another base.)
+	if _leads_shots and str(args["leads"]).is_valid_int():
+		_leads_base = clampi(int(str(args["leads"])), 1, 3)
 	# --tags: each tag in the plays (at every base), from beside the tag spot, every 0.15 s
 	# from just before the catch to after the tag; --pickoffs: a runner alone on first is
 	# picked off (with --running, the pickoffs and steals only).
@@ -153,7 +178,7 @@ func _initialize() -> void:
 		_close = Camera3D.new()
 		_close.fov = 38.0
 		root.add_child.call_deferred(_close)
-	if _leads_shots and _close == null:
+	if (_leads_shots or _pitcher_close) and _close == null:
 		_close = Camera3D.new()
 		_close.fov = 40.0
 		root.add_child.call_deferred(_close)
@@ -185,6 +210,8 @@ func _initialize() -> void:
 	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual or _catches else -1)
 	if args.has("human"):
 		_scene.human_team = int(str(args["human"]))
+	if _pickoff_base > 0:
+		_scene.human_team = 1
 	_scene.manual_always = _manual
 	_scene.innings = 3
 	_scene.seed_value = int(str(args.get("seed", "20261121")))
@@ -205,14 +232,46 @@ func _process(_delta: float) -> bool:
 		_scene.resolver.always_steal = true
 	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
 	# game shows it (the cuts in and out of the play included).
-	if _game_cam and (_game_frames > 0 or (_scene._running and _scene._play_time >= 0.0)):
+	if _game_cam and (_game_frames > 0 or (_scene._running and _scene._play_time >= 0.0) or not is_nan(_scene.steal_jump())):
 		Engine.time_scale = 1.0
 		if _close.current:
 			_scene.camera.make_current()
 		if _game_frames % 3 == 0 and _game_frames < GAME_CAM_FRAMES * 3:
 			_shoot("%d_game_%04d" % [_seen, _game_frames / 3])
+			var hh := _scene.highlight()
+			print("match_shots: f%04d state %s running %s play_t %.2f hl %s bc %s shot %s" % [_game_frames / 3, DuelScene.State.keys()[_scene.state], _scene._running, _scene._play_time, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-"), str(_scene._running_bag_shot()).substr(0, 60)])
 		_game_frames += 1
 		return _game_frames >= GAME_CAM_FRAMES * 3 and _due.is_empty()
+	if _pickoff_base > 0:
+		return _pickoff_key_shots()
+	if _lefty_after:
+		if _scene.human_pitches():
+			match _scene.state:
+				DuelScene.State.PRE_PITCH:
+					if _scene.state_time > 0.3:
+						_scene.target = _scene.duel.zone.point(_rng.next_range(0.1, 0.9), _rng.next_range(0.1, 0.9))
+						_scene.press_pitch_button()
+				DuelScene.State.CHARGE:
+					if _scene.ring >= _scene.sweet - 0.02:
+						_scene.release_pitch_button()
+		if _lefty_frames == 0 and not (_scene.state == DuelScene.State.WINDUP and _scene.settings.throws_left):
+			Engine.time_scale = 8.0
+			return false
+		Engine.time_scale = 1.0
+		if _pitcher_close:
+			# (--pitcher-close: from in front of him on the first-base side, as the batter sees him.)
+			var at := Field.to_field(_scene.pitcher.global_position)
+			_close.fov = 30.0
+			_close.look_at_from_position(Field.to_world(at + Vector3(2.2, -4.5, 1.5)), Field.to_world(at + Vector3(0.0, 0.0, 1.2)))
+			_close.make_current()
+		if _lefty_frames % 3 == 0:
+			_shoot("lefty_%04d" % (_lefty_frames / 3))
+			var p := _scene.pitcher
+			var hand := Field.to_field(p.global_transform * p.ball_spot(_scene._throwing_hand)) - Field.to_field(p.global_position)
+			var facing := Vector2(sin(p.global_rotation.y), cos(p.global_rotation.y))
+			print("match_shots: f%04d state %s scale %.0f play_t %.2f hand %s side %.2f yaw %.0f" % [_lefty_frames / 3, DuelScene.State.keys()[_scene.state], p.scale.x, _scene._play_time, _scene._throwing_hand, Vector2(hand.x, hand.y).cross(facing), rad_to_deg(p.global_rotation.y)])
+		_lefty_frames += 1
+		return _lefty_frames >= LEFTY_FRAMES and _due.is_empty()
 	if _broadcast:
 		return _broadcast_shots()
 	if _menus:
@@ -388,15 +447,22 @@ func _close_up_tags(t: float) -> void:
 
 ## The runner on first through each pitch's secondary lead, until three pitches are taken.
 func _lead_shots() -> bool:
-	Engine.time_scale = 1.0 if _scene.game.runner_on(1) != null else 6.0
-	var r: Puppet = _scene.runner_puppets[0]
-	if _scene.game.runner_on(1) == null or not r.visible or _scene._pitch_clock < 0.0 or _scene._leads.is_empty():
+	var b := _leads_base
+	var g := _scene.game
+	if b != 1 and g.runner_on(b) == null and g.runners_on() > 0 and _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.1:
+		var on: BaseRunner = g.bases[0] if g.bases[0] != null else (g.bases[1] if g.bases[1] != null else g.bases[2])
+		g.bases = [null, null, null] as Array[BaseRunner]
+		g.bases[b - 1] = on
+		_scene._place_cast()
+	Engine.time_scale = 1.0 if g.runner_on(b) != null else 6.0
+	var r: Puppet = _scene.runner_puppets[b - 1]
+	if g.runner_on(b) == null or not r.visible or _scene._pitch_clock < 0.0 or _scene._leads.size() < b:
 		if _close.current:
 			_scene.camera.make_current()
 		return _lead_pitch >= 3 and _due.is_empty()
 	var release := _scene.release_time()
-	var lead: Vector2 = _scene._leads[0]
-	var toward := (PlaySim.base_xy(2) - PlaySim.base_xy(1)).normalized()
+	var lead: Vector2 = _scene._leads[b - 1]
+	var toward := (PlaySim.base_xy(b + 1) - PlaySim.base_xy(b)).normalized()
 	var side := Vector2(-toward.y, toward.x)
 	if side.dot(-lead) < 0.0:
 		side = -side
@@ -677,9 +743,21 @@ func _highlight_shots() -> bool:
 	# tick: the highlights are forced before anything of it is shown.)
 	Engine.time_scale = 1.0 if h != null or _scene.state == DuelScene.State.LIVE else 6.0
 	if _review:
-		Engine.time_scale = 1.0 if playing or _scene.state == DuelScene.State.LIVE or _scene.broadcast.current != null else 6.0
 		var showing := _scene._play_time >= 0.0 and _scene._play != null
-		if showing:
+		if showing and not _review_was:
+			var pl := _scene._play
+			match _review_want:
+				"dp":
+					_review_match = pl.result == PaResult.Kind.DOUBLE_PLAY
+				"error":
+					_review_match = pl.errors > 0
+				"dive":
+					_review_match = pl.has_hard_chance() and pl.hard_made
+				_:
+					_review_match = true
+		var watched := _review_match or _review_want == ""
+		Engine.time_scale = 1.0 if watched and (playing or _scene.state == DuelScene.State.LIVE or _scene.broadcast.current != null) else 8.0
+		if showing and watched:
 			if not _review_was:
 				_review_n = 0
 				_review_clock = REVIEW_EVERY
@@ -687,9 +765,11 @@ func _highlight_shots() -> bool:
 			if _review_clock >= REVIEW_EVERY:
 				_review_clock = 0.0
 				_shoot("r%02d_%03d" % [_review_play, _review_n])
+				var hh := _scene.highlight()
+				print("match_shots: r%02d_%03d t %.2f pace %.2f hl %s bc %s eye %s ball %s" % [_review_play, _review_n, _scene._play_time, _scene._pace, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-"), Field.to_field(_scene.camera.global_position), _scene.shown_ball(_scene._play_time)])
 				_review_n += 1
-		elif _review_was:
-			print("match_shots: review play %d: %s, %d frames" % [_review_play, _scene.last_text, _review_n])
+		elif _review_was and watched:
+			print("match_shots: review play %d: %s, %d frames, calls %s" % [_review_play, _scene.last_text, _review_n, str(_scene._play.calls.map(func(c: PlayCall) -> String: return "%.2f@%d %s" % [c.time, c.base, "out" if c.out else "safe"])) if _scene._play != null else ""])
 			_review_play += 1
 		_review_was = showing
 		return _review_play >= _plays and _due.is_empty()
@@ -820,3 +900,54 @@ func _hud_shots() -> bool:
 	elif _taken.has("tab") and _due.is_empty():
 		_scene.bottom_bar.detail = false
 	return _taken.has("tab") and _due.is_empty()
+
+
+## The player's pickoff throws (--pickoff-key): pitched for until a runner is on, then thrown
+## over with the key; each throw from its first frame to after it, as the game shows it.
+func _pickoff_key_shots() -> bool:
+	var g := _scene.game
+	var playing := _scene._running and _scene._play_time >= 0.0
+	if playing or (_pickoff_was and _pickoff_frames < 90):
+		Engine.time_scale = 1.0
+		if _pickoff_frames % 3 == 0:
+			_shoot("%d_pk_%03d" % [_pickoff_shots, _pickoff_frames / 3])
+			var tl := _scene._play.timeline if _scene._play != null else null
+			var runner := ""
+			var cover := ""
+			if tl != null:
+				for k: String in tl.tracks:
+					if k.begins_with("R:"):
+						runner = str(Field.to_field(_scene.runner_puppets[_pickoff_base - 1].global_position))
+					elif k.begins_with("F:") and k != "F:P":
+						cover = "%s %s" % [k, str(tl.position(k, _scene._play_time))]
+			print("match_shots: f%03d state %s play_t %.2f ball %s runner %s cover %s" % [_pickoff_frames / 3, DuelScene.State.keys()[_scene.state], _scene._play_time, str(_scene.shown_ball(_scene._play_time)), runner, cover])
+		_pickoff_frames += 1
+		_pickoff_was = true
+		return false
+	if _pickoff_was:
+		_pickoff_was = false
+		_pickoff_frames = 0
+		_pickoff_shots += 1
+	if _pickoff_shots >= PICKOFF_SHOTS:
+		return _due.is_empty()
+	Engine.time_scale = 8.0
+	if not _scene.human_pitches():
+		return false
+	match _scene.state:
+		DuelScene.State.PRE_PITCH:
+			if _scene.state_time > 0.3 and g.runners_on() > 0 and _scene.pickoffs_left() > 0:
+				if g.runner_on(_pickoff_base) == null:
+					var on: BaseRunner = g.bases[0] if g.bases[0] != null else (g.bases[1] if g.bases[1] != null else g.bases[2])
+					g.bases = [null, null, null] as Array[BaseRunner]
+					g.bases[_pickoff_base - 1] = on
+					_scene._place_cast()
+				Engine.time_scale = 1.0
+				if _scene.pickoff_key([0, KEY_D, KEY_W, KEY_A][_pickoff_base]):
+					print("match_shots: pickoff %d to %d (left %d)" % [_pickoff_shots, _pickoff_base, _scene.pickoffs_left()])
+			elif _scene.state_time > 0.3:
+				_scene.target = _scene.duel.zone.point(_rng.next_range(-0.1, 1.1), _rng.next_range(-0.1, 1.1))
+				_scene.press_pitch_button()
+		DuelScene.State.CHARGE:
+			if _scene.ring >= _scene.sweet - 0.02:
+				_scene.release_pitch_button()
+	return false

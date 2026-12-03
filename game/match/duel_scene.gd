@@ -947,12 +947,56 @@ func signal_call(u: Puppet, kind: StringName, t: float = 0.0) -> void:
 	if lib != null and lib.has(name):
 		# (Each at his own place in the stance: four officials swaying as one looked wound up.)
 		var at := t if kind != &"" else _umpire_clock + float(absi(u.get_instance_id()) % 997) * 0.01
-		u.apply_joints(lib.frame(name, at), lib.clips[name])
+		var frame := lib.frame(name, at)
+		if u == umpire and doing == &"set":
+			frame = slot_stance(frame)
+		u.apply_joints(frame, lib.clips[name])
 	elif kind == &"":
 		u.apply(PuppetClips.umpire())
 	else:
 		u.apply(PuppetClips.umpire_signal(kind, t))
 	u.ease_step(_frame_time)
+
+
+## The plate umpire's stance: the recorded set (a base umpire's, hands on his knees) sunk
+## into the slot, his eyes just over the catcher's head (the user, 2026-12-03: he stood all
+## but upright behind the catcher). The trunk and hands go down; the feet stay, the knees bend.
+const SLOT_SINK := 0.2
+
+
+static func slot_stance(frame: Dictionary[StringName, Vector3]) -> Dictionary[StringName, Vector3]:
+	var out := frame.duplicate()
+	for joint: StringName in frame:
+		if joint == &"Root" or joint == &"LeftFoot" or joint == &"RightFoot":
+			continue
+		var sink := SLOT_SINK * (0.5 if joint == &"LeftLowerLeg" or joint == &"RightLowerLeg" else 1.0)
+		out[joint] = frame[joint] - Vector3(0.0, sink, 0.0)
+	return out
+
+
+## The pitcher in his recorded delivery `clock` s in (his set before it), the ball hand in his
+## glove until the hands break (the user, 2026-12-03, a screenshot of the leg lift: the ball hand
+## was beside the glove, not in it — the recording's wrists are together, but the glove's
+## pocket is a hand's length off the wrist). Drawn into the pocket over a few passes, the arm
+## bending to it.
+const BALL_IN_GLOVE_PASSES := 3
+
+
+func pose_delivery(p: Puppet, clock: float) -> void:
+	var frame := pitch_motion.frame(clock)
+	p.apply_joints(frame, pitch_motion.clip)
+	var weight := pitch_motion.hands_together(clock)
+	var model := p as SkinnedPuppet
+	if weight <= 0.0 or model == null or _throwing_hand != &"RightHand":
+		return
+	var moved := frame.duplicate()
+	for i: int in BALL_IN_GLOVE_PASSES:
+		var miss := (model.target_glove_pocket() - model.ball_spot(&"RightHand")) * weight
+		if miss.length() < 0.01:
+			break
+		for joint: StringName in [&"RightHand", &"RightHandTip"]:
+			moved[joint] = moved[joint] + miss
+		p.apply_joints(moved, pitch_motion.clip)
 
 
 ## Which recording shows each call: a called strike is an out's hammer; time is called with
@@ -979,7 +1023,7 @@ func _pose_players() -> void:
 	pitcher.frame_time = _frame_time
 	batter.frame_time = _frame_time
 	if pitch_motion != null:
-		pitcher.apply_joints(pitch_motion.frame(_pitch_clock), pitch_motion.clip)
+		pose_delivery(pitcher, _pitch_clock)
 	else:
 		pitcher.apply(PuppetClips.pitch(maxf(_pitch_clock, 0.0)))
 	if swing_motion != null:
@@ -1023,12 +1067,18 @@ func _snap_camera() -> void:
 	camera.look_at_from_position(Field.to_world(from), Field.to_world(to))
 
 
+## The highest point (m) the camera following a ball off the bat looks at.
+const FOUL_LOOK_UP := 9.0
+
+
 func _move_camera(delta: float) -> void:
 	var in_play := duel.phase == PitchDuel.Phase.IN_PLAY or (state == State.RESULT and duel.contact != null and duel.contact.made_contact)
 	if in_play and (state == State.RESULT or state_time > 0.0):
 		var ball := duel.ball.pos
 		var from := Vector3(clampf(ball.x * 0.25, -12.0, 12.0), -15.0, 15.0)
-		_follow_target = _follow_target.lerp(Vector3(ball.x, ball.y, maxf(ball.z * 0.5, 0.0)), clampf(delta * 6.0, 0.0, 1.0))
+		# (Looked up at no higher than FOUL_LOOK_UP: a foul fly into the stands was two and a
+		# half seconds of sky.)
+		_follow_target = _follow_target.lerp(Vector3(ball.x, ball.y, clampf(ball.z * 0.5, 0.0, FOUL_LOOK_UP)), clampf(delta * 6.0, 0.0, 1.0))
 		var want := Field.to_world(from)
 		camera.position = camera.position.lerp(want, clampf(delta * 3.0, 0.0, 1.0))
 		camera.fov = lerpf(camera.fov, 40.0, clampf(delta * 3.0, 0.0, 1.0))

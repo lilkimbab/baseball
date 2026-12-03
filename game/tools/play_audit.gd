@@ -90,6 +90,12 @@ func _initialize() -> void:
 	if args.has("throwovers"):
 		MatchScene.throw_over_always = true
 		_steals = true
+	# --pickoff-keys (with --field): the player pitching throws over with the pickoff key before
+	# each pitch with a runner on, as often as it lets him (MatchScene.pickoff_key): checks the
+	# limit a batter, that a throw changes nothing in the count, and the plays' motion.
+	_pickoff_keys = args.has("pickoff-keys")
+	if _pickoff_keys:
+		_steals = true
 	Settings.manual_fielding = _field
 	Settings.highlights = true
 	_scene = (load("res://match/match.tscn") as PackedScene).instantiate() as MatchScene
@@ -150,6 +156,7 @@ func _tick() -> void:
 	if playing:
 		_play_seen = _scene._play
 	_scene.refresh(DT)
+	_rules()
 	# (Steals and pickoffs too, with --steals every runner who can goes.)
 	if playing and not _scene._play.foul and (not _scene._running or _steals):
 		_look()
@@ -161,8 +168,73 @@ func _tick() -> void:
 		_done_moments.clear()
 
 
+## The game's own rules, every frame (the user, 2026-12-03, found these by playing):
+##   short walk   a walk (not an intentional one) after fewer than four pitches to the batter
+##   hand flip    the pitcher (or the batter) shown left-handed and right-handed by turns with
+##                the same man there
+var _pa_key := ""
+var _slides := {}
+const SLIDE_LOOK := 0.3
+const SLIDE_STALL := 0.6
+var _pa_batter := ""
+var _pickoff_keys := false
+var _pickoffs_taken := {}
+var _pickoff_before := ""
+var _pickoff_outs := 0
+var _pa_pitches_from := 0
+var _flip_pitcher := ""
+var _flip_showing := ""
+var _flip_pitcher_sign := 0.0
+var _flip_batter := ""
+var _flip_batter_sign := 0.0
+
+
+func _rules() -> void:
+	var g := _scene.game
+	if g == null or g.over:
+		return
+	var pitched := 0
+	for id: String in g.pitch_counts:
+		pitched += int(g.pitch_counts[id])
+	var key := "%d%s%s" % [g.inning, g.top, g.batter_id()]
+	if key != _pa_key:
+		if _pa_key != "" and _scene.pa_results.has(_pa_batter):
+			var results: PackedStringArray = _scene.pa_results[_pa_batter]
+			var pitches := pitched - _pa_pitches_from
+			if not results.is_empty() and results[-1] == "볼넷" and pitches < 4:
+				_note("short walk", "play %d %s walked after %d pitches" % [_plays, _pa_batter, pitches])
+		_pa_key = key
+		_pa_batter = g.batter_id()
+		_pa_pitches_from = pitched
+	# (Over a replay or another broadcast moment the figures may be the last play's: what they
+	# show then is checked against the man up after it.)
+	var showing := "%s %s" % [DuelScene.State.keys()[_scene.state], (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-")]
+	if _scene._replay_play != null:
+		showing += " replay"
+	# (Who is drawn, not who is up: at the end of a play the next batter, or the next half's
+	# pitcher, is up before he is put on the field, and the change of man is not a flip.)
+	var drawn := _scene._people_key.split("/")
+	if drawn.size() < 2:
+		return
+	var pitcher := drawn[0]
+	var sign := signf(_scene.pitcher.scale.x)
+	if pitcher == _flip_pitcher and sign != _flip_pitcher_sign and _scene._play_time < 0.0:
+		_note("hand flip", "play %d pitcher %s %s -> %s (%s, was %s) t %.1f" % [_plays, pitcher, _flip_pitcher_sign, sign, showing, _flip_showing, _scene.state_time])
+	_flip_pitcher = pitcher
+	_flip_pitcher_sign = sign
+	var batter := drawn[1]
+	var bsign := signf(_scene.batter.scale.x)
+	# (Also as he runs; not into a home run's finish, which comes after a cut.)
+	if batter == _flip_batter and bsign != _flip_batter_sign and not _scene.hr_trot_on():
+		_note("hand flip", "play %d batter %s %s -> %s (%s, was %s) t %.1f" % [_plays, batter, _flip_batter_sign, bsign, showing, _flip_showing, _scene.state_time])
+	_flip_batter = batter
+	_flip_batter_sign = bsign
+	_flip_showing = showing
+
+
 func _forget() -> void:
 	_last.clear()
+	_slides.clear()
 	_spot.clear()
 	_glide.clear()
 	_overlaps.clear()
@@ -215,6 +287,16 @@ func _look() -> void:
 				if moved / step > JUMP_SPEED and moved > 0.35:
 					var track: Variant = _scene._play.timeline.tracks.get(key, PackedVector4Array())
 					_note("jump", "%s t=%.2f moved %.1f m (doing %s after %s, result %s by %s, fielded %s at %.2f, hard %s at %.2f, track %s)" % [key, t, moved, str(_scene._doing.get(p, &"")), str(before[3]), PaResult.Kind.keys()[_scene._play.result], _scene._play.fielders, _scene._play.timeline.fielded_key, _scene._play.timeline.fielded_time, Position.code(_scene._play.hard_fielder), _scene._play.hard_time, str(track).substr(0, 160)])
+				# A slide begun where he stands (the user, 2026-12-03: "running in, then he slides on
+				# the spot"): under SLIDE_STALL m covered in the first SLIDE_LOOK s of it.
+				if str(now[3]) == "slide" and str(before[3]) != "slide":
+					_slides[key] = [t, at]
+				if _slides.has(key) and t - float(_slides[key][0]) >= SLIDE_LOOK:
+					var from: Vector3 = _slides[key][1]
+					var went := Vector2(at.x - from.x, at.y - from.y).length()
+					if str(now[3]) == "slide" and went < SLIDE_STALL:
+						_note("slide stall", "%s t=%.2f went %.2f m in the first %.1f s of the slide (result %s by %s)" % [key, t, went, SLIDE_LOOK, PaResult.Kind.keys()[_scene._play.result], _scene._play.fielders])
+					_slides.erase(key)
 				# Legs running under a man who stays put; a man carried along while he stands.
 				var doing := str(now[3])
 				var running := doing == "run" or doing == "backpedal" or doing == "matched" or doing.ends_with("_on_the_run")
@@ -304,7 +386,9 @@ func _look() -> void:
 	# (A ball high in the air may go out of the top of the picture: the camera keeps where it
 	# comes down and the man going for it, and the ball is marked at the edge.)
 	var above := ball.z > MatchScene.FLY_LOOK_UP and cam.unproject_position(Field.to_world(ball)).y < 0.0
-	if not close and not trot and not above and not cam.is_position_in_frustum(Field.to_world(ball)) and t < _scene._play.timeline.duration:
+	# (A pickoff is seen from beside its bag: the ball comes into the picture on its way there.)
+	var coming := _scene.pickoff_on() and not shot.is_empty() and t < float(shot["arrive"]) - 0.25
+	if not close and not trot and not above and not coming and not cam.is_position_in_frustum(Field.to_world(ball)) and t < _scene._play.timeline.duration:
 		_lost += step
 		if _lost > LOST_TIME and not _lost_noted:
 			_lost_noted = true
@@ -336,6 +420,29 @@ func _play_for_the_player() -> void:
 	if _scene.human_pitches():
 		match _scene.state:
 			DuelScene.State.PRE_PITCH:
+				var g := _scene.game
+				var pa := "%d%s%s" % [g.inning, g.top, g.batter_id()]
+				if _pickoff_before != "" and _scene.state_time > 0.1:
+					var now := "%d-%d %s" % [g.balls, g.strikes, pa]
+					var picked := g.outs != _pickoff_outs or not now.ends_with(_pickoff_before.substr(_pickoff_before.find(" ", 5) + 1))
+					if picked:
+						_counts["picked off"] = int(_counts.get("picked off", 0)) + 1
+					elif _pickoff_before.substr(5) != now:
+						_note("pickoff", "play %d the count moved on a throw-over: %s -> %s" % [_plays, _pickoff_before.substr(5), now])
+					_pickoff_before = ""
+				if _pickoff_keys and _scene.state_time > 0.15 and _scene.state_time < 0.3 and g.runners_on() > 0:
+					var lead := 3 if g.runner_on(3) != null else (2 if g.runner_on(2) != null else 1)
+					var left := _scene.pickoffs_left()
+					var before := "%d-%d %s" % [g.balls, g.strikes, pa]
+					var outs := g.outs
+					if _scene.pickoff_key([0, KEY_D, KEY_W, KEY_A][lead]):
+						_pickoffs_taken[pa] = int(_pickoffs_taken.get(pa, 0)) + 1
+						_counts["pickoff throws"] = int(_counts.get("pickoff throws", 0)) + 1
+						if left <= 0 or int(_pickoffs_taken[pa]) > MatchScene.PICKOFFS_A_BATTER:
+							_note("pickoff", "play %d throw %d to the same batter" % [_plays, _pickoffs_taken[pa]])
+						_pickoff_before = "safe " + before
+						_pickoff_outs = outs
+						return
 				if _scene.state_time > 0.3:
 					_scene.target = duel.zone.point(_rng.next_range(0.1, 0.9), _rng.next_range(0.1, 0.9))
 					_scene.press_pitch_button()
@@ -405,12 +512,14 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])
 		for where: String in _examples.get(what, []):
 			print("audit:      %s" % where)
+	if _counts.has("pickoff throws"):
+		print("audit: pickoff throws: %d, runners picked off: %d" % [int(_counts["pickoff throws"]), int(_counts.get("picked off", 0))])
 	if _counts.has("close-up frames"):
 		print("audit: close-up frames looked at: %d" % int(_counts["close-up frames"]))
 	quit(0)

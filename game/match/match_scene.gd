@@ -307,6 +307,10 @@ var _board_shown := ""
 ## opens with its own pitch (a computer runner's steal) rather than at the catch.
 var _running := false
 var _running_pitch := false
+## It is a pickoff throw (or a throw-over that gets nobody): shown from beside the bag at its
+## own speed, the call made whether it is close or not (the user, 2026-12-03: "throw it and
+## show first base, out or safe, and as in real pickoffs nearly always safe").
+var _pickoff_play := false
 ## Each puppet's motion-matched running, and when it was last used.
 var _playbacks: Dictionary[Puppet, MotionMatcher.Playback] = {}
 var _playback_used: Dictionary[Puppet, float] = {}
@@ -673,6 +677,16 @@ func trot_showing() -> bool:
 func help_keys() -> String:
 	if steal_base() > 0:
 		return "Shift 도루   Space 번트   F 작전·교체   Esc 일시정지"
+	# Pitching with a runner on: the pickoff keys for the bases with a runner, and how many are
+	# left to this batter.
+	if human_pitches() and game != null and not game.over and game.runners_on() > 0:
+		var keys := PackedStringArray()
+		for base: int in [1, 2, 3]:
+			if game.runner_on(base) != null:
+				keys.append(["", "D", "W", "A"][base])
+		if pickoffs_left() > 0:
+			return "Shift+%s 견제 (남은 %d)   F 작전·교체   Esc 일시정지" % ["·".join(keys), pickoffs_left()]
+		return "견제 없음   F 작전·교체   Esc 일시정지"
 	# (Esc opens the pause menu: "종료" had said it ended the game — text.md, 2026-12-02.)
 	return "Space 번트   F 작전·교체   F3 관전   Esc 일시정지"
 
@@ -706,6 +720,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if key != null and not key.echo and key.keycode == KEY_SHIFT and steal_key(key.pressed):
+		get_viewport().set_input_as_handled()
+		return
+	if key != null and key.pressed and not key.echo and key.shift_pressed and pickoff_key(key.keycode):
 		get_viewport().set_input_as_handled()
 		return
 	# Space during a home run's trot: on to the next batter.
@@ -1077,6 +1094,7 @@ func _finish_steal() -> bool:
 	_moves = PlayMoves.read(play.timeline, play.calls, false)
 	_running = true
 	_running_pitch = false
+	_pickoff_play = false
 	_close_running_play()
 	_play_time = 0.0
 	_pending.clear()
@@ -1102,8 +1120,8 @@ func _close_running_play() -> void:
 	# Played at its own speed, as other games show a steal; a close tag slows for a moment
 	# in the same picture, the call drawn large (the user, 2026-12-03: slowed from the pitch
 	# on and too slow; then a replay after the play was one scene twice).
-	# (Not a throw-over: routine, however close.)
-	if Settings.highlights and not (_play.calls.size() == 1 and _play.calls[0].base == 1 and not _play.calls[0].out):
+	# (Not a pickoff: thrown and called at its own speed.)
+	if Settings.highlights and not _pickoff_play:
 		var close := PlayHighlight.close_play(_play, [], PlayHighlight.CLOSE_RUNNING)
 		if close != null:
 			var call := close.from + PlayHighlight.CLOSE_BEFORE
@@ -1837,6 +1855,7 @@ func _show_loose_ball(events: Array[GameEvent], loose: GameEvent) -> bool:
 	_moves = PlayMoves.read(_play.timeline, _play.calls, false)
 	_running = true
 	_running_pitch = false
+	_pickoff_play = false
 	_cut = true
 	_play_time = 0.0
 	_pending.clear()
@@ -1961,6 +1980,7 @@ func _end_play() -> void:
 	_dropped_bat.visible = false
 	_running = false
 	_running_pitch = false
+	_pickoff_play = false
 	_choice_open = false
 	_charge = -1.0
 	var counted := not _pending.is_empty()
@@ -2269,6 +2289,8 @@ func _drain() -> bool:
 		var e := resolver.before_pitch(game)
 		if e == null:
 			return _throw_over()
+		if _arm_steal(e):
+			continue
 		if _show_running(e):
 			return true
 		_apply(e)
@@ -2286,8 +2308,9 @@ func _show_running(e: GameEvent) -> bool:
 	if not shows_running_plays():
 		return false
 	var play: PlayResult = null
-	if e.kind == GameEvent.Kind.PICKOFF and e.moves.size() == 1 and game.runner_on(1) != null:
-		play = RunningPlay.pickoff(game.runner_on(1).player_id, _stands.get(Position.Kind.B1, PlaySim.base_xy(1)), resolver.motion)
+	if e.kind == GameEvent.Kind.PICKOFF and e.moves.size() == 1 and game.runner_on(e.moves[0].from) != null:
+		var base := e.moves[0].from
+		play = RunningPlay.pickoff_at(base, game.runner_on(base).player_id, _stands.get(_pickoff_cover(base), PlaySim.base_xy(base)), resolver.motion)
 	elif e.kind == GameEvent.Kind.STEAL and e.moves.size() == 1 and e.fielders != "E2":
 		var m := e.moves[0]
 		if m.from < 1 or m.from > 2 or game.runner_on(m.from) == null:
@@ -2314,7 +2337,9 @@ func _start_running_play(play: PlayResult, e: GameEvent) -> void:
 	_play = play
 	_moves = PlayMoves.read(play.timeline, play.calls, false)
 	_running = true
-	_running_pitch = true
+	# (A pitch only in a steal shown from it: a pickoff or a throw-over has none.)
+	_running_pitch = e != null and e.kind == GameEvent.Kind.STEAL
+	_pickoff_play = e == null or e.kind == GameEvent.Kind.PICKOFF
 	_close_running_play()
 	_play_time = 0.0
 	_pending.clear()
@@ -2323,6 +2348,55 @@ func _start_running_play(play: PlayResult, e: GameEvent) -> void:
 	_runners_at_start = [_id_on(1), _id_on(2), _id_on(3)]
 	_batter_at_start = ""
 	_enter(State.RESULT)
+
+
+## The person pitching throws over himself (the user, 2026-12-03): Shift + D, W or A to first,
+## second or third (docs/04), before he starts his delivery, PICKOFFS_A_BATTER times a batter
+## at most. Most come to nothing; now and then the runner is caught
+## (PhysicalResolver.pickoff_try). True when the key was taken.
+const PICKOFFS_A_BATTER := 2
+var _pickoffs_batter := ""
+var _pickoffs_made := 0
+
+
+## How long before he lets a pickoff throw go the pitcher comes out of his set (s).
+const PICKOFF_TURN := 0.45
+
+
+## A pickoff throw is being shown (PlayOverlay draws its call however clear).
+func pickoff_on() -> bool:
+	return _running and _pickoff_play and _play != null
+
+
+func pickoff_key(code: int) -> bool:
+	var base: int = {KEY_D: 1, KEY_W: 2, KEY_A: 3}.get(code, 0)
+	if base == 0 or not human_pitches() or game == null or game.over or _play_time >= 0.0:
+		return false
+	if state != State.PRE_PITCH:
+		return false
+	if game.runner_on(base) == null or pickoffs_left() <= 0:
+		return false
+	_pickoffs_made += 1
+	var out := resolver.pickoff_try(game, base)
+	var runner := game.runner_on(base).player_id
+	var margin := randf_range(0.05, 0.14) if randf() < 0.2 else randf_range(0.3, 0.8)
+	var play := RunningPlay.pickoff_at(base, runner, _stands.get(_pickoff_cover(base), PlaySim.base_xy(base)), resolver.motion, out, margin)
+	_start_running_play(play, PhysicalResolver.picked_off(base) if out else null)
+	return true
+
+
+## Pickoff throws the person pitching has left to this batter.
+func pickoffs_left() -> int:
+	var batter := "%d%s%s" % [game.inning, game.top, game.batter_id()]
+	if batter != _pickoffs_batter:
+		_pickoffs_batter = batter
+		_pickoffs_made = 0
+	return PICKOFFS_A_BATTER - _pickoffs_made
+
+
+## Who takes a pickoff throw at `base`.
+static func _pickoff_cover(base: int) -> Position.Kind:
+	return Position.Kind.B1 if base == 1 else (Position.Kind.SS if base == 2 else Position.Kind.B3)
 
 
 ## Throw-overs to first (the user, 2026-12-03: pickoffs were always outs, "look into it
@@ -2394,6 +2468,32 @@ func _begin_windup() -> void:
 	super._begin_windup()
 	if human_pitches() and decision != null and resolver != null:
 		resolver.tire(game, decision)
+	# A computer runner set to steal goes with this pitch, as the player's own does (steal_key).
+	if _ai_steal > 0 and game.runner_on(_ai_steal) != null and is_nan(_steal_jump):
+		_steal_from = _ai_steal
+		_steal_jump = 0.0
+		_steal_go_at = 0.0
+		resolver.human_steal = _steal_from
+	_ai_steal = 0
+
+
+## A computer runner's steal, on the next pitch (0 for none).
+var _ai_steal := 0
+
+
+## A computer runner's steal of one base goes on the next real pitch, not as a play of its own
+## before it (the user, 2026-12-03: a lob of a pitch was shown for it, then the throw out, though
+## the pitch had been thrown already): he breaks with the delivery, a ball hit carries him on,
+## one taken is thrown on from the catcher's mitt (_finish_steal); the event is settled there,
+## not now. True when it is set (a double steal, one thrown away, are reported as before).
+func _arm_steal(e: GameEvent) -> bool:
+	if e.kind != GameEvent.Kind.STEAL or e.moves.size() != 1 or e.fielders == "E2" or not shows_running_plays():
+		return false
+	var m := e.moves[0]
+	if m.from < 1 or m.from > 2 or game.runner_on(m.from) == null:
+		return false
+	_ai_steal = m.from
+	return true
 
 
 ## A pitcher for each bullpen mound, throwing while his manager has him warming up: the away
@@ -2693,14 +2793,31 @@ func _recorded_shuffle(r: Puppet, i: int, toward: Vector2, dt: float) -> bool:
 
 ## A runner off his base, set: recorded from video (GestureMotion runner_lead: feet wide, knees
 ## bent, hands at the knees, a little sway), each man at his own point of it; the key pose
-## without the pack.
+## without the pack. The runner on third stands (stand_wait, CMU), his weight on his feet.
 func _lead_stance(p: Puppet) -> void:
 	var lib := GestureMotion.shared()
+	if p == runner_puppets[2] and lib != null and lib.has(&"stand_wait"):
+		# The runner on third stands, no crouched lead made to dive back from (the user,
+		# 2026-12-03: "서서 있어야지"). (Its first moment: further on he wanders a metre and
+		# turns half round. Recorded facing the other way from the lead stance: he stood with
+		# his back to the plate.)
+		p.frame_time = _frame_time
+		p.apply_joints(turned_round(lib.frame(&"stand_wait", 0.0)), lib.clips[&"stand_wait"])
+		return
 	if lib != null and lib.has(&"runner_lead"):
 		p.frame_time = _frame_time
 		p.apply_joints(lib.frame(&"runner_lead", _motion_clock + float(p.get_instance_id() % 97) * 0.07), lib.clips[&"runner_lead"])
 	else:
 		p.apply(PuppetClips.lead_off())
+
+
+## A recorded frame turned half round about the upright.
+static func turned_round(frame: Dictionary[StringName, Vector3]) -> Dictionary[StringName, Vector3]:
+	var out: Dictionary[StringName, Vector3] = {}
+	for joint: StringName in frame:
+		var v := frame[joint]
+		out[joint] = Vector3(-v.x, v.y, -v.z)
+	return out
 
 
 ## A fielder's stance, k of the way through his creep in as the pitch comes (0 standing easy,
@@ -2774,7 +2891,9 @@ func _place_cast() -> void:
 			_leads.append(Vector2.ZERO)
 		_leads[i] = lead
 		r.position = Field.to_world(Vector3(lead.x, lead.y, 0.0))
-		r.rotation.y = _yaw_toward(lead, Vector2.ZERO)
+		# Square to the base path, facing in, as in his secondary lead (faced to the plate,
+		# the man on third swung a right angle round as the pitcher began).
+		r.rotation.y = _yaw_toward(Vector2.ZERO, toward.rotated(PI / 2.0))
 		_lead_stance(r)
 	var next_up := game.batting_team()
 	on_deck.position = Field.to_world(Vector3(11.0 if game.batting() == GameState.HOME else -11.0, -1.5, 0.0))
@@ -3133,7 +3252,8 @@ func _show_play(t: float) -> void:
 	elif _hr_finish_batter(t):
 		pass
 	elif tl.tracks.has(batter_key):
-		batter.scale.x = 1.0
+		# (A left-hander stays his mirror image as he runs: drawn as a right-hander from his
+		# first stride, his follow-through and helmet turned round in a frame.)
 		_move_puppet(batter, tl, batter_key, t)
 		# He runs from where he stood in the box, not from the middle of the plate (he jumped
 		# a metre and more to it at contact), from the moment he is first shown running (after
@@ -3226,6 +3346,12 @@ func shown_ball(t: float) -> Vector3:
 			if t < RunningPlay.STEAL_LEAD_IN:
 				return held
 			return _from_the_hand(RunningPlay.STEAL_LEAD_IN, RunningPlay.STEAL_LEAD_IN + RunningPlay.PITCH_FLIGHT, held, t)
+		# A pickoff throw: in the pitcher's hand until he lets it go, then out of it.
+		if _pickoff_play and not _play.timeline.throws.is_empty():
+			var first: PackedVector4Array = _play.timeline.throws[0]
+			if t < first[1].x:
+				var in_hand := Field.to_field(pitcher.global_transform * pitcher.ball_spot(_throwing_hand))
+				return in_hand if t < first[0].x else _from_the_hand(first[0].x, first[1].x, in_hand, t)
 		# Otherwise as in any play: in the glove of whoever took it (the man covering the bag
 		# holds it through the tag; it hung over the bag, the user 2026-12-03).
 	# Who has the ball: the last fielder to take it, until he lets it go. It is in his glove,
@@ -3398,9 +3524,7 @@ func _umpire_signals(t: float) -> void:
 	for c: PlayCall in _play.calls:
 		if t < c.time or t > c.time + 1.6:
 			continue
-		# (A throw-over he is back from easily: no call made.)
-		if _running and _pending.is_empty() and not c.out and c.margin >= PlayOverlay.CLOSE:
-			continue
+		# (A pickoff is called however clear; a steal or a loose ball he is in easily, not.)
 		var base := PlaySim.base_xy(c.base)
 		var nearest := -1
 		var best := INF
@@ -3513,6 +3637,12 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	p.frame_time = _frame_time
 	var here := Vector2(now.x, now.y)
 	var m: PlayMoves.Moment = _moves.now(key, t) if _moves != null else null
+	# A pickoff: the pitcher in his set until he turns and throws (stood like an infielder,
+	# crouched, while the shortstop broke for second).
+	if _pickoff_play and key == "F:P" and pitch_motion != null and not tl.throws.is_empty() and t < tl.throws[0][0].x - PICKOFF_TURN:
+		p.rotation.y = PI
+		pose_delivery(p, 0.0)
+		return &"set"
 	# On a steal the pitcher delivers and the catcher waits in his crouch for the pitch.
 	if _running_pitch and key == "F:P" and t < RunningPlay.STEAL_LEAD_IN + 0.4 and _play.calls[0].base != 1:
 		p.rotation.y = PI
@@ -4347,6 +4477,10 @@ static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) 
 		p.apply(base.blend(pose, reach))
 
 
+## Gravity (m/s²) for the arc of a thrown ball.
+const THROW_GRAVITY := 9.8
+
+
 ## The ball's position from the key frames, with throws drawn as arcs.
 func _ball_at(tl: PlayTimeline, t: float) -> Vector3:
 	var p := tl.position("ball", t)
@@ -4354,9 +4488,11 @@ func _ball_at(tl: PlayTimeline, t: float) -> Vector3:
 		var a := th[0]
 		var b := th[1]
 		if t > a.x and t < b.x:
+			# As thrown: risen as high as gravity takes back over its flight (a metre and a
+			# third over a pickoff's 19 m, made in two thirds of a second, it looked lobbed).
 			var f := (t - a.x) / (b.x - a.x)
-			var d := Vector2(b.y - a.y, b.z - a.z).length()
-			p.z += 4.0 * minf(d / 14.0, 6.0) * f * (1.0 - f)
+			var flight := b.x - a.x
+			p.z += 4.0 * (THROW_GRAVITY * flight * flight / 8.0) * f * (1.0 - f)
 	return p
 
 
@@ -4379,6 +4515,18 @@ func _move_camera_play(delta: float) -> void:
 	# pitcher; from the catch high behind the plate, the picture going with the throw to the
 	# bag and closing in on it for the tag. One cut. (A close tag slows down in it.)
 	var shot := _running_bag_shot()
+	if not shot.is_empty() and _pickoff_play:
+		# A pickoff: from beside the bag from the start, the runner getting back and the tag
+		# in the picture, the throw coming into it.
+		var view := _bag_view(int(shot["base"]), str(shot["key"]))
+		var follow := clampf(delta * 6.0, 0.0, 1.0)
+		_follow_target = view[1] if _cut else _follow_target.lerp(view[1], follow)
+		_cut = false
+		_close = false
+		camera.fov = view[2]
+		camera.position = Field.to_world(view[0])
+		camera.look_at(Field.to_world(_follow_target))
+		return
 	if not shot.is_empty():
 		_close = false
 		if _play_time < float(shot["caught"]):

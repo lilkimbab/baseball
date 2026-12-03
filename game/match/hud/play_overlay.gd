@@ -175,7 +175,8 @@ func _mini_diamond(tl: PlayTimeline, t: float) -> void:
 ## The umpire's call on a close play, for a moment after it is made.
 func _call(t: float) -> void:
 	for c: PlayCall in scene._play.calls:
-		if c.margin >= CLOSE or t < c.time or t > c.time + CALL_SHOWN:
+		# (A pickoff's call is shown however clear: it is all there is to see.)
+		if (c.margin >= CLOSE and not scene.pickoff_on()) or t < c.time or t > c.time + CALL_SHOWN:
 			continue
 		var line := "아웃!" if c.out else "세이프!"
 		var alpha := clampf((c.time + CALL_SHOWN - t) / 0.3, 0.0, 1.0)

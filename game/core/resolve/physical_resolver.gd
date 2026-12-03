@@ -255,6 +255,10 @@ func _pickoff(state: GameState) -> GameEvent:
 	var lead := state.runner_on(1)
 	if lead == null or not state.base_empty(2):
 		return null
+	# (Not for the person pitching: the computer threw over for him, before he had touched the
+	# ball — the user, 2026-12-03.)
+	if person_pitches == state.fielding() and not always_pickoff:
+		return null
 	var pitcher := state.fielding_team().player(state.pitcher_id())
 	var runner := state.batting_team().player(lead.player_id)
 	var speed := runner.batting.speed if runner != null else 50.0
@@ -265,6 +269,32 @@ func _pickoff(state: GameState) -> GameEvent:
 		e.fielders = "1-3"
 		return e
 	return null
+
+
+## The person's own pickoff throw to `base` (the user, 2026-12-03: a key for it, twice a
+## batter): whether it gets the runner. Most do not (about one throw in fifty at first in the
+## major leagues before their limit; fewer at second and third, the runners closer): more with
+## a pitcher good at holding runners on, more on a quicker man's longer lead.
+const PICKOFF_TRY_OUT: Array[float] = [0.0, 0.02, 0.01, 0.005]
+
+
+func pickoff_try(state: GameState, base: int) -> bool:
+	var on := state.runner_on(base)
+	if on == null:
+		return false
+	var pitcher := state.fielding_team().player(state.pitcher_id())
+	var runner := state.batting_team().player(on.player_id)
+	var speed := runner.batting.speed if runner != null else 50.0
+	var hold := pitcher.pitching.hold if pitcher != null and pitcher.pitching != null else 50.0
+	return rng.chance(PICKOFF_TRY_OUT[clampi(base, 1, 3)] * exp(0.2 * (hold - 50.0) / 15.0 + 0.15 * (speed - 50.0) / 15.0))
+
+
+## The event for a runner picked off `base`.
+static func picked_off(base: int) -> GameEvent:
+	var m := RunnerMove.out_at_base(base, base, RunnerMove.OutKind.TAG)
+	var e := GameEvent.running(GameEvent.Kind.PICKOFF, [m] as Array[RunnerMove])
+	e.fielders = "1-%d" % (3 if base == 1 else (6 if base == 2 else 5))
+	return e
 
 
 ## At the start of a plate appearance each runner with an open base ahead decides whether
