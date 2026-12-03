@@ -52,6 +52,7 @@ var _review_n := 0
 var _review_play := 0
 var _review_was := false
 var _review_want := ""
+var _chase_cam := false
 var _review_match := true
 const REVIEW_EVERY := 0.2
 var _leads_shots := false
@@ -74,7 +75,7 @@ const PICKOFF_SHOTS := 2
 var _lefty_frames := 0
 var _pitcher_close := false
 const LEFTY_FRAMES := 420
-const GAME_CAM_FRAMES := 230
+var GAME_CAM_FRAMES := 230
 var _pickups := false
 var _catches := false
 var _args_marker := false
@@ -120,6 +121,9 @@ func _initialize() -> void:
 	# and from the first-base side through his throw (MatchScene._throw_down).
 	_throw_down = args.has("throw-down")
 	_game_cam = args.has("game-cam")
+	# (--frames n: how many of the game camera's frames, every third, from the first steal.)
+	if args.has("frames"):
+		GAME_CAM_FRAMES = int(str(args["frames"]))
 	_lefty_after = args.has("lefty-after")
 	_pitcher_close = args.has("pitcher-close")
 	_pickoff_base = int(str(args.get("pickoff-key", "0")))
@@ -131,6 +135,7 @@ func _initialize() -> void:
 		_highlight = true
 	# --want dp|error|dive (with --review): only plays of that kind, the rest hurried by.
 	_review_want = str(args.get("want", ""))
+	_chase_cam = args.has("chase-cam")
 	if _review_want == "error":
 		PlaySim.errors_scale = 12.0
 	# --leads: the runner on first through a pitch, every 0.1 s from the pitcher's stride to
@@ -766,12 +771,31 @@ func _highlight_shots() -> bool:
 					_review_match = pl.errors > 0
 				"dive":
 					_review_match = not pl.timeline.dive_keys.is_empty()
+				"fly":
+					_review_match = pl.result == PaResult.Kind.FLY_OUT or pl.result == PaResult.Kind.DOUBLE or pl.result == PaResult.Kind.TRIPLE
 				"dpdive":
 					_review_match = pl.result == PaResult.Kind.DOUBLE_PLAY or not pl.timeline.dive_keys.is_empty()
 				_:
 					_review_match = true
 		var watched := _review_match or _review_want == ""
 		Engine.time_scale = 1.0 if watched and (playing or _scene.state == DuelScene.State.LIVE or _scene.broadcast.current != null) else 8.0
+		# --chase-cam: from beside the man who will take the ball, 8 m off his path (a fly's
+		# chase, as close as a broadcast's cut to him).
+		if showing and watched and _chase_cam and _scene._play.timeline.fielded_key != "":
+			var key := _scene._play.timeline.fielded_key
+			var tl := _scene._play.timeline
+			var here := tl.position(key, _scene._play_time)
+			var ahead := tl.position(key, _scene._play_time + 0.3)
+			var way := Vector2(ahead.x - here.x, ahead.y - here.y)
+			if way.length() < 0.05:
+				way = Vector2(-here.x, -here.y)
+			var side := Vector2(-way.y, way.x).normalized() * 8.0
+			if _close == null:
+				_close = Camera3D.new()
+				root.add_child(_close)
+			_close.fov = 30.0
+			_close.look_at_from_position(Field.to_world(Vector3(here.x + side.x, here.y + side.y, 1.6)), Field.to_world(Vector3(here.x, here.y, 1.0)))
+			_close.make_current()
 		if showing and watched:
 			if not _review_was:
 				_review_n = 0
@@ -781,7 +805,24 @@ func _highlight_shots() -> bool:
 				_review_clock = 0.0
 				_shoot("r%02d_%03d" % [_review_play, _review_n])
 				var hh := _scene.highlight()
-				print("match_shots: r%02d_%03d t %.2f pace %.2f hl %s bc %s eye %s ball %s" % [_review_play, _review_n, _scene._play_time, _scene._pace, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-"), Field.to_field(_scene.camera.global_position), _scene.shown_ball(_scene._play_time)])
+				# The fielder nearest the ball, and what he is doing.
+				var ball_now := _scene.shown_ball(_scene._play_time)
+				var near_kind := Position.Kind.P
+				var near_d := INF
+				for fk: Position.Kind in _scene.fielders:
+					var fd := Vector2(Field.to_field(_scene.fielders[fk].global_position).x - ball_now.x, Field.to_field(_scene.fielders[fk].global_position).y - ball_now.y).length()
+					if fd < near_d:
+						near_d = fd
+						near_kind = fk
+				var fp: Puppet = _scene.fielders[near_kind]
+				if _scene._play.timeline.fielded_key != "":
+					var fk2 := Position.from_code(_scene._play.timeline.fielded_key.substr(2))
+					fp = _scene.fielders[fk2]
+					near_kind = fk2
+				var pb: MotionMatcher.Playback = _scene._playbacks.get(fp)
+				if pb != null and MotionMatcher.shared() != null:
+					print("match_shots:   clip %s" % MotionMatcher.shared().clips[pb.clip].source)
+				print("match_shots: r%02d_%03d t %.2f pace %.2f hl %s ball %s | %s %.1f m doing %s" % [_review_play, _review_n, _scene._play_time, _scene._pace, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), ball_now, Position.code(near_kind), near_d, _scene._doing.get(fp, &"-")])
 				_review_n += 1
 		elif _review_was and watched:
 			print("match_shots: review play %d: %s, %d frames, calls %s" % [_review_play, _scene.last_text, _review_n, str(_scene._play.calls.map(func(c: PlayCall) -> String: return "%.2f@%d %s" % [c.time, c.base, "out" if c.out else "safe"])) if _scene._play != null else ""])

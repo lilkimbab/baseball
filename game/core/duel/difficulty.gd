@@ -12,6 +12,9 @@ extends RefCounted
 enum Level { ROOKIE, PRO, ALL_STAR, LEGEND }
 
 const NAMES: Array[String] = ["루키", "프로", "올스타", "레전드"]
+## A person's power swing (DuelSettings.power_lower, power_window).
+const PERSON_POWER_LOWER := 0.006
+const PERSON_POWER_WINDOW := 0.82
 ## How often the person's batter gets out of the way of a pitch that got away.
 const PERSON_DODGE := 0.92
 const IDS: Array[String] = ["rookie", "pro", "all_star", "legend"]
@@ -21,14 +24,19 @@ const IDS: Array[String] = ["rookie", "pro", "all_star", "legend"]
 ##   floor    share of a small aiming error that still counts (DuelSettings.aim_scale)
 ##   forgive  aiming error forgiven almost wholly, m (DuelSettings.aim_forgiven)
 ##   yaw      spread of the bat's angle at contact, degrees (DuelSettings.yaw_spread)
+##   place    how much an inside or outside pitch pulls or pushes the ball (DuelSettings.location_yaw)
+##   edge     the bat's angle at the edge of the timing window, degrees (DuelSettings.timing_yaw):
+##            under the computer's 55, a little early or late is pulled or pushed fair
+##   (yaw and place halved and more, 2026-12-04: timed well, a person fouled one swing in seven
+##   off sideways — the user: "맞아도 파울이 잘 난다")
 ##   barrel   spread of where the barrel meets the ball, as a share (DuelSettings.barrel_scale)
 ##   scatter  how much more a pitch let go off the moment misses (DuelSettings.hand_scatter; one
 ##            let go at the right moment goes where it was aimed at every level)
 const TABLE := {
-	Level.ROOKIE: {"timing": 1.2, "floor": 0.05, "forgive": 0.06, "yaw": 3.0, "barrel": 0.9, "scatter": 1.0},
-	Level.PRO: {"timing": 0.83, "floor": 0.47, "forgive": 0.034, "yaw": 9.2, "barrel": 1.18, "scatter": 2.4},
-	Level.ALL_STAR: {"timing": 0.7, "floor": 0.7, "forgive": 0.024, "yaw": 11.0, "barrel": 1.4, "scatter": 2.8},
-	Level.LEGEND: {"timing": 0.62, "floor": 0.9, "forgive": 0.018, "yaw": 13.0, "barrel": 1.6, "scatter": 3.1},
+	Level.ROOKIE: {"timing": 1.2, "floor": 0.05, "forgive": 0.06, "yaw": 2.0, "place": 0.35, "edge": 34.0, "barrel": 0.9, "scatter": 1.0},
+	Level.PRO: {"timing": 0.83, "floor": 0.47, "forgive": 0.034, "yaw": 4.0, "place": 0.5, "edge": 40.0, "barrel": 1.18, "scatter": 2.4},
+	Level.ALL_STAR: {"timing": 0.7, "floor": 0.7, "forgive": 0.024, "yaw": 6.0, "place": 0.65, "edge": 45.0, "barrel": 1.4, "scatter": 2.8},
+	Level.LEGEND: {"timing": 0.62, "floor": 0.9, "forgive": 0.018, "yaw": 8.0, "place": 0.8, "edge": 50.0, "barrel": 1.6, "scatter": 3.1},
 }
 
 
@@ -89,6 +97,12 @@ static func for_batter(s: DuelSettings, level: int) -> void:
 	s.aim_forgiven = float(t["forgive"])
 	s.aim_forgiving = true
 	s.yaw_spread = float(t["yaw"])
+	s.location_yaw = float(t.get("place", 1.0))
+	s.timing_yaw = float(t.get("edge", SwingModel.MAX_YAW_DEG))
+	# His power swing: lower under the ball, and less narrow a window than the computer's.
+	s.power_lower = PERSON_POWER_LOWER
+	s.steady_timing = true
+	s.power_window = PERSON_POWER_WINDOW
 	s.barrel_scale = float(t["barrel"])
 
 

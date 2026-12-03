@@ -247,8 +247,26 @@ func _bat_check() -> void:
 		_note("bat through", "play %d %.0f cm, state %s t %.2f" % [_plays, into * 100.0, DuelScene.State.keys()[_scene.state], _scene.state_time])
 
 
+## The recordings the fielders run with (MotionMatcher), counted by frames.
+var _run_clips := {}
+
+
+func _runs() -> void:
+	if MotionMatcher.shared() == null or not _scene._running and _scene._play == null:
+		return
+	for kind: Position.Kind in _scene.fielders:
+		var f: Puppet = _scene.fielders[kind]
+		if _scene._doing.get(f, &"") != &"matched":
+			continue
+		var pb: MotionMatcher.Playback = _scene._playbacks.get(f)
+		if pb != null and pb.clip >= 0:
+			var name := MotionMatcher.shared().clips[pb.clip].source
+			_run_clips[name] = int(_run_clips.get(name, 0)) + 1
+
+
 func _rules() -> void:
 	_lines()
+	_runs()
 	_bat_check()
 	var g := _scene.game
 	if g == null or g.over:
@@ -579,6 +597,10 @@ func _report() -> void:
 		for where: String in _examples.get(what, []):
 			print("audit:      %s" % where)
 	print("audit: plays with a dive: %d, with an error: %d" % [int(_counts.get("dives", 0)), int(_counts.get("errors", 0))])
+	if not _run_clips.is_empty():
+		var names := _run_clips.keys()
+		names.sort_custom(func(a: String, b: String) -> bool: return int(_run_clips[a]) > int(_run_clips[b]))
+		print("audit: fielders' running recordings (frames): %s" % ", ".join(names.slice(0, 12).map(func(n: String) -> String: return "%s %d" % [n, _run_clips[n]])))
 	if _lines_said > 0:
 		print("audit: lines made ready ahead: %d of %d" % [_lines_ready, _lines_said])
 	if _counts.has("pickoff throws"):

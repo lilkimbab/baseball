@@ -1253,7 +1253,9 @@ func _bobble(f: PlayFielder, held: float, at: Vector2, release: float, roll: flo
 	var key := _fielder_key(f)
 	var caught := out.timeline.position("ball", held)
 	var home := -at.normalized() if at.length() > 0.1 else Vector2(0.0, -1.0)
-	var side := Vector2(-home.y, home.x) * (1.0 if rng.chance(0.5) else -1.0)
+	# (Which side it squirts out to is the picture's alone: no draw from the play's dice, which
+	# would change how the rest of the game goes.)
+	var side := Vector2(-home.y, home.x) * (1.0 if int(held * 1000.0) % 2 == 0 else -1.0)
 	var way := (-home * 0.7 + side * 0.7).normalized() if by_him else (home * 0.6 + side * 0.8).normalized()
 	var spot := at + way * roll
 	var pick := maxf(release - m.transfer_for(f.kind, f.hands) - 0.05, held + 0.75)
@@ -1286,7 +1288,7 @@ func _wild_throw_frames(thrower: PlayFielder, from: Vector2, b: BallAt) -> void:
 	var start := Vector3(from.x, from.y, 1.5)
 	var target := _receiving_spot(b.base, false)
 	var along := (target - from).normalized() if from.distance_to(target) > 0.1 else Vector2(0.0, -1.0)
-	var across := Vector2(-along.y, along.x) * (1.0 if rng.chance(0.5) else -1.0)
+	var across := Vector2(-along.y, along.x) * (1.0 if int(b.time * 1000.0) % 2 == 0 else -1.0)
 	var shown_release := minf(maxf(b.time - _throw_time(thrower, b.distance), 0.0), b.time - 0.05)
 	_fielder_waits(thrower, shown_release)
 	var speed := from.distance_to(target) / maxf(b.time - shown_release, 0.1)

@@ -59,7 +59,7 @@ static func timing_window(settings: DuelSettings, kind: SwingAttempt.Kind) -> fl
 	var by_kind := 1.15
 	match kind:
 		SwingAttempt.Kind.POWER:
-			by_kind = 0.8
+			by_kind = 1.15 * settings.power_window
 		SwingAttempt.Kind.BUNT:
 			by_kind = 3.0
 	return settings.timing_window * settings.timing_scale * by_kind * lerpf(0.85, 1.15, clampf(settings.contact / 100.0, 0.0, 1.0))
@@ -76,9 +76,18 @@ static func judge(tau: float) -> StringName:
 	return &"early" if tau < 0.0 else &"late"
 
 
+## How much of the barrel's usual spread a swing timed this well has (a person's swing): a
+## perfect one (|tau| under 0.15) STEADIEST of it, a good one in between, a late or early one all.
+const STEADIEST := 0.55
+
+
+static func timing_steadiness(tau: float) -> float:
+	return lerpf(STEADIEST, 1.0, smoothstep(0.15, 0.5, absf(tau)))
+
+
 ## Bat yaw for a timing error: an early swing (negative tau) meets the ball out in front.
-static func yaw_for(tau: float) -> float:
-	return deg_to_rad(-tau * MAX_YAW_DEG)
+static func yaw_for(tau: float, edge_deg: float = MAX_YAW_DEG) -> float:
+	return deg_to_rad(-tau * edge_deg)
 
 
 ## A bunt meets the ball with the bat nearly still (2-4 m/s).

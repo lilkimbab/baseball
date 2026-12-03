@@ -405,6 +405,7 @@ func apply(pose: PuppetPose) -> void:
 
 
 func _apply_pose(pose: PuppetPose) -> void:
+	bat_grip_share = 0.5
 	solve(pose)
 	_show_gear()
 	_hinge_last.clear()
@@ -455,6 +456,61 @@ func _apply_pose(pose: PuppetPose) -> void:
 	_place_props(pose.bat_dir)
 
 
+## The middle of the head (with its helmet) above the head bone's root (m).
+const HEAD_ABOVE_BONE := 0.09
+
+
+## Two hands on one bat stay on it together: where one arm of the game's man could not reach
+## where his hand was to go (a follow-through out at the end of the arms), the other hand goes
+## with it, as far from it as the recording's are apart (the user, 2026-12-04: the bat floating
+## off between hands half a metre apart after contact). Only while the recording holds the bat
+## in both hands.
+const HANDS_ON_BAT := 0.25
+
+
+func _hands_together(frame: Dictionary[StringName, Vector3], globals: Array, wrists: Dictionary, upper_arm: float, lower_arm: float) -> void:
+	if not frame.has(&"BatGrip") or frame[&"LeftHand"].distance_to(frame[&"RightHand"]) > HANDS_ON_BAT:
+		return
+	var short := 0.0
+	for side: String in JointClip.SIDES:
+		short = maxf(short, (wrists[side] as Vector3).distance_to(joints[StringName(side + "Hand")]))
+	if short < 0.02:
+		return
+	# Both hands drawn in together toward the chest, as they are to each other, till both arms
+	# reach them.
+	var shoulders := {}
+	for side: String in JointClip.SIDES:
+		shoulders[side] = _to_puppet * (globals[_bone[StringName(side + "UpperArm")]] as Transform3D).origin
+	var chest: Vector3 = (shoulders["Left"] as Vector3).lerp(shoulders["Right"], 0.5)
+	var reach := (upper_arm + lower_arm) * 0.97
+	var left: Vector3 = wrists["Left"]
+	var right: Vector3 = wrists["Right"]
+	for i: int in 12:
+		if left.distance_to(shoulders["Left"]) <= reach and right.distance_to(shoulders["Right"]) <= reach:
+			break
+		var middle := left.lerp(right, 0.5)
+		var pull := (chest - middle).limit_length(0.04)
+		left += pull
+		right += pull
+	_fit_limb(frame, "Left", ["UpperArm", "LowerArm", "Hand"], shoulders["Left"], left, upper_arm, lower_arm)
+	_fit_limb(frame, "Right", ["UpperArm", "LowerArm", "Hand"], shoulders["Right"], right, upper_arm, lower_arm)
+
+
+## Where the recording holds its bat between its hands (Puppet.bat_grip_share): its grip's
+## place along the line from the left wrist to the right, kept between the two. (Always half
+## way, a batter who let go with his top hand after contact had his bat floating in the air
+## between his hands: the user, 2026-12-04.)
+static func recorded_grip_share(frame: Dictionary[StringName, Vector3]) -> float:
+	if not frame.has(&"BatGrip") or not frame.has(&"LeftHand") or not frame.has(&"RightHand"):
+		return 0.5
+	var l: Vector3 = frame[&"LeftHand"]
+	var r: Vector3 = frame[&"RightHand"]
+	var across := r - l
+	if across.length_squared() < 0.0001:
+		return 0.5
+	return clampf((frame[&"BatGrip"] - l).dot(across) / across.length_squared(), 0.0, 1.0)
+
+
 ## Poses the model from recorded joint positions. The recording is of someone with other
 ## proportions, so it is fitted: the pelvis path is scaled by leg length, the trunk takes the
 ## recorded orientations, and feet and hands are placed with two-bone IK from the model's own
@@ -496,16 +552,23 @@ func _apply_joints(frame: Dictionary[StringName, Vector3], source: JointClip, ha
 	# distance between them is the recorded one.
 	var globals := _walk(basis_for, curl, hips, true)
 	_face_target(basis_for, _to_puppet * globals[_bone[&"Head"]].origin, chest)
+	# (Where his head is, for the bat to keep clear of: Puppet.bat_clear_of_body.)
+	joints[&"Head"] = _to_puppet * globals[_bone[&"Head"]].origin + Vector3.UP * HEAD_ABOVE_BONE
 	var recorded_mid := frame[&"LeftUpperArm"].lerp(frame[&"RightUpperArm"], 0.5)
 	var model_mid := _to_puppet * globals[_bone[&"LeftUpperArm"]].origin.lerp(globals[_bone[&"RightUpperArm"]].origin, 0.5)
+	var wrists := {}
 	for side: String in JointClip.SIDES:
 		var shoulder := _to_puppet * globals[_bone[StringName(side + "UpperArm")]].origin
 		var wrist := model_mid + (frame[StringName(side + "Hand")] - recorded_mid) * arm_scale + hands_offset
+		wrists[side] = wrist
 		_fit_limb(frame, side, ["UpperArm", "LowerArm", "Hand"], shoulder, wrist, upper_arm, lower_arm)
+	_hands_together(frame, globals, wrists, upper_arm, lower_arm)
+	for side: String in JointClip.SIDES:
 		var hip := _to_puppet * globals[_bone[StringName(side + "UpperLeg")]].origin
 		var ankle := _fit(frame[StringName(side + "Foot")], source, leg_scale)
 		_fit_limb(frame, side, ["UpperLeg", "LowerLeg", "Foot"], hip, ankle, upper_leg, lower_leg)
 
+	bat_grip_share = recorded_grip_share(frame) if frame.has(&"LeftHand") and frame[&"LeftHand"].distance_to(frame[&"RightHand"]) > HANDS_ON_BAT else 0.5
 	var bat := bat_clear_of_body(bat_direction(frame))
 	var pelvis_turn := basis_for[_bone[&"Hips"]] * _rest[_bone[&"Hips"]].basis.inverse()
 	var chest_turn := basis_for[_bone[&"UpperChest"]] * _rest[_bone[&"UpperChest"]].basis.inverse()

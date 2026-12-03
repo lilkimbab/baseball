@@ -56,6 +56,10 @@ func size() -> int:
 	return entry_clip.size()
 
 
+## Each recording's file (basename), by its index.
+var _files := {}
+
+
 func _load() -> bool:
 	var dir := MotionLibrary.pack_root().path_join(DIR)
 	if not DirAccess.dir_exists_absolute(dir):
@@ -69,6 +73,7 @@ func _load() -> bool:
 			continue
 		var upright := _upright(clip)
 		if sound(upright):
+			_files[clips.size()] = file.get_basename()
 			clips.append(upright)
 	for c: int in clips.size():
 		var clip := clips[c]
@@ -148,14 +153,26 @@ static func _clip_features(clip: JointClip, t: float) -> PackedFloat32Array:
 	return PackedFloat32Array([v.x, v.z, p1.x, p1.z, p2.x, p2.z, lf.x, lf.z, rf.x, rf.z])
 
 
+## Indices of the recordings from these files (basenames).
+func clip_indices(names: Array[String]) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i: int in clips.size():
+		for n: String in names:
+			if _files.get(i, "") == n:
+				out.append(i)
+	return out
+
+
 ## The best entry for a man moving with velocity `vel` (m/s, in his heading: +X right, -Z
 ## ahead), to be at `p1` and `p2` (his heading) in 0.2 s and 0.4 s, with his feet at `feet`
 ## (left x, z, right x, z). Returns the entry index.
-func search(vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array) -> int:
+func search(vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array, avoid: PackedInt32Array = PackedInt32Array()) -> int:
 	var best := -1
 	var best_cost := INF
 	var speed := vel.length()
 	for e: int in size():
+		if not avoid.is_empty() and avoid.has(entry_clip[e]):
+			continue
 		var o := e * FEATURES
 		# Recordings are time-scaled to his speed: compare their shape, not their pace.
 		var rate := clampf(speed / maxf(entry_speed[e], 0.3), RATE.x, RATE.y)
@@ -182,6 +199,8 @@ func search(vel: Vector2, p1: Vector2, p2: Vector2, feet: PackedFloat32Array) ->
 ## One player's playback: which recording, where in it, and the blend from the last one.
 class Playback:
 	var matcher: MotionMatcher
+	## Recordings this man does not run with (MotionMatcher.clip_indices).
+	var avoid := PackedInt32Array()
 	var clip := -1
 	var time := 0.0
 	var rate := 1.0
@@ -205,7 +224,7 @@ class Playback:
 			var feet := PackedFloat32Array()
 			if not current.is_empty():
 				feet = PackedFloat32Array([current[&"LeftFoot"].x, current[&"LeftFoot"].z, current[&"RightFoot"].x, current[&"RightFoot"].z])
-			var e := matcher.search(vel, p1, p2, feet)
+			var e := matcher.search(vel, p1, p2, feet, avoid)
 			if e >= 0:
 				var same := matcher.entry_clip[e] == clip and absf(matcher.entry_time[e] - time) < 0.2
 				if not same:

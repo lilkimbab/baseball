@@ -53,6 +53,10 @@ var chest_basis := Basis.IDENTITY
 var spine_dir := Vector3.UP
 ## Where the bat is held and which way it points, in the puppet's space, from the last pose.
 var bat_grip := Vector3.ZERO
+## Where along the line from the left hand to the right the bat is held (0 the left hand, 1 the
+## right): between them with both hands on it, at the one still holding it when the other has
+## let go (a recorded swing's own grip, SkinnedPuppet; the key poses hold it in both).
+var bat_grip_share := 0.5
 var bat_dir := Vector3.ZERO
 
 var _parts: Dictionary[StringName, MeshInstance3D] = {}
@@ -97,6 +101,7 @@ func set_back_lettering(_number: int, _player_name: String, _ink: Color = Color.
 
 
 func apply(pose: PuppetPose) -> void:
+	bat_grip_share = 0.5
 	solve(pose)
 	_show(pose.bat_dir)
 
@@ -216,6 +221,8 @@ func solve(pose: PuppetPose) -> void:
 
 ## How far (m) the bat, past his hands, is kept from the line of his spine and head.
 const BAT_BODY_CLEARANCE := 0.17
+## ... and from the middle of his head, helmet and all.
+const BAT_HEAD_CLEARANCE := 0.17
 
 
 ## The bat's direction turned about his hands, as little as will do, out of his own body (the
@@ -235,13 +242,25 @@ func bat_clear_of_body(direction: Vector3) -> Vector3:
 	var up := (shoulders - hips).normalized()
 	var spine_from := hips + up * 0.05
 	var crown := shoulders + up * 0.3
-	var grip: Vector3 = (joints[&"LeftHand"] as Vector3).lerp(joints[&"RightHand"], 0.5)
+	var grip: Vector3 = (joints[&"LeftHand"] as Vector3).lerp(joints[&"RightHand"], bat_grip_share)
 	var dir := direction.normalized()
 	var end := PuppetClips.BAT_LENGTH - BAT_GRIP_FROM_KNOB
+	var head: Vector3 = joints.get(&"Head", Vector3.INF)
 	for i: int in 16:
 		var near := Geometry3D.get_closest_points_between_segments(grip + dir * BAT_PAST_HANDS, grip + dir * end, spine_from, crown)
 		var away: Vector3 = near[0] - near[1]
 		var gap := away.length()
+		# The head with its helmet, where it is (forward of the spine's line): a bat laid
+		# behind it in a stance went through the helmet.
+		if head.is_finite():
+			var by_head := Geometry3D.get_closest_point_to_segment(head, grip + dir * BAT_PAST_HANDS, grip + dir * end)
+			if by_head.distance_to(head) < BAT_HEAD_CLEARANCE and by_head.distance_to(head) - BAT_HEAD_CLEARANCE < gap - BAT_BODY_CLEARANCE:
+				var off := by_head - head
+				if off.length() < 0.001:
+					off = Vector3.UP
+				var out_of_head: Vector3 = by_head + off.normalized() * (BAT_HEAD_CLEARANCE - off.length() + 0.01)
+				dir = (out_of_head - grip).normalized()
+				continue
 		if gap >= BAT_BODY_CLEARANCE:
 			break
 		if gap < 0.001:
@@ -267,7 +286,7 @@ func _place_props(direction: Vector3) -> void:
 	var bat := _parts[&"Bat"]
 	bat.visible = show_bat and direction.length() > 0.1
 	bat_dir = direction
-	bat_grip = joints[&"LeftHand"].lerp(joints[&"RightHand"], 0.5)
+	bat_grip = joints[&"LeftHand"].lerp(joints[&"RightHand"], bat_grip_share)
 	if bat.visible:
 		_place_limb(&"Bat", bat_grip - direction * BAT_GRIP_FROM_KNOB, bat_grip + direction * (PuppetClips.BAT_LENGTH - BAT_GRIP_FROM_KNOB))
 	var glove := _parts[&"Glove"]

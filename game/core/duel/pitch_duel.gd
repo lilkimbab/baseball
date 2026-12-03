@@ -329,8 +329,13 @@ func _resolve_swing() -> void:
 	var scale_x := SwingModel.error_scale(error.x, settings.aim_scale, settings.aim_forgiven) if settings.aim_forgiving else settings.aim_across
 	# Reaching for a pitch off the plate costs precision.
 	var reach_spread := zone.distance_outside(ball_at.x, ball_at.y) * SwingModel.OUTSIDE_SPREAD
-	var offset_up := SwingModel.intended_offset(swing.kind) - error.y * scale_y + swing.offset_bias \
-		+ _rng.next_normal() * (SwingModel.barrel_sigma(settings, swing.kind) + reach_spread)
+	# A person's well-timed swing is a square one: the barrel strays less (the user, 2026-12-04:
+	# timed well and fouled off as often as not — half his fouls went straight back off a barrel
+	# a centimetre or two above or under the ball).
+	var steady := SwingModel.timing_steadiness(swing.tau) if settings.steady_timing else 1.0
+	var lower := settings.power_lower if swing.kind == SwingAttempt.Kind.POWER else 0.0
+	var offset_up := SwingModel.intended_offset(swing.kind) - lower - error.y * scale_y + swing.offset_bias \
+		+ _rng.next_normal() * (SwingModel.barrel_sigma(settings, swing.kind) * steady + reach_spread)
 	swing.offset = offset_up
 	var along := cfg.sweet_spot_from_tip + absf(error.x) * scale_x
 	if along > SwingModel.BAT_LENGTH_USABLE:
@@ -341,7 +346,7 @@ func _resolve_swing() -> void:
 	# Early swings pull the ball and late ones push it; so does where the pitch is: an inside
 	# pitch is met out in front and pulled, an outside one carried the other way.
 	var inside := -ball_at.x if not settings.bats_left else ball_at.x
-	var yaw := SwingModel.yaw_for(swing.tau) + deg_to_rad(SwingModel.LOCATION_YAW_DEG_PER_M * inside \
+	var yaw := SwingModel.yaw_for(swing.tau, settings.timing_yaw) + deg_to_rad(SwingModel.LOCATION_YAW_DEG_PER_M * settings.location_yaw * inside \
 		+ (_rng.next_normal() * settings.yaw_spread if settings.yaw_spread > 0.0 else 0.0))
 	var attack := deg_to_rad(SwingModel.ATTACK_DEG)
 	if bunt:

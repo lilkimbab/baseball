@@ -298,8 +298,36 @@ func frame() -> Dictionary[StringName, Vector3]:
 		pose = JointClip.blend(pose, _other.sample(_other_time(_time)), _other_weight)
 	if _blend < 1.0:
 		var w := smoothstep(0.0, 1.0, _blend)
+		var target := pose
 		pose = blend_turning(_from, pose, w, -swing_turn) if _turning else JointClip.blend(_from, pose, w)
+		if _turning:
+			pose = bat_over_the_top(_from, target, pose, w)
 	return pose
+
+
+## The bat on the way back from the finish into the stance: lifted up and over, its direction
+## turned from the finish's through straight up to the stance's, not drawn straight from one
+## to the other (the user, 2026-12-03/04: it went through his back and hips on the way).
+static func bat_over_the_top(from: Dictionary[StringName, Vector3], to: Dictionary[StringName, Vector3], pose: Dictionary[StringName, Vector3], w: float) -> Dictionary[StringName, Vector3]:
+	for joint: StringName in [&"BatGrip", &"BatSweetSpot"]:
+		if not from.has(joint) or not to.has(joint) or not pose.has(joint):
+			return pose
+	var start := (from[&"BatSweetSpot"] - from[&"BatGrip"]).normalized()
+	var finish := (to[&"BatSweetSpot"] - to[&"BatGrip"]).normalized()
+	var length := (pose[&"BatSweetSpot"] - pose[&"BatGrip"]).length()
+	var up := Vector3.UP
+	var dir := (start.slerp(up, w * 2.0) if w < 0.5 else up.slerp(finish, w * 2.0 - 1.0)).normalized()
+	var was := (pose[&"BatSweetSpot"] - pose[&"BatGrip"]).normalized()
+	var grip: Vector3 = pose[&"BatGrip"]
+	var out := pose.duplicate()
+	out[&"BatSweetSpot"] = grip + dir * length
+	# The hands turned with it, each as far up the handle as it was (they were left where they
+	# were, off the bat).
+	var turn := Quaternion(was, dir) if was.cross(dir).length() > 1e-4 else Quaternion.IDENTITY
+	for joint: StringName in [&"LeftHand", &"RightHand", &"LeftHandTip", &"RightHandTip"]:
+		if pose.has(joint):
+			out[joint] = grip + turn * (pose[joint] - grip)
+	return out
 
 
 ## A mix of two poses in which the upper body turns between them about the foot of the spine —

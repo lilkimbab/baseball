@@ -108,37 +108,41 @@ def material(name, colour, roughness):
     return mat
 
 
+def glove_body(bm, s=1.0, web_top=0.175):
+    """A fielder's glove's shape, `s` times the 12 inch one's length past the palm. The finger
+    stalls lie side by side and touch, nearly parallel, their tips cupped in toward the pocket;
+    the thumb runs up the side of the pocket alongside the index finger; the web is a thin
+    laced panel from the thumb to the index finger, up near the tips. (It was four sausage
+    fingers fanned out with a stub of a thumb out to the side, like a hand in a rubber glove:
+    the user, 2026-12-04, "투수 글러브 모양을 좀 더 리얼하게".)"""
+    blob(bm, (0.0, -0.045, 0.0), (0.07, 0.072, 0.027))                          # palm and back of the hand
+    stalls = ((-0.036, -0.044, 0.198, 0.016), (-0.012, -0.013, 0.205, 0.016),
+              (0.012, 0.017, 0.197, 0.016), (0.035, 0.045, 0.177, 0.0155))       # index .. little
+    for x0, x1, y1, r in stalls:
+        mid = ((x0 + x1) * 0.5, y1 * 0.6 * s, 0.018)
+        tube(bm, (x0, 0.0, 0.0), mid, r + 0.0025, r + 0.001, 0.72, steps=6)
+        tube(bm, mid, (x1, y1 * s, 0.05), r + 0.001, r - 0.002, 0.72, steps=5)
+    tube(bm, (-0.056, -0.07, 0.004), (-0.088, 0.05, 0.03), 0.023, 0.02, 0.75, steps=6)        # thumb
+    tube(bm, (-0.088, 0.05, 0.03), (-0.096, 0.125 * s, 0.048), 0.02, 0.016, 0.75, steps=5)
+    for y in (0.06, 0.09, 0.12, 0.15, web_top):                                 # web
+        blob(bm, (-0.074, y * s, 0.04 + 0.03 * (y - 0.06)), (0.026, 0.022, 0.009))
+    tube(bm, (-0.06, -0.097, 0.012), (0.058, -0.097, 0.012), 0.021, 0.021)      # rolled heel
+
+
 def make_glove():
-    """A 12 inch fielder's glove: four finger stalls, a thumb, the web between thumb and index
-    finger, a rolled heel, and a pocket under the index finger."""
+    """A 12 inch fielder's glove (a pitcher's or an infielder's): glove_body."""
     bm = bmesh.new()
-    blob(bm, (0.0, -0.045, 0.0), (0.078, 0.072, 0.03))                     # palm and back of the hand
-    tube(bm, (-0.040, 0.00, 0.0), (-0.064, 0.195, 0.05), 0.022, 0.018, 0.8)   # index
-    tube(bm, (-0.012, 0.00, 0.0), (-0.018, 0.200, 0.055), 0.022, 0.018, 0.8)  # middle
-    tube(bm, (0.016, 0.00, 0.0), (0.028, 0.190, 0.05), 0.022, 0.018, 0.8)     # ring
-    tube(bm, (0.044, -0.01, 0.0), (0.074, 0.165, 0.04), 0.022, 0.019, 0.8)    # little
-    tube(bm, (-0.060, -0.075, 0.0), (-0.128, 0.085, 0.045), 0.027, 0.021, 0.85)  # thumb
-    for centre in ((-0.094, 0.055, 0.03), (-0.094, 0.095, 0.038), (-0.09, 0.135, 0.046)):  # web
-        blob(bm, centre, (0.034, 0.03, 0.011))
-    tube(bm, (-0.062, -0.097, 0.012), (0.062, -0.097, 0.012), 0.022, 0.022)    # heel
+    glove_body(bm)
     glove = fused("Glove", bm, ((-0.035, 0.045, 0.085), 0.064), 0.305)
     glove.data.materials.append(material("Leather", (0.33, 0.18, 0.08), 0.6))
     return glove
 
 
 def make_outfield_glove():
-    """An outfielder's glove: 12.75 inches, longer finger stalls and a deeper
-    web than an infielder's 12 inch one, for reach."""
+    """An outfielder's glove: 12.75 inches, longer finger stalls and a deeper web than an
+    infielder's 12 inch one, for reach."""
     bm = bmesh.new()
-    blob(bm, (0.0, -0.045, 0.0), (0.078, 0.072, 0.03))
-    tube(bm, (-0.040, 0.00, 0.0), (-0.068, 0.215, 0.05), 0.022, 0.017, 0.8)
-    tube(bm, (-0.012, 0.00, 0.0), (-0.020, 0.222, 0.055), 0.022, 0.017, 0.8)
-    tube(bm, (0.016, 0.00, 0.0), (0.030, 0.212, 0.05), 0.022, 0.017, 0.8)
-    tube(bm, (0.044, -0.01, 0.0), (0.078, 0.185, 0.04), 0.022, 0.018, 0.8)
-    tube(bm, (-0.060, -0.075, 0.0), (-0.134, 0.095, 0.045), 0.027, 0.021, 0.85)
-    for centre in ((-0.098, 0.06, 0.03), (-0.098, 0.105, 0.04), (-0.094, 0.15, 0.048), (-0.088, 0.185, 0.05)):
-        blob(bm, centre, (0.036, 0.032, 0.011))
-    tube(bm, (-0.062, -0.097, 0.012), (0.062, -0.097, 0.012), 0.022, 0.022)
+    glove_body(bm, 1.08, 0.19)
     glove = fused("OutfieldGlove", bm, ((-0.036, 0.05, 0.09), 0.068), 0.324)
     glove.data.materials.append(material("Leather", (0.33, 0.18, 0.08), 0.6))
     return glove

@@ -109,6 +109,11 @@ func locomote(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) -> bool:
 	return true
 
 
+## Recordings a fielder does not run with, and their indices once found.
+const FIELDER_AVOID: Array[String] = ["141_02", "141_03"]
+var _fielder_avoid := PackedInt32Array()
+
+
 ## The frame locomote() shows, without showing it (for the legs under a catch).
 func locomotion_frame(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) -> Dictionary[StringName, Vector3]:
 	var mm := MotionMatcher.shared()
@@ -117,6 +122,13 @@ func locomotion_frame(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) ->
 	var pb: MotionMatcher.Playback = _playbacks.get(p)
 	if pb == null or _motion_clock - float(_playback_used.get(p, -9.0)) > 0.3:
 		pb = MotionMatcher.Playback.new(mm)
+		# A fielder does not run with the home run trot's jogs: their arms hardly swing, and he
+		# ran after a fly with his hands held in front of him (the user, 2026-12-04: "달려가는
+		# 모션이 어색해").
+		if fielders.values().has(p):
+			if _fielder_avoid.is_empty():
+				_fielder_avoid = mm.clip_indices(FIELDER_AVOID)
+			pb.avoid = _fielder_avoid
 		_playbacks[p] = pb
 	_playback_used[p] = _motion_clock
 	var heading := Basis(Vector3.UP, p.rotation.y).inverse()
@@ -311,6 +323,12 @@ var _running_pitch := false
 ## own speed, the call made whether it is close or not (the user, 2026-12-03: "throw it and
 ## show first base, out or safe, and as in real pickoffs nearly always safe").
 var _pickoff_play := false
+## The pitch's clock when a steal shown from the catch began (its pitcher goes on through his
+## follow-through from there), −1 for none.
+var _steal_clock_at := -1.0
+## A steal, a pickoff or a loose ball has just been shown: the ball is not drawn till the next
+## pitch.
+var _after_running := false
 ## Each puppet's motion-matched running, and when it was last used.
 var _playbacks: Dictionary[Puppet, MotionMatcher.Playback] = {}
 var _playback_used: Dictionary[Puppet, float] = {}
@@ -1091,6 +1109,7 @@ func _finish_steal() -> bool:
 	var cover := Position.Kind.SS if _steal_from == 1 else Position.Kind.B3
 	var margin := resolver.steal_margin(game, _steal_from) + jump
 	var play := RunningPlay.steal(_steal_from, game.runner_on(_steal_from).player_id, not m.is_out(), margin, cover, _stands.get(cover, PlaySim.base_xy(_steal_from + 1)), resolver.motion, false)
+	_steal_clock_at = _pitch_clock
 	_play = play
 	_moves = PlayMoves.read(play.timeline, play.calls, false)
 	_running = true
@@ -1633,6 +1652,7 @@ func bunt() -> void:
 func _new_duel() -> void:
 	if game == null:
 		return
+	_after_running = false
 	_apply_forms()
 	_pitch_count += 1
 	if _clear_track:
@@ -1938,7 +1958,8 @@ func step(delta: float) -> void:
 			last_text = line
 			last_mood = &"hot"
 		var seg := Broadcast.segment(Broadcast.Kind.GAME_END)
-		seg.shots = [Broadcast.Shot.make(0.0, Vector3(0.0, -30.0, 14.0), Vector3(0.0, 20.0, 1.0), 50.0, Vector3(0.0, -42.0, 22.0), Vector3(0.0, 30.0, 0.0), 54.0)]
+		# (Pulled back only as far as inside the park: past the stands the ground outside is bare.)
+		seg.shots = [Broadcast.Shot.make(0.0, Vector3(0.0, -12.0, 12.0), Vector3(0.0, 20.0, 1.0), 50.0, Vector3(0.0, -16.0, 20.0), Vector3(0.0, 30.0, 0.0), 56.0)]
 		broadcast.push(seg)
 		return
 	if game.over:
@@ -1984,9 +2005,11 @@ func _end_play() -> void:
 	if on_deck != null:
 		on_deck.show_bat = true
 	_dropped_bat.visible = false
+	_after_running = _running
 	_running = false
 	_running_pitch = false
 	_pickoff_play = false
+	_steal_clock_at = -1.0
 	_choice_open = false
 	_charge = -1.0
 	var counted := not _pending.is_empty()
@@ -3727,14 +3750,21 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 		pose_delivery(p, 0.0)
 		return &"set"
 	# On a steal the pitcher delivers and the catcher waits in his crouch for the pitch.
+	# (Through his follow-through and back into his set as after any pitch: 0.4 s after the
+	# release he went into an infielder's crouch, the user 2026-12-04: "도루 성공 이후 투수
+	# 모션이 이상해". A pickoff's pitcher is not delivering.)
+	var delivering := _running_pitch and _play.calls[0].base != 1
+	var after_steal := _steal_clock_at >= 0.0 and not _pickoff_play
+	if key == "F:P" and pitch_motion != null and (delivering or after_steal):
+		var clock := t - RunningPlay.STEAL_LEAD_IN + release_time() if delivering else _steal_clock_at + t
+		if clock < pitch_motion.length():
+			p.rotation.y = PI
+			p.frame_time = _frame_time
+			p.apply_joints(pitch_motion.frame(clock), pitch_motion.clip)
+			return &"steal_pitch"
 	if _running_pitch and key == "F:P" and t < RunningPlay.STEAL_LEAD_IN + 0.4 and _play.calls[0].base != 1:
 		p.rotation.y = PI
-		# His own recorded delivery, as in every other pitch (it was the key poses here).
-		if pitch_motion != null:
-			p.frame_time = _frame_time
-			p.apply_joints(pitch_motion.frame(t - RunningPlay.STEAL_LEAD_IN + release_time()), pitch_motion.clip)
-		else:
-			p.apply(PuppetClips.pitch(t - RunningPlay.STEAL_LEAD_IN + PuppetClips.PITCH_RELEASE))
+		p.apply(PuppetClips.pitch(t - RunningPlay.STEAL_LEAD_IN + PuppetClips.PITCH_RELEASE))
 		return &"steal_pitch"
 	# (Up to the moment his throw-down takes over, to the same instant: between the pitch's
 	# arrival and the catch the play has, a frame fell to a fielder's catch.)
@@ -5359,9 +5389,19 @@ func _close_camera(h: PlayHighlight, ball: Vector3, delta: float) -> void:
 func _show_ball() -> void:
 	if _play_time >= 0.0 and _play != null:
 		return
+	# After a steal or a pickoff the ball is with the man who took the throw, off in the field,
+	# until the next pitch (it was drawn hanging in the air in front of the batter, where the
+	# catcher's mitt is in the batting camera's picture with the catcher left out of it).
+	if _after_running and state == State.RESULT:
+		ball_actor.visible = false
+		return
 	super._show_ball()
-	# Once the catcher has it the ball is in his mitt, wherever he takes it.
+	# Once the catcher has it the ball is in his mitt, wherever he takes it; not drawn when he is
+	# not (the batting camera stands where he crouches).
 	if state == State.RESULT and _catcher_ball().is_finite() and not _in_the_dirt():
+		if not catcher.visible:
+			ball_actor.visible = false
+			return
 		ball_actor.show_at(Field.to_field(catcher.global_transform * catcher.glove_pocket()))
 
 
@@ -5444,7 +5484,9 @@ func _push_pregame() -> void:
 	var seg := Broadcast.segment(Broadcast.Kind.PREGAME, data)
 	var centre := Vector3(0.0, 45.0, 0.0)
 	seg.shots = [
-		Broadcast.Shot.make(0.0, Vector3(-120.0, 10.0, 62.0), centre, 55.0, Vector3(-55.0, -110.0, 48.0), centre, 50.0),
+		# (Across the park from above the seats behind the plate, inside it: from the air outside,
+		# the bare ground beyond the park showed — the user, 2026-12-04.)
+		Broadcast.Shot.make(0.0, Vector3(-30.0, -16.0, 26.0), centre, 56.0, Vector3(28.0, -16.0, 26.0), centre, 52.0),
 		Broadcast.Shot.make(4.5, Vector3(2.8, 12.6, 2.2), Vector3(0.0, Field.RUBBER_Y, 1.6), 28.0, Vector3(2.2, 13.4, 2.0), Vector3(0.0, Field.RUBBER_Y, 1.6), 22.0),
 		Broadcast.Shot.make(7.5, Vector3(0.0, -34.0, 13.0), Vector3(0.0, 30.0, 2.0), 50.0, Vector3(0.0, -28.0, 11.0), Vector3(0.0, 30.0, 2.0), 46.0),
 		Broadcast.Shot.make(14.5, Vector3(26.0, -26.0, 12.0), Vector3(0.0, 30.0, 2.0), 48.0, Vector3(20.0, -30.0, 11.0), Vector3(0.0, 30.0, 2.0), 46.0),
@@ -5547,7 +5589,9 @@ func _push_half() -> void:
 		# broadcast's look at the cheerleaders between halves).
 		seg.shots = [stage_shot(game.batting())]
 	else:
-		seg.shots = [Broadcast.Shot.make(0.0, Vector3(0.0, -48.0, 30.0), Vector3(0.0, 40.0, 0.0), 52.0, Vector3(0.0, -40.0, 26.0), Vector3(0.0, 40.0, 0.0), 50.0)]
+		# The whole field from high inside the park behind the plate, drawing in (it started out
+		# beyond the stands, over the empty ground outside the park: the user, 2026-12-04).
+		seg.shots = [Broadcast.Shot.make(0.0, Vector3(0.0, -15.0, 21.0), Vector3(0.0, 45.0, 0.0), 54.0, Vector3(0.0, -10.0, 17.0), Vector3(0.0, 45.0, 0.0), 50.0)]
 	broadcast.push(seg)
 
 

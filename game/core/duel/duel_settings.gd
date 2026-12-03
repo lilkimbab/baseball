@@ -25,6 +25,23 @@ var aim_across := 1.0
 ## Random spread of the bat's angle at contact (degrees, one sd): the computer batter's
 ## natural variation; a person's, by his difficulty (Difficulty).
 var yaw_spread := 0.0
+## How much of the pull of an inside pitch and the push of an outside one the swing takes
+## (SwingModel.LOCATION_YAW_DEG_PER_M): all of it the computer batter's; a person's, by his
+## difficulty (Difficulty: timed well, he fouled off one swing in seven sideways on where the
+## pitch was alone, the user 2026-12-04: "맞아도 파울이 잘 난다").
+var location_yaw := 1.0
+## The bat's angle at the edge of the timing window (degrees): SwingModel.MAX_YAW_DEG for the
+## computer batter; less for a person (Difficulty), so a swing a little early or late is
+## pulled or pushed fair rather than foul.
+var timing_yaw := 55.0
+## A person's power swing (Difficulty): lower under the ball than the computer's (m less of
+## SwingModel.intended_offset: it put a third of its balls high in the air and one in seven up
+## as a pop-up) and its timing window this share of the contact swing's (the computer's 0.8/1.15).
+var power_lower := 0.0
+## A person's well-timed swing strays less on the ball (SwingModel.timing_steadiness): his
+## difficulty sets it (the computer batter aims too, but not this).
+var steady_timing := false
+var power_window := 0.8 / 1.15
 ## A person's aiming error smaller than this (m) is mostly forgiven (SwingModel.error_scale).
 var aim_forgiven := 0.06
 ## The timing window and the spread of the barrel on the ball, as shares of the usual, and the

@@ -55,8 +55,10 @@
 
 - 효과음과 관중 반응 소리: Google "Actions on Google" 사운드 라이브러리
   (https://developers.google.com/assistant/tools/sound-library) — CC BY 4.0, 잘라서 사용
-- 관중 배경음(야구장 관중석 녹음): Freesound, nikitralala "korea_baseball"
-  (https://freesound.org/s/239936/) — CC0, 잘라서 이어 붙여 사용
+- 관중 배경음: Freesound, eguobyte "Large_crowd_medium_distance_stereo"
+  (https://freesound.org/s/360703/), eguobyte "Large_crowd_from_above_stereo"
+  (https://freesound.org/s/360699/), Kinoton "Sports Hall Ambience, Walla"
+  (https://freesound.org/s/506454/) — 모두 CC0, 잘라서 섞고 이어 붙여 사용
 - 음악: Raving Energy, Exhilarate, Pump, Rocket, Volatile Reaction, Movement Proposition,
   Take a Chance, Hep Cats, Funkorama, Galactic Rap, Crunk Knight, Big Rock, Overcast,
   Ouroboros, Hyperfun
