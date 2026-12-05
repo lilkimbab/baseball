@@ -375,10 +375,14 @@ func test_the_catcher_stays_put_while_the_pitcher_aims() -> void:
 	while not scene.human_pitches() or scene.state != DuelScene.State.PRE_PITCH:
 		scene.step(DT)
 	var middle := scene.catcher.position
+	var mitts: Array[Vector3] = []
 	for corner: Vector3 in [Vector3(0.3, Field.PLATE_FRONT_Y, 0.5), Vector3(-0.3, Field.PLATE_FRONT_Y, 1.1)]:
 		scene.pointer_override = scene.camera.unproject_position(Field.to_world(corner))
 		scene.refresh(DT)
 		assert_lt(scene.catcher.position.distance_to(middle), 0.001, "he does not move to the target")
+		mitts.append(scene.catcher.global_transform * scene.catcher.glove_pocket())
+	# Nor his mitt: it waited where the pitch was aimed, as if he knew (the user, 2026-12-05).
+	assert_lt(mitts[0].distance_to(mitts[1]), 0.01, "his mitt does not follow the aim")
 
 
 # --- The player's own fielding and the slow-motion moments (docs/04 2.3, 3.4) ---

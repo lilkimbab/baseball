@@ -85,6 +85,13 @@ var _after_replay := false
 var _replay_seen := false
 var _after_frames := 0
 var _last_play: PlayResult
+## --hr-finish: the player at bat with runners on first and second, every ball he meets a home
+## run (PitchDuel.probe_launch); the trot's end and the finish at the plate (the high fives)
+## every second frame as the game shows it (the user, 2026-12-05: "홈런 치고 선수들과 하는
+## 세레모니도 아예 이상해").
+var _hr_finish := false
+var _hr_frames := 0
+var _hr_play: PlayResult
 var _change_frames := 0
 var _change_after := 0
 var _runner_cam := false
@@ -185,6 +192,7 @@ func _initialize() -> void:
 	_steals = args.has("steals")
 	_steal_key = args.has("steal-key")
 	_after_replay = args.has("after-replay")
+	_hr_finish = args.has("hr-finish")
 	if _after_replay:
 		_highlight = true
 	_change = args.has("change") or args.has("change-later")
@@ -295,6 +303,8 @@ func _process(_delta: float) -> bool:
 		return _change_shots()
 	if _steal_key:
 		return _steal_key_shots()
+	if _hr_finish:
+		return _hr_finish_shots()
 	if _after_replay:
 		var b := _scene.broadcast
 		if b.showing(Broadcast.Kind.REPLAY):
@@ -981,6 +991,42 @@ func _shoot(tag: String) -> void:
 
 
 ## Each kind of broadcast moment once, a moment into it; the game hurried between them.
+func _hr_finish_shots() -> bool:
+	var g := _scene.game
+	if _scene.duel != null and _scene.human_bats():
+		_scene.duel.probe_launch = Vector3(47.0, 28.0, -12.0)
+	if _hr_play == null:
+		# Runners on first and second before the pitch.
+		if _scene.human_bats() and _scene.state == DuelScene.State.PRE_PITCH and _scene._play_time < 0.0 and _scene.state_time < 0.1 and (g.runner_on(1) == null or g.runner_on(2) == null):
+			var team := g.batting_team()
+			for base: int in [1, 2]:
+				if g.runner_on(base) == null:
+					g.bases[base - 1] = BaseRunner.make(team.batter_at(g.order[g.batting()] + base + 2), g.pitcher_id())
+			_scene._place_cast()
+		_highlight_shots()
+		Engine.time_scale = 4.0 if _scene.state != DuelScene.State.LIVE else 1.0
+		if _scene._play_time >= 0.0 and _scene._play != null and _scene._play.result == PaResult.Kind.HOME_RUN and not _scene._running:
+			_hr_play = _scene._play
+			print("match_shots: home run, runners %s" % str(_scene._runners_at_start))
+		return false
+	Engine.time_scale = 1.0
+	var plan := _scene._finish_plan()
+	if _scene._play == _hr_play and not plan.is_empty() and _scene._play_time >= float(plan["home"]) - 1.0:
+		if _hr_frames % 2 == 0:
+			_shoot("hr_%04d" % (_hr_frames / 2))
+			var line := "match_shots: hr f%04d t %.2f home %.2f B %s %s" % [_hr_frames / 2, _scene._play_time, float(plan["home"]), Field.to_field(_scene.batter.global_position), String(_scene._doing.get(_scene.batter, &""))]
+			for i: int in 3:
+				var r := _scene.runner_puppets[i]
+				if r.visible:
+					line += "  R%d %s %s" % [i + 1, Field.to_field(r.global_position), String(_scene._doing.get(r, &""))]
+			line += "  deck %s %s" % [Field.to_field(_scene.on_deck.global_position), String(_scene._doing.get(_scene.on_deck, &""))]
+			print(line)
+		_hr_frames += 1
+	elif _hr_frames > 0 and _scene._play != _hr_play:
+		return _due.is_empty()
+	return false
+
+
 func _steal_key_shots() -> bool:
 	var g := _scene.game
 	if _steal_set_at < 0:

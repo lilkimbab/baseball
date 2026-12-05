@@ -651,8 +651,8 @@ const CHANGE_MOUND_AT := 5.6
 const CHANGE_CARD_AT := 6.4
 ## The manager's walk out (m/s; from this far from the mound), the reliever's run, the pitcher
 ## going off.
-const MANAGER_WALK := 1.8
-const MANAGER_FROM := 6.0
+const MANAGER_WALK := 1.35
+const MANAGER_FROM := 4.6
 const RELIEVER_RUN := 5.0
 const OFF_WALK := 1.5
 ## The last stretch onto the mound after the cut: this long (m), over this long (s), slowing.
@@ -661,11 +661,21 @@ const APPROACH_TIME := 2.4
 ## When the pitcher sets off for the dugout, and when the manager goes back.
 const OFF_AT := 3.1
 const MANAGER_BACK_AT := 8.2
+## Getting going and pulling up (s), as a man walks: setting off at full pace and stopping dead,
+## each figure's steps turned into a stand in a frame (the user, 2026-12-05: "선수 교체에서
+## 선수들 모션도 다 이상해").
+const SET_OFF := 0.5
+## How fast a man stood on the mound turns to look (rad/s); one walking turns as the scene's
+## figures do (MatchScene.TURN_RATE).
+const LOOK_TURN := 4.0
+## A change of what a figure does (walking, standing) eased over this long (s).
+const CHANGE_EASE := 0.3
 
 var _change_gate := Vector2.ZERO
 var _change_dir := Vector2.ZERO
 var _change_to_dug := Vector2.ZERO
 var _change_spot := Vector2.ZERO
+var _change_doing: Dictionary[Puppet, StringName] = {}
 
 
 func plan_change(side: int, out_id: String, in_id: String) -> void:
@@ -678,6 +688,7 @@ func plan_change(side: int, out_id: String, in_id: String) -> void:
 	kind = &"change"
 	plan.clear()
 	_applauded = false
+	_change_doing.clear()
 	_change_spot = Vector2(0.0, Field.RUBBER_Y - 0.5)
 	var dug := scene._dugout(side)
 	_change_to_dug = (Vector2(dug.x, dug.y) - _change_spot).normalized()
@@ -688,7 +699,7 @@ func plan_change(side: int, out_id: String, in_id: String) -> void:
 	_add(side, reliever, gate, spot, 0.0, &"reliever", RELIEVER_RUN, spot)
 	_add(side, team.player(out_id), spot, dug, 0.0, &"leaving", OFF_WALK, dug)
 	var catcher_id := team.fielder_at(Position.Kind.C)
-	_add(side, team.player(catcher_id), Vector3(0.0, 12.0, 0.0), spot + _flat(-_change_to_dug * 1.0 + Vector2(0.0, -0.35)), 0.0, &"catcher", 1.7, spot)
+	_add(side, team.player(catcher_id), Vector3(0.0, 12.0, 0.0), spot + _flat(-_change_to_dug * 1.0 + Vector2(0.0, -0.35)), 0.0, &"catcher", 1.4, spot)
 	# The manager in the club's jacket (as for a title won).
 	var style := UniformStyle.for_team(scene.club(side), side == 1)
 	var boss := Player.new()
@@ -769,8 +780,51 @@ func change_shots() -> Array[Broadcast.Shot]:
 	]
 
 
+## How far (m) a man has gone `t` s after setting off on a walk of `length` m at `speed` m/s,
+## getting going over SET_OFF s and pulling up over the same at the end.
+static func walked(t: float, length: float, speed: float) -> float:
+	if t <= 0.0 or length <= 0.0:
+		return 0.0
+	var a := speed / SET_OFF
+	var ramp := 0.5 * speed * SET_OFF
+	if length < 2.0 * ramp:
+		var top := sqrt(length * a)
+		var half := top / a
+		if t < half:
+			return 0.5 * a * t * t
+		var t2 := minf(t - half, half)
+		return length * 0.5 + top * t2 - 0.5 * a * t2 * t2
+	var cruise := (length - 2.0 * ramp) / speed
+	if t < SET_OFF:
+		return 0.5 * a * t * t
+	if t < SET_OFF + cruise:
+		return ramp + speed * (t - SET_OFF)
+	var t3 := minf(t - SET_OFF - cruise, SET_OFF)
+	return ramp + speed * cruise + speed * t3 - 0.5 * a * t3 * t3
+
+
+## A point `d` m along a path of points, and the way it goes there.
+static func along(points: Array[Vector2], d: float) -> Array:
+	var left := d
+	for i: int in points.size() - 1:
+		var leg := points[i + 1] - points[i]
+		if left <= leg.length() or i == points.size() - 2:
+			var u := clampf(left / maxf(leg.length(), 0.001), 0.0, 1.0)
+			return [points[i].lerp(points[i + 1], u), leg.normalized()]
+		left -= leg.length()
+	return [points[-1], Vector2(0.0, 1.0)]
+
+
+static func path_length(points: Array[Vector2]) -> float:
+	var total := 0.0
+	for i: int in points.size() - 1:
+		total += points[i].distance_to(points[i + 1])
+	return total
+
+
 func _show_change(t: float) -> void:
 	var lib := GestureMotion.shared()
+	var side := Vector2(-_change_to_dug.y, _change_to_dug.x)
 	for i: int in scene._rush.size():
 		var fig := scene._rush[i]
 		if i >= plan.size():
@@ -781,6 +835,7 @@ func _show_change(t: float) -> void:
 		var at := Vector2.ZERO
 		var moving := false
 		var face := Vector2.ZERO
+		fig.visible = true
 		match role:
 			&"reliever":
 				var r := _reliever_at(t)
@@ -790,44 +845,62 @@ func _show_change(t: float) -> void:
 				# (Not seen till the cut to him.)
 				fig.visible = t >= CHANGE_JOG_AT
 			&"leaving":
-				var off := maxf(t - OFF_AT, 0.0)
-				var start := _change_spot + Vector2(-_change_to_dug.y, _change_to_dug.x) * 0.7
-				at = _change_spot if t < OFF_AT else start + _change_to_dug * OFF_WALK * off
-				moving = t >= OFF_AT
-				face = _change_spot + _change_to_dug * 3.0 if t < OFF_AT else at + _change_to_dug * 3.0
-				fig.visible = true
+				# Off round the manager's side to the dugout (he had stepped 0.7 m sideways in a
+				# frame as he set off).
+				var way: Array[Vector2] = [_change_spot, _change_spot + side * 0.8 + _change_to_dug * 1.2, _change_spot + side * 0.8 + _change_to_dug * 14.0]
+				var gone := walked(t - OFF_AT, path_length(way), OFF_WALK)
+				var spot: Array = along(way, gone)
+				at = spot[0]
+				moving = t > OFF_AT and gone < path_length(way) - 0.01
+				face = at + (spot[1] as Vector2) * 3.0 if t > OFF_AT else _change_spot + _change_to_dug * 3.0
 			&"manager":
 				var from: Vector3 = e["from"]
 				var slot: Vector3 = e["slot"]
-				var walk := Vector2(slot.x - from.x, slot.y - from.y)
-				var u := clampf(t * MANAGER_WALK / maxf(walk.length(), 0.01), 0.0, 1.0)
-				at = Vector2(from.x, from.y) + walk * u
-				moving = u < 1.0
-				face = at + walk.normalized() * 3.0 if moving else (_change_spot - _change_dir * 6.0 if t < CHANGE_MOUND_AT + APPROACH_TIME * 0.7 else _reliever_at(t)[0])
+				var out: Array[Vector2] = [Vector2(from.x, from.y), Vector2(slot.x, slot.y)]
+				var gone := walked(t, path_length(out), MANAGER_WALK)
+				var spot: Array = along(out, gone)
+				at = spot[0]
+				moving = gone < path_length(out) - 0.01
+				face = at + (spot[1] as Vector2) * 3.0
+				if not moving:
+					# Looking out to where the reliever comes from, then at him.
+					face = _change_spot - _change_dir * 6.0 if t < CHANGE_MOUND_AT + APPROACH_TIME * 0.7 else _reliever_at(t)[0]
 				if t >= MANAGER_BACK_AT:
-					at = Vector2(slot.x, slot.y) + _change_to_dug * MANAGER_WALK * (t - MANAGER_BACK_AT)
+					var back: Array[Vector2] = [Vector2(slot.x, slot.y), Vector2(slot.x, slot.y) + _change_to_dug * 12.0]
+					var off := walked(t - MANAGER_BACK_AT, 12.0, MANAGER_WALK)
+					at = along(back, off)[0]
 					moving = true
 					face = at + _change_to_dug * 3.0
-				fig.visible = true
 			_:
 				var from: Vector3 = e["from"]
 				var slot: Vector3 = e["slot"]
-				var walk := Vector2(slot.x - from.x, slot.y - from.y)
-				var u := clampf(t * float(e["speed"]) / maxf(walk.length(), 0.01), 0.0, 1.0)
-				at = Vector2(from.x, from.y) + walk * u
-				moving = u < 1.0
-				face = at + walk.normalized() * 3.0 if moving else _change_spot
-				fig.visible = true
+				var way: Array[Vector2] = [Vector2(from.x, from.y), Vector2(slot.x, slot.y)]
+				var gone := walked(t, path_length(way), float(e["speed"]))
+				var spot: Array = along(way, gone)
+				at = spot[0]
+				moving = gone < path_length(way) - 0.01
+				face = at + (spot[1] as Vector2) * 3.0 if moving else _change_spot
 		fig.position = Field.to_world(Vector3(at.x, at.y, Field.ground_height(at.x, at.y)))
+		fig.frame_time = scene._frame_time
 		if face.distance_to(at) > 0.05:
-			fig.rotation = Vector3(0.0, MatchScene._yaw_toward(at, face), 0.0)
+			var yaw := MatchScene._yaw_toward(at, face)
+			if _change_doing.has(fig):
+				scene._turn(fig, yaw, MatchScene.TURN_RATE if moving else LOOK_TURN)
+			else:
+				fig.rotation = Vector3(0.0, yaw, 0.0)
+		var doing := &"stand"
 		if moving and scene.move_recorded(fig, at):
-			continue
-		if lib != null and lib.has(&"stand_wait"):
-			fig.frame_time = scene._frame_time
-			fig.apply_joints(lib.frame(&"stand_wait", t + float(i) * 0.7), lib.clips[&"stand_wait"])
+			doing = &"walk"
+		elif lib != null and lib.has(MatchScene.stand_clip()):
+			fig.apply_joints(lib.frame(MatchScene.stand_clip(), t + float(i) * 0.37), lib.clips[MatchScene.stand_clip()])
 		else:
 			fig.apply(PuppetClips.standing())
+		# (From his steps into his stance and back, eased: it was a jump between two poses.)
+		if _change_doing.get(fig, &"") != doing:
+			if _change_doing.has(fig):
+				fig.ease_from_shown(CHANGE_EASE)
+			_change_doing[fig] = doing
+		fig.ease_step(scene._frame_time)
 	if t >= OFF_AT and not _applauded:
 		# The crowd for the man going off.
 		_applauded = true

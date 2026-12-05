@@ -20,20 +20,24 @@ const RUN_POSE_SPEED := 0.8
 ## the ball and his hand do not match"); a pitch arriving lower than BLOCK_BELOW (m) is
 ## blocked; framing draws a caught pitch at most FRAME_PULL (m) inward.
 const SIGN_TIME := 1.2
-const CATCHER_REACH_TIME := 0.1
-const CATCHER_REACH_PER_M := 0.12
+const CATCHER_REACH_TIME := 0.08
+const CATCHER_REACH_PER_M := 0.14
 const CATCHER_SET_BEFORE := 0.04
 const BLOCK_BELOW := 0.18
 ## How far in front of himself (m) the catcher holds his mitt in his crouch: his catching plane
 ## is 0.25 m ahead of where he is.
 const CATCHER_MITT_AHEAD := 0.32
 const FRAME_PULL := 0.04
-## The catcher's target: up within these heights (m), set over TARGET_SET_TIME s after the sign.
-const TARGET_LOWEST := 0.3
-const TARGET_HIGHEST := 1.2
+## The catcher's target: shown over TARGET_SET_TIME s after the sign, at MITT_SHOWN (field: the
+## middle of the zone on his catching plane); let down to MITT_REST (by his left knee, back off
+## the plane the ball crosses, so that even a low pitch is reached for: resting on the plane, a
+## pitch in the dirt arrived where it waited) from MITT_DROP_FROM s into the delivery over
+## MITT_DROP_TIME s.
 const TARGET_SET_TIME := 0.35
-## Where the catcher holds his mitt through a delivery (INF before one).
-var _mitt_set := Vector3.INF
+const MITT_SHOWN := Vector3(0.0, PitchDuel.CATCH_Y, 0.72)
+const MITT_REST := Vector3(-0.18, PitchDuel.CATCH_Y - 0.22, 0.32)
+const MITT_DROP_FROM := 0.15
+const MITT_DROP_TIME := 0.45
 ## After this long (s) into a result the catcher is still, and is left as he is.
 const CATCHER_SETTLED := 0.45
 ## The mitt's give as the ball goes in (m) and how long it takes to go and come back (s).
@@ -2643,11 +2647,42 @@ static func _pickoff_cover(base: int) -> Position.Kind:
 ## about six a game in the major leagues before their limit, 1.5 % of them outs. The outs are
 ## the resolver's (its pickoff rate, unchanged); these are the others, shown and not counted:
 ## the runner back on his feet, or diving when it is tight. Only when the computer pitches.
-const THROW_OVER_CHANCE := 0.07
 const THROW_OVERS_A_BATTER := 2
+## A throw-over before a pitch (the user, 2026-12-05: "상황에 따라서 견제를 적당히 해야 하는데
+## 너무 많이 하고 있어" — it went by the runner's speed alone, a fast man drawing one before one
+## pitch in four): to a man who might go, as the bench reads his start and speed against the
+## pitcher's and catcher's time (PhysicalResolver.steal_margin, the steal the computer itself
+## tries when it reads +0.05 s), from almost none at THREAT_NONE s to THROW_OVER_MOST at
+## THREAT_FULL; hardly ever with the game out of reach (the runner is let go), less with three
+## balls (a ball walks the batter), more late in a close game, and a second to the same batter
+## less likely than the first.
+const THROW_OVER_MOST := 0.14
+const THROW_OVER_LEAST := 0.008
+const THREAT_NONE := -0.3
+const THREAT_FULL := 0.1
+
+
+func throw_over_chance() -> float:
+	var margin := resolver.steal_margin(game, 1)
+	var threat := smoothstep(THREAT_NONE, THREAT_FULL, margin)
+	var chance := lerpf(THROW_OVER_LEAST, THROW_OVER_MOST, threat)
+	var lead := absi(game.lead_of(game.batting()))
+	if lead >= 4:
+		chance *= 0.2
+	elif game.inning >= game.rules.innings - 2 and lead <= 2:
+		chance *= 1.3
+	if game.balls >= 3:
+		chance *= 0.4
+	if _throw_overs >= 1:
+		chance *= 0.5
+	return chance
 ## A tool's switch: a throw-over before every pitch it may come before.
 static var throw_over_always := false
 var _throw_over_pitch := ""
+## Pitches a throw-over could have come before, and those it did (tools count them).
+static var throw_over_chances := 0
+static var throw_over_count := 0
+static var throw_over_expected := 0.0
 var _throw_overs := 0
 var _throw_over_batter := ""
 
@@ -2663,13 +2698,15 @@ func _throw_over() -> bool:
 	if pitch == _throw_over_pitch or _throw_overs >= THROW_OVERS_A_BATTER:
 		return false
 	_throw_over_pitch = pitch
-	var runner := game.batting_team().player(game.runner_on(1).player_id)
-	var speed := runner.batting.speed if runner != null else 50.0
+	throw_over_chances += 1
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash(pitch)
-	if dice.randf() >= minf(THROW_OVER_CHANCE * exp((speed - 50.0) / 20.0), 0.25) and not throw_over_always:
+	var chance := throw_over_chance()
+	throw_over_expected += chance
+	if dice.randf() >= chance and not throw_over_always:
 		return false
 	_throw_overs += 1
+	throw_over_count += 1
 	# Mostly back with time to spare; now and then close.
 	var margin := dice.randf_range(0.05, 0.14) if dice.randf() < 0.2 else dice.randf_range(0.3, 0.8)
 	_start_running_play(RunningPlay.pickoff(game.runner_on(1).player_id, _stands.get(Position.Kind.B1, PlaySim.base_xy(1)), resolver.motion, false, margin), null)
@@ -3151,18 +3188,13 @@ func _place_cast() -> void:
 	on_deck.visible = next_up.lineup.size() > 0
 
 
-## The catcher's part in each pitch. He puts down the sign, then sets up
-## where the pitch is meant to go (his body shifts toward the side and his mitt shows the
-## height). As the ball comes in his mitt goes to where it really arrives, and once it is in he
-## draws it a little toward the zone (framing). A pitch in the dirt he drops to his knees to
-## block.
+## The catcher's part in each pitch. He puts down the sign and shows his target, lets his mitt
+## down as the pitcher delivers, and as the ball comes in reaches it up to where it really
+## arrives; once it is in he draws it a little toward the zone (framing). A pitch in the dirt he
+## drops to his knees to block.
 func _show_target() -> void:
 	if _play_time >= 0.0 or game.over:
 		return
-	var showing := state == State.WINDUP or (state == State.LIVE and duel.phase == PitchDuel.Phase.FLIGHT)
-	var aim := decision.target if showing and decision != null else Vector3(0.0, 0.0, 0.75)
-	if human_pitches() and state != State.LIVE and state != State.WINDUP:
-		aim = target
 	# He stays where he is and takes the ball where it comes (not giving the target away by
 	# moving to it).
 	catcher.position = Field.to_world(Vector3(0.0, -1.15, 0.0))
@@ -3171,22 +3203,19 @@ func _show_target() -> void:
 	var pose := catcher_stance(signing)
 	if state == State.RESULT and state_time > CATCHER_SETTLED:
 		return
-	# His target: the mitt held out, open to the pitcher, where the pitch is meant to go (the
-	# person's aim when he pitches), once the sign is down; the pitch is then taken from there
-	# (it was held up beside his shoulder wherever the pitch was meant, the user 2026-12-04:
-	# "포수 모션도 이상해").
-	var target_at := Vector3(aim.x, PitchDuel.CATCH_Y, clampf(aim.z, TARGET_LOWEST, TARGET_HIGHEST))
-	# Set once the pitcher starts his delivery: held still there through it and the pitch's
-	# flight, the ball taken with one short reach at the end (the target moved as the aim did,
-	# and the mitt went with the pitch through its flight: the user, 2026-12-04, "공 던지는
-	# 구간에 포수 손은 왜 또 따라가는 거야").
-	if state == State.WINDUP or state == State.LIVE or state == State.RESULT:
-		if _mitt_set.is_finite():
-			target_at = _mitt_set
-		else:
-			_mitt_set = target_at
-	else:
-		_mitt_set = Vector3.INF
+	# His target shown in the middle of the zone (not where the pitch is meant: it followed the
+	# person's aim as he moved it, and held there through the delivery it was where a pitch
+	# thrown well arrives, as if he knew — the user, 2026-12-05: "포수 손이 따라가는 거 고쳤다며
+	# 여전히 투수가 던질 때 이미 그 위치에 손이 가 있는데"). As the pitcher starts his delivery
+	# he lets the mitt down to rest by his knee, as catchers do, and takes the ball with one quick
+	# reach up to it at the end.
+	var shown := MITT_SHOWN
+	var relaxed := 0.0
+	if state == State.WINDUP:
+		relaxed = smoothstep(MITT_DROP_FROM, MITT_DROP_FROM + MITT_DROP_TIME, _pitch_clock)
+	elif state == State.LIVE or state == State.RESULT:
+		relaxed = 1.0
+	var target_at := shown.lerp(MITT_REST, relaxed)
 	var presenting := 1.0
 	if state == State.PRE_PITCH and not human_pitches():
 		presenting = smoothstep(SIGN_TIME, SIGN_TIME + TARGET_SET_TIME, state_time)
@@ -3197,9 +3226,9 @@ func _show_target() -> void:
 	if _in_the_dirt() or ball.z < BLOCK_BELOW:
 		pose = PuppetClips.catcher_block()
 	var coming := (duel.ball.pos.y - PitchDuel.CATCH_Y) / maxf(-duel.ball.vel.y, 1.0) if state == State.LIVE else 0.0
-	# A catcher moves his mitt late, in one short quick move: before that it is still, up as
-	# the target (a mitt drifting to the ball from far off gave the pitch away and looked limp).
-	var off_target := Vector2(aim.x - ball.x, aim.z - ball.z).length()
+	# One short quick move, late (a mitt drifting to the ball from far off gave the pitch away and
+	# looked limp): longer the further it has to go.
+	var off_target := Vector2(target_at.x - ball.x, target_at.z - ball.z).length()
 	var reach := 1.0 - smoothstep(CATCHER_SET_BEFORE, CATCHER_SET_BEFORE + CATCHER_REACH_TIME + CATCHER_REACH_PER_M * off_target, coming)
 	reach = reach * reach * (3.0 - 2.0 * reach)
 	var local := catcher.to_local(Field.to_world(target_at.lerp(ball, reach)))
@@ -3520,6 +3549,8 @@ func _show_play(t: float) -> void:
 		var key := "F:%s" % Position.code(kind)
 		if _manual != null and kind == _manual.kind:
 			_show_own(fielders[kind], t)
+		elif kind == Position.Kind.C and _hr_finish_catcher(t):
+			pass
 		elif tl.tracks.has(key):
 			_move_puppet(fielders[kind], tl, key, t)
 	ball_actor.show_at(shown_ball(t))
@@ -5206,7 +5237,7 @@ func _finish_plan() -> Dictionary:
 	if not _finish.is_empty() or _play == null or _play.foul or _play.result != PaResult.Kind.HOME_RUN or _running or _batter_at_start == "":
 		return _finish
 	var lib := GestureMotion.shared()
-	if lib == null or not lib.has(&"high_five_walk") or not lib.has(&"high_five_walk_left") or not lib.has(&"stand_wait"):
+	if lib == null or not lib.has(&"high_five_walk") or not lib.has(&"high_five_walk_left") or not lib.has(stand_clip()):
 		return _finish
 	var tl := _play.timeline
 	var key := "R:%s" % _batter_at_start
@@ -5237,6 +5268,7 @@ func _finish_plan() -> Dictionary:
 	greeters.append({"key": "", "in": -1.0, "from": Vector2(circle.x, circle.y)})
 	for k: int in greeters.size():
 		var g: Dictionary = greeters[k]
+		g["index"] = k
 		var at := home + k * float(_finish["loop"]) + float(_finish["five"])
 		var walk := _finish_path(at)
 		var ahead: Vector2 = walk[1]
@@ -5320,12 +5352,65 @@ func _hr_finish_batter(t: float) -> bool:
 	# (Run in place: the path carries him.)
 	frame[&"Root"] = Vector3.ZERO
 	batter.apply_joints(frame, clip)
+	for g: Dictionary in plan["greeters"]:
+		var w := _five_weight(g, t)
+		if w > 0.0:
+			_five_meet(batter, frame, clip, _five_hand(), _five_point(g, t), w)
 	var doing := StringName("finish_%d" % int(after / loop))
 	if _doing.get(batter, &"") != doing:
 		batter.ease_from_shown(FINISH_EASE if after < loop else 0.2)
 		_doing[batter] = doing
 	batter.ease_step(_frame_time)
 	return true
+
+
+## The high five: the two hands up to one point between the two men, over their heads, for
+## FIVE_HOLD s either side of its moment (each recording's hand went up toward a partner of
+## its own and the two hands passed each other in the air; the walking recording also faced
+## the wrong way, so that he went along crabwise — the user, 2026-12-05: "홈런 치고 선수들과
+## 하는 세레모니도 아예 이상해").
+const FIVE_HOLD := 0.3
+const FIVE_HEIGHT := 1.8
+const FIVE_PASSES := 4
+
+
+func _five_weight(g: Dictionary, t: float) -> float:
+	var off := absf(t - float(g["five"]))
+	if off >= FIVE_HOLD:
+		return 0.0
+	return smoothstep(0.0, 1.0, 1.0 - off / FIVE_HOLD)
+
+
+## The hand both raise: the one on the side they pass each other on.
+func _five_hand() -> StringName:
+	return &"RightHand" if bool(_finish.get("on_right", true)) else &"LeftHand"
+
+
+## Where the two hands meet (world): halfway between the batter now and the man at g's place.
+func _five_point(g: Dictionary, t: float) -> Vector3:
+	var b: Vector2 = _finish_path(t)[0]
+	var m := b.lerp(g["spot"], 0.5)
+	return Field.to_world(Vector3(m.x, m.y, FIVE_HEIGHT))
+
+
+## Takes `hand` of a figure posed from `frame` to `meet` (world), weight 0..1 of the way.
+static func _five_meet(p: Puppet, frame: Dictionary[StringName, Vector3], clip: JointClip, hand: StringName, meet: Vector3, weight: float) -> void:
+	var model := p as SkinnedPuppet
+	if model == null or weight <= 0.0:
+		return
+	var moved := frame.duplicate()
+	var tip := StringName(String(hand) + "Tip")
+	var elbow := StringName(String(hand).replace("Hand", "LowerArm"))
+	for i: int in FIVE_PASSES:
+		var miss := (p.to_local(meet) - model.ball_spot(hand)) * weight
+		if miss.length() < 0.01:
+			break
+		moved[hand] = (moved[hand] as Vector3) + miss
+		if moved.has(tip):
+			moved[tip] = (moved[tip] as Vector3) + miss
+		if moved.has(elbow):
+			moved[elbow] = (moved[elbow] as Vector3) + miss * 0.5
+		p.apply_joints(moved, clip)
 
 
 ## A man who scored ahead of him: once in, to his place along the way and waiting there, his
@@ -5356,6 +5441,11 @@ func _hr_finish_on_deck(t: float) -> void:
 ## A man waiting for the batter at g's spot: walking there from g's "from" (from g's "in"), then
 ## standing, his hand up to the batter's at g's moment.
 const GREET_WALK := 1.6
+## How far behind the batter (s of his way) a man who has given him a high five follows, and how
+## long he takes to fall in.
+const FOLLOW_LAG := 0.9
+const FOLLOW_GAP := 0.6
+const FOLLOW_EASE := 0.8
 
 
 func _greet(p: Puppet, g: Dictionary, t: float) -> void:
@@ -5377,25 +5467,101 @@ func _greet(p: Puppet, g: Dictionary, t: float) -> void:
 			_doing[p] = &"walk_in"
 		p.ease_step(_frame_time)
 		return
+	var five: float = g["five"]
+	# Once his hand has met the batter's, he goes along with him toward the dugout, a step
+	# behind and to the side (he had stood where he was to the end).
+	var follow_from := five + FIVE_HOLD + 0.1
+	if t > follow_from:
+		# (Each a little further back than the one before: two of them had walked in one place.)
+		var lag := FOLLOW_LAG + FOLLOW_GAP * float(g.get("index", 0))
+		var ahead_now: Vector2 = _finish_path(t - lag)[1]
+		var beside := Vector2(ahead_now.y, -ahead_now.x) * (1.0 if bool(_finish.get("on_right", true)) else -1.0)
+		var with_him: Vector2 = (_finish_path(t - lag)[0] as Vector2) + beside * GREET_SIDE
+		var at := spot.lerp(with_him, smoothstep(follow_from, follow_from + FOLLOW_EASE, t))
+		p.position = Field.to_world(Vector3(at.x, at.y, 0.0))
+		_turn(p, _yaw_toward(Vector2.ZERO, ahead_now))
+		if not move_recorded(p, at):
+			p.apply(PuppetClips.run_at(_stride(p, GREET_WALK), 0.3))
+		if _doing.get(p, &"") != &"follow":
+			p.ease_from_shown(POSE_EASE)
+			_doing[p] = &"follow"
+		p.ease_step(_frame_time)
+		return
 	p.position = Field.to_world(Vector3(spot.x, spot.y, 0.0))
 	_turn(p, _yaw_toward(Vector2.ZERO, face))
-	var stand := lib.frame(&"stand_wait", t + float(absi(p.get_instance_id()) % 97) * 0.05)
-	var five: float = g["five"]
+	var stand := lib.frame(stand_clip(), t + float(absi(p.get_instance_id()) % 97) * 0.05)
 	var clip: JointClip = lib.clips[_finish["clip"]]
 	var mark := clip.event(&"five")
 	var doing := &"wait"
 	if absf(t - five) < 0.55:
-		# His hand up to the batter's: the recording's arms and trunk over his standing legs.
+		# His hand up to the batter's: the recording's arms and trunk over his standing legs,
+		# the hand taken to where the batter's meets it.
 		var upper := clip.sample(mark + (t - five))
 		upper[&"Root"] = Vector3.ZERO
-		p.apply_joints(legs_under(upper, stand), clip)
+		var both := legs_under(upper, stand)
+		p.apply_joints(both, clip)
+		_five_meet(p, both, clip, _five_hand(), _five_point(g, t), _five_weight(g, t))
 		doing = &"five"
 	else:
-		p.apply_joints(stand, lib.clips[&"stand_wait"])
+		p.apply_joints(stand, lib.clips[stand_clip()])
 	if _doing.get(p, &"") != doing:
 		p.ease_from_shown(0.25)
 		_doing[p] = doing
 	p.ease_step(_frame_time)
+
+
+## A man standing and waiting: CMU 124_12's still stretch (stand_still: his feet planted, his
+## weight and arms easing), else 141_20 (stand_wait), in which he shifted his feet up to 30-47 cm
+## and lifted them, so that a man waiting on the mound or for a high five stepped about on the
+## spot (the user, 2026-12-05: "선수 교체에서 선수들 모션도 다 이상해", "홈런 치고 선수들과
+## 하는 세레모니도 아예 이상해").
+static func stand_clip() -> StringName:
+	var lib := GestureMotion.shared()
+	return &"stand_still" if lib != null and lib.has(&"stand_still") else &"stand_wait"
+
+
+## The catcher out of the way of the men at the plate: off toward the mound as the batter comes
+## home, then stood watching the field (he stood by the plate in the middle of them). False when
+## it is not time.
+const CATCHER_OFF_BEFORE := 1.6
+
+
+func _hr_finish_catcher(t: float) -> bool:
+	var plan := _finish_plan()
+	if plan.is_empty() or not fielders.has(Position.Kind.C):
+		return false
+	var from_t := float(plan["home"]) - CATCHER_OFF_BEFORE
+	if t < from_t:
+		return false
+	var c := fielders[Position.Kind.C]
+	if not _finish.has("catcher_from"):
+		var was := Field.to_field(c.global_position)
+		_finish["catcher_from"] = Vector2(was.x, was.y)
+	var from: Vector2 = _finish["catcher_from"]
+	# Back behind the plate on the side away from the batter's dugout (toward the mound he walked
+	# into the finish's camera, in front of the plate).
+	var toward: Vector2 = plan["toward"]
+	var off_to := Vector2(-signf(toward.x) * 3.2, -2.6)
+	var length := from.distance_to(off_to)
+	var gone := FieldScenes.walked(t - from_t, length, 1.2)
+	var at: Vector2 = FieldScenes.along([from, off_to] as Array[Vector2], gone)[0]
+	var moving := gone < length - 0.01
+	c.position = Field.to_world(Vector3(at.x, at.y, 0.0))
+	_turn(c, _yaw_toward(at, off_to if moving else Vector2(0.0, Field.RUBBER_Y)), TURN_RATE if moving else FieldScenes.LOOK_TURN)
+	c.frame_time = _frame_time
+	var doing := &"walk_off"
+	if not (moving and move_recorded(c, at)):
+		var lib := GestureMotion.shared()
+		if lib != null and lib.has(stand_clip()):
+			c.apply_joints(lib.frame(stand_clip(), t), lib.clips[stand_clip()])
+		else:
+			c.apply(PuppetClips.standing())
+		doing = &"stand_off"
+	if _doing.get(c, &"") != doing:
+		c.ease_from_shown(POSE_EASE)
+		_doing[c] = doing
+	c.ease_step(_frame_time)
+	return true
 
 
 ## When the finish is over (play seconds), or -1 without one.

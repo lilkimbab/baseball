@@ -329,12 +329,17 @@ func _bat_check() -> void:
 ##                   the pitcher
 ##   mitt drift      the catcher's mitt moving more than MITT_DRIFT m in a pitch's flight before
 ##                   its last MITT_LATE s
+##   mitt waiting    the catcher's mitt already within MITT_WAITING m of where the pitch arrives
+##                   as it leaves the pitcher's hand (the user, 2026-12-05: "투수가 던질 때 이미
+##                   그 위치에 손이 가 있다")
 ##   stride hitch    a running man's recording jumping to another moment twice within 0.5 s
 ##   bat left        a dropped bat lying by the plate as a pitch starts
 const BALL_OFF_GLOVE := 0.06
 const UMPIRE_TURN := 15.0
 const MITT_DRIFT := 0.12
-const MITT_LATE := 0.17
+const MITT_LATE := 0.3
+const MITT_WAITING := 0.15
+var _mitt_release := Vector3.INF
 var _ball_shown := false
 var _no_motion := false
 var _pitch_key := ""
@@ -359,6 +364,7 @@ func _scene_checks() -> void:
 	if key != _pitch_key:
 		_pitch_key = key
 		_mitt_from = Vector3.INF
+		_mitt_release = Vector3.INF
 	var state := _scene.state
 	var where := "play %d %s t %.2f" % [_plays, DuelScene.State.keys()[state], _scene.state_time]
 	# The ball popping into sight.
@@ -393,6 +399,13 @@ func _scene_checks() -> void:
 	if state == DuelScene.State.LIVE and duel != null and duel.phase == PitchDuel.Phase.FLIGHT and duel.ball.vel.y < -1.0:
 		var coming := (duel.ball.pos.y - PitchDuel.CATCH_Y) / -duel.ball.vel.y
 		var mitt: Vector3 = _scene.catcher.global_transform * _scene.catcher.glove_pocket()
+		if not _mitt_release.is_finite():
+			_mitt_release = mitt
+		elif coming < 0.03 and _mitt_release.y < 100.0:
+			var arrives: Vector3 = Field.to_world(duel.catch_point())
+			if _mitt_release.distance_to(arrives) < MITT_WAITING:
+				_once("mitt waiting", where + " %.0f cm from where it arrives" % (_mitt_release.distance_to(arrives) * 100.0))
+			_mitt_release.y = 1000.0
 		if coming > MITT_LATE:
 			if not _mitt_from.is_finite():
 				_mitt_from = mitt
@@ -791,7 +804,7 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "pitcher away", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "stride hitch", "bat left"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "pitcher away", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "mitt waiting", "stride hitch", "bat left"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])
@@ -806,6 +819,7 @@ func _report() -> void:
 		print("audit: fielders' running recordings (frames): %s" % ", ".join(names.slice(0, 12).map(func(n: String) -> String: return "%s %d" % [n, _run_clips[n]])))
 	if _lines_said > 0:
 		print("audit: lines made ready ahead: %d of %d" % [_lines_ready, _lines_said])
+	print("audit: computer's throw-overs to first: %d before %d pitches with a runner alone on first (%.3f a pitch, %.3f expected), in %d plays" % [_scene.throw_over_count, _scene.throw_over_chances, float(_scene.throw_over_count) / maxf(_scene.throw_over_chances, 1.0), _scene.throw_over_expected / maxf(_scene.throw_over_chances, 1.0), _plays])
 	if _counts.has("pickoff throws"):
 		print("audit: pickoff throws: %d, runners picked off: %d" % [int(_counts["pickoff throws"]), int(_counts.get("picked off", 0))])
 	if _counts.has("close-up frames"):
