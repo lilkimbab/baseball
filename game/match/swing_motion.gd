@@ -294,6 +294,8 @@ func advance(delta: float) -> void:
 
 func frame() -> Dictionary[StringName, Vector3]:
 	var pose := clip.sample(_idle_time() if phase == Phase.IDLE else _time)
+	if phase == Phase.IDLE:
+		pose = stance_bat(pose)
 	if _other != null and _other_weight > 0.0 and (phase == Phase.SWING or phase == Phase.FINISH):
 		pose = JointClip.blend(pose, _other.sample(_other_time(_time)), _other_weight)
 	if _blend < 1.0:
@@ -303,6 +305,41 @@ func frame() -> Dictionary[StringName, Vector3]:
 		if _turning:
 			pose = bat_over_the_top(_from, target, pose, w)
 	return pose
+
+
+## The bat in the stance stands at least STANCE_BAT_RISE up (the sine of its angle above level),
+## its heading kept. The recordings start a little before the stride, and in some the hitter is
+## already in his load there, the bat laid back flat behind his head or its barrel dipped below
+## his hands (b04, b05, b07, b10, b17: from 0.09 down to -0.56): held as the stance, the bat
+## lay flat or hung down (the user, 2026-12-05: "몇몇 타자들의 방망이 들고 타격 대기하는 자세가
+## 이상해"). The well-set ones hold it 0.55-0.9 up; from this stance the load (LOAD_BLEND) takes it
+## down to the recording's, as a hitter lays his bat back as he loads.
+const STANCE_BAT_RISE := 0.55
+
+
+static func stance_bat(pose: Dictionary[StringName, Vector3]) -> Dictionary[StringName, Vector3]:
+	if not pose.has(&"BatGrip") or not pose.has(&"BatSweetSpot"):
+		return pose
+	var grip: Vector3 = pose[&"BatGrip"]
+	var along: Vector3 = pose[&"BatSweetSpot"] - grip
+	var length := along.length()
+	if length < 0.01:
+		return pose
+	var was := along / length
+	if was.y >= STANCE_BAT_RISE:
+		return pose
+	var level := Vector3(was.x, 0.0, was.z)
+	if level.length() < 0.05:
+		level = Vector3.BACK
+	var dir := level.normalized() * sqrt(1.0 - STANCE_BAT_RISE * STANCE_BAT_RISE) + Vector3.UP * STANCE_BAT_RISE
+	var out := pose.duplicate()
+	out[&"BatSweetSpot"] = grip + dir * length
+	# The hands turned with it about the grip, each as far up the handle as it was.
+	var turn := Quaternion(was, dir) if was.cross(dir).length() > 1e-4 else Quaternion.IDENTITY
+	for joint: StringName in [&"LeftHand", &"RightHand", &"LeftHandTip", &"RightHandTip"]:
+		if pose.has(joint):
+			out[joint] = grip + turn * (pose[joint] - grip)
+	return out
 
 
 ## The bat on the way back from the finish into the stance: lifted up and over, its direction

@@ -119,7 +119,11 @@ func _show(shot: Dictionary) -> void:
 		_camera.look_at_from_position(batter.global_transform * Vector3(0.0, 1.2, -4.2), hip)
 	# How far each hand is from the handle, and how deep the bat is in him.
 	var off := _hands_off(batter)
-	print("swing_sheet: %s %s %-7s hands off the handle %.0f / %.0f cm" % [shot["form"], shot["view"], shot["name"], off.x * 100.0, off.y * 100.0])
+	# The recording's own bat against the one drawn (Puppet.bat_clear_of_body turns it out of him).
+	var rec := Puppet.bat_direction(frame)
+	var shown := batter.bat_dir.normalized()
+	print("swing_sheet: %s %s %-7s hands off the handle %.0f / %.0f cm  bat turned %.0f deg from the recording (up %.2f -> %.2f)" % [shot["form"], shot["view"], shot["name"], off.x * 100.0, off.y * 100.0,
+		rad_to_deg(rec.angle_to(shown)) if rec.length() > 0.1 and shown.length() > 0.1 else -1.0, rec.y, shown.y])
 
 
 ## Each hand's distance (m) from the line of the handle (the bat's first 0.3 m from the knob).
