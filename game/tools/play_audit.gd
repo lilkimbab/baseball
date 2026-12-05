@@ -238,7 +238,16 @@ func _foul_look() -> void:
 ##   short walk   a walk (not an intentional one) after fewer than four pitches to the batter
 ##   hand flip    the pitcher (or the batter) shown left-handed and right-handed by turns with
 ##                the same man there
+##   pitcher away the pitcher not facing the plate while he waits for or makes a pitch, or
+##                turned more than PITCHER_SNAP in a frame outside a play (the user, 2026-12-04:
+##                after a steal a left-hander stood with his back to the plate, a right-hander's
+##                picture, then faced it in a frame for the next pitch)
 var _pa_key := ""
+var _pitcher_yaw := NAN
+var _cam_last := Transform3D()
+var _was_eyes := false
+const PITCHER_FACING := deg_to_rad(35.0)
+const PITCHER_SNAP := deg_to_rad(45.0)
 var _slides := {}
 const SLIDE_LOOK := 0.3
 const SLIDE_STALL := 0.6
@@ -472,12 +481,26 @@ func _rules() -> void:
 	var sign := signf(_scene.pitcher.scale.x)
 	if pitcher == _flip_pitcher and sign != _flip_pitcher_sign and _scene._play_time < 0.0:
 		_note("hand flip", "play %d pitcher %s %s -> %s (%s, was %s) t %.1f" % [_plays, pitcher, _flip_pitcher_sign, sign, showing, _flip_showing, _scene.state_time])
+	var yaw := _scene.pitcher.rotation.y
+	var waiting := _scene.state in [DuelScene.State.PRE_PITCH, DuelScene.State.WINDUP, DuelScene.State.CHARGE, DuelScene.State.ACCURACY]
+	# (A turn made as the picture cuts to another camera is not seen as one.)
+	var cam := _scene.get_viewport().get_camera_3d()
+	var cut := false
+	if cam != null:
+		var ct := cam.global_transform
+		cut = _cam_last.origin.distance_to(ct.origin) > 1.5 or rad_to_deg((_cam_last.basis.z).angle_to(ct.basis.z)) > 15.0 or not _scene.pitcher.visible
+		_cam_last = ct
+	if waiting and _scene._play_time < 0.0 and _scene.pitcher.visible and absf(wrapf(yaw - PI, -PI, PI)) > PITCHER_FACING:
+		_note("pitcher away", "pitcher %s yaw %.0f (%s) t %.1f" % [pitcher, rad_to_deg(yaw), showing, _scene.state_time])
+	elif pitcher == _flip_pitcher and not is_nan(_pitcher_yaw) and not cut and _scene._play_time < 0.0 and absf(wrapf(yaw - _pitcher_yaw, -PI, PI)) > PITCHER_SNAP:
+		_note("pitcher away", "pitcher %s turned %.0f -> %.0f in a frame (%s, was %s) t %.1f" % [pitcher, rad_to_deg(_pitcher_yaw), rad_to_deg(yaw), showing, _flip_showing, _scene.state_time])
+	_pitcher_yaw = yaw if pitcher == _flip_pitcher or _flip_pitcher == "" else NAN
 	_flip_pitcher = pitcher
 	_flip_pitcher_sign = sign
 	var batter := drawn[1]
 	var bsign := signf(_scene.batter.scale.x)
 	# (Also as he runs; not into a home run's finish, which comes after a cut.)
-	if batter == _flip_batter and bsign != _flip_batter_sign and not _scene.hr_trot_on():
+	if batter == _flip_batter and bsign != _flip_batter_sign and not _scene.hr_trot_on() and _scene.batter.visible:
 		_note("hand flip", "play %d batter %s %s -> %s (%s, was %s) t %.1f" % [_plays, batter, _flip_batter_sign, bsign, showing, _flip_showing, _scene.state_time])
 	_flip_batter = batter
 	_flip_batter_sign = bsign
@@ -629,7 +652,11 @@ func _look() -> void:
 	var finish_cut := not plan.is_empty() and t >= float(plan["home"]) - MatchScene.FINISH_SHOWN_BEFORE and t - step < float(plan["home"]) - MatchScene.FINISH_SHOWN_BEFORE + 0.02
 	var trot_cut := _scene.trot_cuts != _trot_cuts_seen
 	_trot_cuts_seen = _scene.trot_cuts
-	if _camera_last.is_finite() and close == _was_close and trot == _was_trot and not steal_cut and not trot_cut and not finish_cut:
+	# (Into and out of the player's own fielder's eyes, Settings.fielding_view "eyes": a cut.)
+	var eyes := _scene.fielder_view_on()
+	var eyes_cut := eyes != _was_eyes
+	_was_eyes = eyes
+	if _camera_last.is_finite() and close == _was_close and trot == _was_trot and not steal_cut and not trot_cut and not finish_cut and not eyes_cut:
 		var swung := cam.global_position.distance_to(_camera_last)
 		if swung > CAMERA_JUMP:
 			_note("camera", "t=%.2f moved %.1f m" % [t, swung])
@@ -764,7 +791,7 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "stride hitch", "bat left"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "pitcher away", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "stride hitch", "bat left"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])

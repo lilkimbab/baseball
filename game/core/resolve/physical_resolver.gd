@@ -63,6 +63,10 @@ var _ball_bunt := false
 ## The base the player's runner is stealing from on the pitch now being thrown (0 none): set
 ## by the scene when he lets go of the steal key, cleared with the next pitch.
 var human_steal := 0
+## The side whose runners go only when the person playing it says so (his steal key): the
+## computer does not send them (-1: none). (The user, 2026-12-04: at bat, his runner stole
+## without being told to.)
+var held_team := -1
 
 var _queue: Array[GameEvent] = []
 ## Which plate appearance is under way: inning, half and batter.
@@ -303,6 +307,8 @@ static func picked_off(base: int) -> GameEvent:
 func _plan_steals(state: GameState) -> void:
 	_steal_plan.clear()
 	_pitch_in_pa = 0
+	if state.batting() == held_team and not always_steal:
+		return
 	for base: int in [2, 1]:
 		if not _can_steal(state, base):
 			continue
@@ -328,6 +334,10 @@ func _steal(state: GameState) -> GameEvent:
 		_double_steal = false
 		if Tactics.can_give(Tactics.Order.DOUBLE_STEAL, state):
 			return double_steal(state, steal_margin(state, 2) + rng.next_normal() * STEAL_SPREAD, rng.chance(motion.bad_throw * 2.0 * exp(-(_catcher(state).fielding.accuracy - 50.0) / 40.0)))
+	if state.batting() == held_team and not always_steal:
+		# (Planned before he took the side over, in a manager's game.)
+		_steal_plan.clear()
+		return null
 	for base: int in [2, 1]:
 		if not _steal_plan.has(base) or _steal_plan[base] > _pitch_in_pa:
 			continue

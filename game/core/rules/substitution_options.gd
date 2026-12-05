@@ -32,6 +32,11 @@ static func pinch_hitter(state: GameState, in_id: String) -> GameEvent:
 	return GameEvent.substitution(state.batting(), GameEvent.Change.PINCH_HITTER, state.batter_id(), in_id, Position.Kind.PH)
 
 
+## A pinch hitter for `out_id` (the man up next, chosen while this one is still batting).
+static func pinch_hitter_for(team_index: int, out_id: String, in_id: String) -> GameEvent:
+	return GameEvent.substitution(team_index, GameEvent.Change.PINCH_HITTER, out_id, in_id, Position.Kind.PH)
+
+
 static func pinch_runner(state: GameState, base: int, in_id: String) -> GameEvent:
 	var on := state.runner_on(base)
 	return GameEvent.substitution(state.batting(), GameEvent.Change.PINCH_RUNNER, on.player_id if on != null else "", in_id, Position.Kind.PR)

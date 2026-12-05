@@ -152,7 +152,8 @@ func _strip(g: GameState) -> void:
 		var w := keys_width(line, 14)
 		keys_line(Vector2((view.x - w) * 0.5, base), line, 14, Color(1, 1, 1, 0.9 * a), Color(DARK, a), Color(SOFT, SOFT.a * a))
 	elif scene.human_bats() and scene.steal_base() > 0:
-		var line := "Shift 도루   Tab 정보"
+		# (Set: said until the pitch, so he knows his runner will go.)
+		var line := "도루 예약됨   Shift 취소" if scene.steal_reserved() > 0 else "Shift 도루 예약   Tab 정보"
 		keys_line(Vector2((view.x - keys_width(line, 14)) * 0.5, base), line, 14)
 	else:
 		var line := "Tab 정보   Esc 메뉴"
@@ -253,6 +254,8 @@ func _card(p: Player, side: int, a: float, is_pitcher: bool) -> void:
 	var head := pitcher_head(p) if is_pitcher else batter_head(p)
 	if is_pitcher:
 		head = "투수 교체 · " + head
+	elif scene.pinch_hitters.has(p.id) and not scene.pa_results.has(p.id):
+		head = "대타 · " + head
 	say(Vector2(tx, r.position.y + 32.0), head, 16, Color(SOFT, SOFT.a * a), 500)
 	num(Vector2(tx, r.position.y + 72.0), str(p.number), 30, Color(RUNNER, a))
 	say(Vector2(tx + num_width(str(p.number), 30) + 10.0, r.position.y + 71.0), p.name, fit(p.name, 32, 170.0, 800), Color(1, 1, 1, a), 800)

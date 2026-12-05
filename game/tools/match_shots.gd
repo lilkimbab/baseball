@@ -66,6 +66,27 @@ var _game_frames := 0
 ## pitcher's hand briefly turned to the other one).
 var _lefty_after := false
 var _pitch_view := false
+var _steals := false
+## --change: a pitching change (made before a pitch to the batter; --change-later: chosen after
+## one, so made before the next), its scene every fourth frame as the game shows it and two
+## seconds after (the user, 2026-12-04: "교체 씬도 없어서 너무 심심해").
+var _change := false
+var _change_later := false
+## --steal-key: the player at bat with a runner on first sets the steal with Shift before the
+## pitch; the screen as it says so, then every third frame from the pitcher's first move.
+var _steal_key := false
+var _steal_set_at := -1
+var _steal_frames := 0
+var _change_done := false
+var _change_reserved := false
+## --after-replay: the player at bat (swings scripted); from the end of the first replay, every
+## third frame for three seconds as the game shows it.
+var _after_replay := false
+var _replay_seen := false
+var _after_frames := 0
+var _last_play: PlayResult
+var _change_frames := 0
+var _change_after := 0
 var _runner_cam := false
 ## --pickoff-key N: the player pitching throws over to base N (1-3) with the pickoff key, twice,
 ## each play every third frame as the game shows it (a runner on first is moved to N first).
@@ -158,6 +179,16 @@ func _initialize() -> void:
 	# --throwovers: a throw-over to first before every pitch it may come before (no steals).
 	if args.has("throwovers"):
 		MatchScene.throw_over_always = true
+	# --steals (with --throwovers --game-cam): every runner who can steals as well, so a steal
+	# follows a throw-over (the user, 2026-12-04: the pitcher turned left-handed and back after a
+	# pickoff, when the player was at bat and his runner stole).
+	_steals = args.has("steals")
+	_steal_key = args.has("steal-key")
+	_after_replay = args.has("after-replay")
+	if _after_replay:
+		_highlight = true
+	_change = args.has("change") or args.has("change-later")
+	_change_later = args.has("change-later")
 	if _tags:
 		_moves = true
 	# --steal-margin s: every steal shown is decided by s seconds (safe), to see one so close.
@@ -217,7 +248,7 @@ func _initialize() -> void:
 	# change, a replay); the other shots are taken without them.
 	_broadcast = args.has("broadcast")
 	Settings.ensure_loaded()
-	Settings.broadcast = _broadcast
+	Settings.broadcast = _broadcast or _change or args.has("after-replay")
 	if _broadcast:
 		Engine.time_scale = 1.0
 	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual or _catches else -1)
@@ -241,7 +272,7 @@ func _process(_delta: float) -> bool:
 		return true
 	if _leads_shots:
 		return _lead_shots()
-	if _game_cam and not MatchScene.throw_over_always:
+	if _game_cam and (not MatchScene.throw_over_always or _steals):
 		_scene.resolver.always_steal = true
 	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
 	# game shows it (the cuts in and out of the play included).
@@ -254,11 +285,47 @@ func _process(_delta: float) -> bool:
 		if _game_frames % 3 == 0 and _game_frames < GAME_CAM_FRAMES * 3:
 			_shoot("%d_game_%04d" % [_seen, _game_frames / 3])
 			var hh := _scene.highlight()
-			print("match_shots: f%04d state %s running %s play_t %.2f hl %s bc %s shot %s" % [_game_frames / 3, DuelScene.State.keys()[_scene.state], _scene._running, _scene._play_time, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-"), str(_scene._running_bag_shot()).substr(0, 60)])
+			var pp := _scene.pitcher
+			print("match_shots: f%04d state %s running %s play_t %.2f hl %s bc %s pitcher %s scale %.0f yaw %.0f doing %s steal %s shot %s" % [_game_frames / 3, DuelScene.State.keys()[_scene.state], _scene._running, _scene._play_time, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-"), _scene._people_key, pp.scale.x, rad_to_deg(pp.rotation.y), String(_scene._doing.get(pp, &"")), _scene.steal_jump(), str(_scene._running_bag_shot()).substr(0, 60)])
 		_game_frames += 1
 		return _game_frames >= GAME_CAM_FRAMES * 3 and _due.is_empty()
 	if _pickoff_base > 0:
 		return _pickoff_key_shots()
+	if _change:
+		return _change_shots()
+	if _steal_key:
+		return _steal_key_shots()
+	if _after_replay:
+		var b := _scene.broadcast
+		if b.showing(Broadcast.Kind.REPLAY):
+			_replay_seen = true
+			Engine.time_scale = 1.0
+		if not _replay_seen:
+			Engine.time_scale = 4.0
+			_highlight_shots()
+			# (A play put in play, just over: its replay, as a home run's or a catch's would be.)
+			if _scene._play_time >= 0.0 and _scene._play != null and not _scene._play.foul and not _scene._running and _scene._play.result != PaResult.Kind.HOME_RUN:
+				_last_play = _scene._play
+			elif _last_play != null and _scene._play_time < 0.0 and _scene.state == DuelScene.State.RESULT and b.current == null:
+				print("match_shots: replay of a %s pushed" % PaResult.Kind.keys()[_last_play.result])
+				_scene._push_replay(_last_play, &"home_run")
+				_last_play = null
+			return false
+		if not b.showing(Broadcast.Kind.REPLAY) or b.time > b.current.duration - 0.2:
+			if _after_frames % 3 == 0:
+				_shoot("after_%04d" % (_after_frames / 3))
+				var bats := ""
+				for n: Node in _scene.find_children("*", "Node3D", true, false):
+					var n3 := n as Node3D
+					var vi := n3 as VisualInstance3D
+					if vi != null and vi.is_visible_in_tree() and _after_frames == 51:
+						var box := vi.get_aabb()
+						var c := Field.to_field(vi.global_transform * box.get_center())
+						if c.x > -1.2 and c.x < 1.5 and c.y > -0.5 and c.y < 3.0 and c.z > 0.3 and c.z < 1.6 and box.size.length() < 1.5:
+							bats += " %s@(%.2f,%.2f,%.2f)" % [String(vi.get_path()).substr(maxi(String(vi.get_path()).length() - 70, 0)), c.x, c.y, c.z]
+				print("match_shots: after f%04d state %s replay %s people %s batter at %s scale %.0f bats%s" % [_after_frames / 3, DuelScene.State.keys()[_scene.state], b.showing(Broadcast.Kind.REPLAY), _scene._people_key, Field.to_field(_scene.batter.global_position), _scene.batter.scale.x, bats])
+			_after_frames += 1
+		return _after_frames > 180 and _due.is_empty()
 	if _lefty_after:
 		if _scene.human_pitches():
 			match _scene.state:
@@ -914,6 +981,70 @@ func _shoot(tag: String) -> void:
 
 
 ## Each kind of broadcast moment once, a moment into it; the game hurried between them.
+func _steal_key_shots() -> bool:
+	var g := _scene.game
+	if _steal_set_at < 0:
+		Engine.time_scale = 6.0
+		if not _scene.human_bats() or g.over:
+			return false
+		# A runner of his own on first, second open.
+		if g.runner_on(1) == null and g.base_empty(2) and _scene.state == DuelScene.State.PRE_PITCH and _scene._play_time < 0.0 and _scene.broadcast.current == null:
+			g.bases[0] = BaseRunner.make(g.batting_team().batter_at(g.order[g.batting()] + 4), g.pitcher_id())
+			_scene._place_cast()
+			return false
+		if _scene.steal_base() == 1 and _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.3:
+			Engine.time_scale = 1.0
+			print("match_shots: steal key: %s, reserved %d, keys \"%s\"" % [_scene.steal_key(true), _scene.steal_reserved(), _scene.help_keys()])
+			_steal_set_at = _frames
+			_shoot("steal_set")
+		return false
+	if _steal_frames % 3 == 0:
+		_shoot("steal_%04d" % (_steal_frames / 3))
+		print("match_shots: steal f%04d state %s clock %.2f jump %s reserved %d running %s play_t %.2f" % [_steal_frames / 3, DuelScene.State.keys()[_scene.state], _scene._pitch_clock, _scene.steal_jump(), _scene.steal_reserved(), _scene._running, _scene._play_time])
+	_steal_frames += 1
+	return _steal_frames > 600 and _due.is_empty()
+
+
+func _change_shots() -> bool:
+	var b := _scene.broadcast
+	if b.current != null and b.current.kind in [Broadcast.Kind.PREGAME, Broadcast.Kind.HALF, Broadcast.Kind.BATTER] and not _change_done:
+		b.skip()
+		return false
+	var g := _scene.game
+	if not _change_done:
+		Engine.time_scale = 4.0
+		if _change_later:
+			# Chosen after a pitch to this batter: made, with its scene, before the next.
+			if not _change_reserved and _scene.pa_under_way() and _scene.state == DuelScene.State.PRE_PITCH and _scene._play_time < 0.0:
+				_change_reserved = true
+				var f := g.fielding()
+				print("match_shots: reserved: %s (batter %s, count %d-%d)" % [_scene.substitute(SubstitutionOptions.pitcher_change(g, f, SubstitutionOptions.relievers(g.teams[f])[0])), g.batter_id(), g.balls, g.strikes])
+			if b.showing(Broadcast.Kind.PITCHER_CHANGE):
+				print("match_shots: made for batter %s, count %d-%d" % [g.batter_id(), g.balls, g.strikes])
+				_change_done = true
+				Engine.time_scale = 1.0
+			return false
+		if _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.5 and _scene._play_time < 0.0 and g.inning == 1 and not _scene.pa_under_way():
+			_change_done = true
+			var f := g.fielding()
+			_scene.substitute(SubstitutionOptions.pitcher_change(g, f, SubstitutionOptions.relievers(g.teams[f])[0]))
+			Engine.time_scale = 1.0
+		return false
+	var showing := b.showing(Broadcast.Kind.PITCHER_CHANGE)
+	if not showing and _change_frames > 0:
+		_change_after += 1
+	if _change_frames % 4 == 0 and (showing or _change_after > 0):
+		_shoot("change_%04d" % (_change_frames / 4))
+		var line := "match_shots: change f%04d t %.2f kind %s" % [_change_frames / 4, b.time if showing else -1.0, String(_scene.field_scenes.kind) if _scene.field_scenes != null else "-"]
+		for i: int in mini(_scene._rush.size(), 4):
+			var fig := _scene._rush[i]
+			var at := Field.to_field(fig.global_position)
+			line += "  [%d %s (%.1f,%.1f) %s]" % [i, "on" if fig.visible else "off", at.x, at.y, str(_scene._playbacks[fig].clip) if _scene._playbacks.has(fig) else ""]
+		print(line)
+	_change_frames += 1
+	return _change_after > 120 and _due.is_empty()
+
+
 func _broadcast_shots() -> bool:
 	var b := _scene.broadcast
 	var c := b.current

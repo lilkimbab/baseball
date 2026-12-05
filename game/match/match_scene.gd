@@ -700,7 +700,7 @@ func trot_showing() -> bool:
 
 func help_keys() -> String:
 	if steal_base() > 0:
-		return "Shift 도루   Space 번트   F 작전·교체   Esc 일시정지"
+		return "Shift %s   Space 번트   F 작전·교체   Esc 일시정지" % ("도루 취소" if steal_reserved() > 0 else "도루 예약")
 	# Pitching with a runner on: the pickoff keys for the bases with a runner, and how many are
 	# left to this batter.
 	if human_pitches() and game != null and not game.over and game.runners_on() > 0:
@@ -1049,13 +1049,13 @@ func _replay() -> void:
 # --- The player's steal (docs/04 2.4) ---
 
 
-## The jump a runner gets by letting go of the key against the pitcher's first move (the
-## start of the delivery): best within GOOD_GO s of it, worse the later; early, the pitcher
-## sees him leave. Seconds better than a computer runner's start.
-const GOOD_GO := 0.15
-const BEST_JUMP := 0.15
+## The player's runner goes on a steal he set before the pitch (Shift: set, Shift again: taken
+## back) with the pitcher's first move, the same start a computer runner gets (the user,
+## 2026-12-04: "도루 시도 버튼 — 누르면 도루 예약되고 공 던지면 시작"; holding the key and
+## letting go against the delivery had been the way, and nobody found it). Set once the
+## delivery is under way, he goes at once and the later the worse his jump.
+const RESERVED_JUMP := 0.0
 const LATE_COST := 0.5
-const EARLY_JUMP := -0.3
 
 var _steal_held := false
 var _steal_from := 0
@@ -1063,6 +1063,8 @@ var _steal_from := 0
 ## went.
 var _steal_jump := NAN
 var _steal_go_at := 0.0
+## The base of the player's runner set to steal on the next pitch (0: none).
+var _steal_reserved := 0
 
 
 ## The base the player's runner could steal from now (0 when none can): first with second
@@ -1080,26 +1082,45 @@ func steal_jump() -> float:
 	return _steal_jump
 
 
-## Shift held, then let go as the pitcher starts his delivery. True when the key was taken.
+## The base of the runner set to steal on the next pitch, while it still stands (0: none).
+func steal_reserved() -> int:
+	if _steal_reserved > 0 and steal_base() != _steal_reserved:
+		return 0
+	return _steal_reserved
+
+
+## Shift: sets the steal for the next pitch, or takes it back. True when the key was taken.
 func steal_key(pressed: bool) -> bool:
-	if pressed:
-		var base := steal_base()
-		if base == 0 or not is_nan(_steal_jump):
-			return false
-		_steal_held = true
-		_steal_from = base
-		return true
-	if not _steal_held:
+	if not pressed:
 		return false
-	_steal_held = false
-	if state == State.LIVE or (_pitch_clock >= 0.0 and _pitch_clock > release_time()):
+	if steal_reserved() > 0:
+		_steal_reserved = 0
+		banner = "도루 취소"
+		banner_time = 1.0
 		return true
-	_steal_jump = EARLY_JUMP if _pitch_clock < 0.0 else BEST_JUMP - LATE_COST * maxf(_pitch_clock - GOOD_GO, 0.0)
-	_steal_go_at = maxf(_pitch_clock, 0.0)
-	resolver.human_steal = _steal_from
-	banner = "도루 시도!"
+	var base := steal_base()
+	if base == 0 or not is_nan(_steal_jump):
+		return false
+	if state == State.WINDUP and _pitch_clock >= 0.0:
+		# The delivery is under way: he goes now, late.
+		if _pitch_clock >= release_time():
+			return true
+		_go_steal(base, RESERVED_JUMP - LATE_COST * _pitch_clock)
+		return true
+	_steal_reserved = base
+	banner = "도루 예약"
 	banner_time = 1.2
 	return true
+
+
+func _go_steal(base: int, jump: float) -> void:
+	_steal_reserved = 0
+	_steal_from = base
+	_steal_jump = jump
+	_steal_go_at = maxf(_pitch_clock, 0.0)
+	resolver.human_steal = base
+	banner = "도루 시도!"
+	banner_time = 1.2
 
 
 ## After a pitch the catcher held: the player's runner, already going, is thrown on.
@@ -1641,11 +1662,94 @@ func own_team() -> int:
 
 
 ## A substitution the player chose in the menu.
-func substitute(event: GameEvent) -> void:
+## Men sent up to pinch-hit (their card says so in their first turn).
+var pinch_hitters: Dictionary[String, bool] = {}
+
+
+## The player's changes chosen during a plate appearance, made before the next one: the KBO
+## (공식야구규칙 5.10) changes players while the ball is dead, and a pitcher who comes in faces
+## his first batter to the end of his turn — no three-batter minimum in the first team, 2026
+## (the user, 2026-12-04: "선수 교체할 때 다음 타석에 교체되게 해 KBO 규정대로"). A pitching
+## or fielding change waiting when the side comes off the field is made as it goes back out.
+var pending_subs: Array[GameEvent] = []
+## The plate appearance they were chosen in (or last looked at).
+var _pending_pa := ""
+
+
+func _pa_key_now() -> String:
+	return "%d%s%s" % [game.inning, game.top, game.batter_id()]
+
+
+## A pitch has been thrown to the batter now up.
+func pa_under_way() -> bool:
+	return game != null and (not pa_pitches.is_empty() or game.balls > 0 or game.strikes > 0)
+
+
+## The player's change: made now, with its scene, before the first pitch to a batter; else
+## before the next plate appearance. What became of it, for the screen.
+func substitute(event: GameEvent) -> String:
+	if pa_under_way():
+		pending_subs.append(event)
+		_pending_pa = _pa_key_now()
+		return "다음 타석 교체 예약"
+	_make_change(event)
+	return "교체 완료"
+
+
+func cancel_pending(event: GameEvent) -> void:
+	pending_subs.erase(event)
+
+
+func _make_change(event: GameEvent) -> void:
 	_apply(event)
 	_dress_for_half()
 	_new_duel()
 	_place_cast()
+	_push_people(false)
+
+
+## The changes waiting for a new plate appearance, made as it starts (each made again from the
+## game as it stands: the man may have gone, the side may be batting).
+func _make_pending_changes() -> void:
+	if pending_subs.is_empty() or game.over or _pa_key_now() == _pending_pa:
+		return
+	_pending_pa = _pa_key_now()
+	var left: Array[GameEvent] = []
+	var redress := false
+	for e: GameEvent in pending_subs:
+		var team := game.teams[e.team]
+		var now: GameEvent = null
+		var waits := false
+		match e.change:
+			GameEvent.Change.PITCHER:
+				waits = game.fielding() != e.team and team.pitcher_id == e.out_id
+				if game.fielding() == e.team and team.pitcher_id == e.out_id:
+					now = SubstitutionOptions.pitcher_change(game, e.team, e.in_id)
+			GameEvent.Change.DEFENSE, GameEvent.Change.POSITION:
+				waits = game.fielding() != e.team and team.slot_of(e.out_id) >= 0
+				if game.fielding() == e.team and team.slot_of(e.out_id) >= 0:
+					now = e
+			GameEvent.Change.PINCH_HITTER:
+				if game.batting() == e.team and game.batter_id() == e.out_id:
+					now = e
+				else:
+					waits = team.slot_of(e.out_id) >= 0
+			GameEvent.Change.PINCH_RUNNER:
+				for base: int in [1, 2, 3]:
+					if game.batting() == e.team and _id_on(base) == e.out_id:
+						now = e
+		if now == null:
+			if waits:
+				left.append(e)
+			continue
+		if not SubstitutionOptions.check(game, now).is_empty():
+			continue
+		_apply(now)
+		_time_called = 0.0
+		redress = redress or now.change != GameEvent.Change.PINCH_RUNNER
+	pending_subs = left
+	if redress:
+		_dress_for_half()
 
 
 ## Squares to bunt at the pitch on its way (the player's Space key, docs/04 2.2).
@@ -1664,6 +1768,9 @@ func _new_duel() -> void:
 	if game == null:
 		return
 	_after_running = false
+	if _box_empty:
+		_box_empty = false
+		batter.visible = true
 	# (The last batter's dropped bat goes with him: shown again by a replay of his play, it lay
 	# by the plate through the next man's turn, the user 2026-12-04: "바닥에 있는 배트는 또 뭐야".)
 	if _dropped_bat != null:
@@ -1740,9 +1847,18 @@ func _apply_forms() -> void:
 	var batter_player := game.batting_team().player(game.batter_id())
 	var people := "%s/%s" % [game.pitcher_id(), game.batter_id()]
 	if people != _people_key:
-		# A new batter or pitcher: his body, and the batter's name and number on his back.
+		# A new batter or pitcher: his body, and his name and number on his back.
 		_people_key = people
-		_set_body(pitcher, pitcher_player, Position.Kind.P)
+		# (A pitcher who came in during a half had worn the number and name of the man he
+		# relieved: the fielders are dressed at the change of sides.)
+		if pitcher_player != null and pitcher_player.id != _dressed_pitcher and not _styles.is_empty():
+			_dressed_pitcher = pitcher_player.id
+			_dress(pitcher, _style_for(game.fielding()), pitcher_player.number, pitcher_player.name, false, false)
+			_logo(pitcher, game.fielding())
+			if not _set_body(pitcher, pitcher_player, Position.Kind.P) and pitcher is SkinnedPuppet:
+				(pitcher as SkinnedPuppet).repaint()
+		else:
+			_set_body(pitcher, pitcher_player, Position.Kind.P)
 		_set_body(batter, batter_player, Position.Kind.DH)
 		if batter_player != null and not _styles.is_empty():
 			_dress(batter, _style_for(game.batting()), batter_player.number, batter_player.name, true)
@@ -2068,6 +2184,8 @@ func _apply(e: GameEvent) -> void:
 		feats.note(game, e, out)
 	scorer.record(game, e, out)
 	manager.note_change(game, e)
+	if e.kind == GameEvent.Kind.SUBSTITUTION and e.change == GameEvent.Change.PINCH_HITTER:
+		pinch_hitters[e.in_id] = true
 	if e.kind == GameEvent.Kind.PLATE_APPEARANCE:
 		_clear_track = true
 		if not pa_results.has(batter):
@@ -2352,6 +2470,7 @@ func _person_flags() -> void:
 		return
 	resolver.difficulty = Difficulty.by_id(Settings.difficulty)
 	resolver.person_bats = game.batting() if human_bats() else -1
+	resolver.held_team = human_team
 	resolver.person_pitches = game.fielding() if human_pitches() else -1
 	# Plate appearances of the game, and those he played (his share of it: rewards).
 	var key := "%d%s%s" % [game.inning, game.top, game.batter_id()]
@@ -2396,6 +2515,8 @@ func _after_result() -> void:
 ## substitutions, an intentional walk, a pickoff or a steal. True when a steal or a pickoff is
 ## being shown as a play: the rest waits until it is over.
 func _drain() -> bool:
+	resolver.held_team = human_team
+	_make_pending_changes()
 	for i: int in 40:
 		if game.over:
 			return false
@@ -2409,6 +2530,9 @@ func _drain() -> bool:
 		_apply(e)
 		if e.kind == GameEvent.Kind.SUBSTITUTION:
 			_time_called = 0.0
+			# (A fielder sent in during a half wore the number of the man he replaced.)
+			if e.change == GameEvent.Change.DEFENSE or e.change == GameEvent.Change.POSITION:
+				_dress_for_half()
 		elif not game.over:
 			show_play_line(2.2)
 	return false
@@ -2582,7 +2706,11 @@ func _begin_windup() -> void:
 	super._begin_windup()
 	if human_pitches() and decision != null and resolver != null:
 		resolver.tire(game, decision)
-	# A computer runner set to steal goes with this pitch, as the player's own does (steal_key).
+	# The player's runner set to steal goes with the pitcher's first move (steal_key).
+	if steal_reserved() > 0 and is_nan(_steal_jump):
+		_go_steal(_steal_reserved, RESERVED_JUMP)
+	_steal_reserved = 0
+	# A computer runner set to steal goes with this pitch, as the player's own does.
 	if _ai_steal > 0 and game.runner_on(_ai_steal) != null and is_nan(_steal_jump):
 		_steal_from = _ai_steal
 		_steal_jump = 0.0
@@ -2730,6 +2858,10 @@ func _build_officials() -> void:
 
 ## Home in white with navy, visitors in black with orange: the fielding side on the field,
 ## the batting side at bat, on the bases and in the coaching boxes.
+## The man whose number and name the pitcher's figure wears.
+var _dressed_pitcher := ""
+
+
 func _dress_for_half() -> void:
 	# Each club in its own uniform: the home side in white, the visitors in their road
 	# uniform. Without the clubs (a test game) the plain pair.
@@ -2760,6 +2892,7 @@ func _dress_for_half() -> void:
 			# he caught in it all game, 2026-11-29.)
 			model.glove_kind = &"outfield" if Position.OUTFIELD.has(kind) else (&"first_base" if kind == Position.Kind.B1 \
 				else (&"mitt" if kind == Position.Kind.C else &"glove"))
+	_dressed_pitcher = field_team.fielder_at(Position.Kind.P)
 	var bat_team := game.batting_team()
 	var b := bat_team.player(game.batter_id())
 	_dress(batter, _style_for(game.batting()), b.number if b != null else 0, b.name if b != null else "", true)
@@ -3204,7 +3337,12 @@ func refresh(delta: float) -> void:
 	if broadcast.current != null and not broadcast.holding():
 		broadcast.step(delta)
 	broadcast_cards.queue_redraw()
-	var rushing := broadcast.showing(Broadcast.Kind.WALK_OFF) or broadcast.showing(Broadcast.Kind.BENCH_CLEAR) or broadcast.showing(Broadcast.Kind.INJURY) or broadcast.showing(Broadcast.Kind.CHAMPION) or broadcast.showing(Broadcast.Kind.FAREWELL)
+	var rushing := broadcast.showing(Broadcast.Kind.WALK_OFF) or broadcast.showing(Broadcast.Kind.BENCH_CLEAR) or broadcast.showing(Broadcast.Kind.INJURY) or broadcast.showing(Broadcast.Kind.CHAMPION) or broadcast.showing(Broadcast.Kind.FAREWELL) \
+		or (broadcast.showing(Broadcast.Kind.PITCHER_CHANGE) and field_scenes != null and field_scenes.kind == &"change")
+	# (Between plays the figures move in real time: the last play's pace, slowed for a close
+	# call, had stayed on, and a scene's recorded steps were read at that pace.)
+	if _play_time < 0.0:
+		_frame_time = delta
 	if rushing or _rush_shown:
 		_show_rush(broadcast.time if rushing else -1.0)
 	FrameProbe.add(&"broadcast", t)
@@ -3213,6 +3351,14 @@ func refresh(delta: float) -> void:
 		_crowd_react(delta)
 		_redraw_overlays()
 		return
+	if _replay_shown:
+		_replay_shown = false
+		_replay_play = null
+		_place_cast()
+		# The box empty till the next man comes up (the one whose play it was had stood in it
+		# under the next batter's card for the rest of the result).
+		batter.visible = false
+		_box_empty = true
 	t = FrameProbe.now()
 	_show_target()
 	FrameProbe.add(&"target", t)
@@ -3842,15 +3988,19 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 	# (Through his follow-through and back into his set as after any pitch: 0.4 s after the
 	# release he went into an infielder's crouch, the user 2026-12-04: "도루 성공 이후 투수
 	# 모션이 이상해". A pickoff's pitcher is not delivering.)
+	# (And kept there, facing the plate, his eyes on the throw, to the end: once his delivery was
+	# over he took an infielder's ready stance and turned round to face second, his back to the
+	# plate through the rest of the play and after it, then faced the plate in a frame for the
+	# next pitch — a left-hander seen from behind is a right-hander's picture, the user
+	# 2026-12-04: "견제 뒤, 내가 타석에 있고 우리 팀이 도루할 때 투수 좌우가 바뀐다".)
 	var delivering := _running_pitch and _play.calls[0].base != 1
 	var after_steal := _steal_clock_at >= 0.0 and not _pickoff_play
 	if key == "F:P" and pitch_motion != null and (delivering or after_steal):
 		var clock := t - RunningPlay.STEAL_LEAD_IN + release_time() if delivering else _steal_clock_at + t
-		if clock < pitch_motion.length():
-			p.rotation.y = PI
-			p.frame_time = _frame_time
-			p.apply_joints(pitch_motion.frame(clock), pitch_motion.clip)
-			return &"steal_pitch"
+		p.rotation.y = PI
+		p.frame_time = _frame_time
+		p.apply_joints(pitch_motion.frame(minf(clock, pitch_motion.length())), pitch_motion.clip)
+		return &"steal_pitch"
 	if _running_pitch and key == "F:P" and t < RunningPlay.STEAL_LEAD_IN + 0.4 and _play.calls[0].base != 1:
 		p.rotation.y = PI
 		p.apply(PuppetClips.pitch(t - RunningPlay.STEAL_LEAD_IN + PuppetClips.PITCH_RELEASE))
@@ -5564,6 +5714,11 @@ func _show_ball() -> void:
 	if _after_running and state == State.RESULT:
 		ball_actor.visible = false
 		return
+	# A scene on the field has stood the pitcher aside (a pitching change): the ball was drawn
+	# where his hidden figure's hand was, hanging over the mound.
+	if not pitcher.visible and state in [State.PRE_PITCH, State.WINDUP]:
+		ball_actor.visible = false
+		return
 	super._show_ball()
 	# Once the catcher has it the ball is in his mitt, wherever he takes it; not drawn when he is
 	# not (the batting camera stands where he crouches).
@@ -5794,7 +5949,15 @@ func _push_people(new_half: bool) -> void:
 	var f := game.fielding()
 	if game.teams[f].pitcher_id != _seen_pitcher[f] and _seen_pitcher[f] != "" and not new_half:
 		var seg := Broadcast.segment(Broadcast.Kind.PITCHER_CHANGE, {"id": game.teams[f].pitcher_id})
-		seg.shots = [Broadcast.Shot.make(0.0, Vector3(4.0, 12.5, 2.0), Vector3(0.0, Field.RUBBER_Y, 1.6), 28.0, Vector3(3.4, 13.2, 1.9), Vector3(0.0, Field.RUBBER_Y, 1.6), 24.0)]
+		# The manager out to the mound, the reliever in from the bullpen (FieldScenes.plan_change).
+		if park != null and use_models:
+			_rush_plan.clear()
+			_field_scenes().plan_change(f, _seen_pitcher[f], game.teams[f].pitcher_id)
+		if field_scenes != null and field_scenes.kind == &"change":
+			seg.duration = FieldScenes.CHANGE_LENGTH
+			seg.shots = field_scenes.change_shots()
+		else:
+			seg.shots = [Broadcast.Shot.make(0.0, Vector3(4.0, 12.5, 2.0), Vector3(0.0, Field.RUBBER_Y, 1.6), 28.0, Vector3(3.4, 13.2, 1.9), Vector3(0.0, Field.RUBBER_Y, 1.6), 24.0)]
 		broadcast.push(seg)
 	_seen_pitcher[f] = game.teams[f].pitcher_id
 	if game.batter_id() != _seen_batter:
@@ -6057,6 +6220,7 @@ func _push_replay(play: PlayResult, kind: StringName) -> void:
 	_replay_play = play
 	_replay_moves = _moves
 	_replay_kind = kind
+	_replay_finish = {}
 	var tl := play.timeline
 	if kind == &"catch":
 		_replay_window = Vector2(maxf(play.hard_time - 1.8, 0.0), minf(play.hard_time + 1.2, tl.duration))
@@ -6066,6 +6230,15 @@ func _push_replay(play: PlayResult, kind: StringName) -> void:
 
 
 var _replay_kind := &"home_run"
+## The replay's own home run finish (MatchScene._finish_plan): made by the replay and left
+## behind, the next play's batter-runner was taken onto it the moment the play reached the
+## time the home run's batter had reached the plate (a jump of 20-40 m, play_audit 2026-12-04).
+var _replay_finish := {}
+## A replay has been on: once it has gone, everyone is put back for the next pitch. (Put back in
+## its own last frame, they were drawn for a frame in the replay's picture standing for the
+## pitch: the pitcher swung round to the plate, a left-handed batter turned right-handed.)
+var _replay_shown := false
+var _box_empty := false
 
 
 ## The replay is shown at this pace.
@@ -6078,11 +6251,15 @@ func _show_replay() -> void:
 		t = _replay_window.y
 	var keep_play := _play
 	var keep_moves := _moves
+	var keep_finish := _finish
 	_play = _replay_play
 	_moves = _replay_moves
+	_finish = _replay_finish
 	_frame_time = 1.0 / 60.0 * REPLAY_PACE
 	_show_play(t)
 	var ball := _ball_at(_play.timeline, t)
+	_replay_finish = _finish
+	_finish = keep_finish
 	_play = keep_play
 	_moves = keep_moves
 	if _replay_kind == &"catch":
@@ -6103,9 +6280,7 @@ func _show_replay() -> void:
 		camera.look_at_from_position(Field.to_world(from), Field.to_world(Vector3(ball.x, ball.y, clampf(ball.z * 0.45, 0.5, 14.0))))
 	catcher.visible = true
 	umpire.visible = true
-	if broadcast.time + 1.0 / 60.0 >= broadcast.current.duration:
-		_replay_play = null
-		_place_cast()
+	_replay_shown = true
 
 
 ## The broadcast's camera when one of its moments has a shot; the game's own otherwise.
@@ -6116,8 +6291,10 @@ func _move_camera(delta: float) -> void:
 	if not cam.is_empty() and not broadcast.showing(Broadcast.Kind.REPLAY):
 		camera.fov = float(cam[2])
 		camera.look_at_from_position(Field.to_world(cam[0]), Field.to_world(cam[1]))
-		# (At a walk-off the beaten catcher has walked off: the plate is the winners'.)
-		catcher.visible = not broadcast.showing(Broadcast.Kind.WALK_OFF)
+		# (At a walk-off the beaten catcher has walked off: the plate is the winners'. A scene that
+		# has stood him aside has its own figure of him: at a pitching change he crouched behind
+		# the plate as well as walking out to the mound.)
+		catcher.visible = not broadcast.showing(Broadcast.Kind.WALK_OFF) and (field_scenes == null or not field_scenes.hides(catcher))
 		umpire.visible = true
 		return
 	if trot_showing() and _play_time < 0.0:

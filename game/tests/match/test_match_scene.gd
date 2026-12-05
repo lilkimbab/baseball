@@ -76,8 +76,7 @@ func test_the_manager_s_menu_stops_the_game_and_changes_the_pitcher() -> void:
 	assert_false(SubstitutionOptions.relievers(team).has(reliever), "no longer offered")
 	assert_eq(scene.duel.settings.command, team.player(reliever).pitching.control, "the next pitch is his")
 	assert_ne(starter, reliever)
-	scene.toggle_menu()
-	assert_false(scene.menu.visible)
+	assert_false(scene.menu.visible, "closed, so the change is seen made")
 
 
 ## Plays the player's side with scripted input: pitches with a full gauge on varied targets,
@@ -263,8 +262,9 @@ func test_the_player_s_throw_or_running_call_is_taken_when_the_fielder_has_the_b
 		assert_eq(scene.scorer.book.team_batting(t).runs, scene.game.score[t])
 
 
-func test_the_player_steals_second_by_letting_go_as_the_pitcher_moves() -> void:
-	# docs/04 2.4: hold Shift, let go with the pitcher's first move.
+func test_the_player_sets_a_steal_and_his_runner_goes_with_the_pitch() -> void:
+	# docs/04 2.4: Shift sets the steal, Shift again takes it back; he goes with the pitcher's
+	# first move.
 	var scene := MATCH.instantiate() as MatchScene
 	scene.human_team = 0
 	scene.innings = 3
@@ -278,10 +278,14 @@ func test_the_player_steals_second_by_letting_go_as_the_pitcher_moves() -> void:
 	scene.game.bases[0] = BaseRunner.make(runner_id, scene.game.pitcher_id())
 	assert_eq(scene.steal_base(), 1)
 	assert_true(scene.steal_key(true))
+	assert_eq(scene.steal_reserved(), 1, "set")
+	assert_true(scene.steal_key(true))
+	assert_eq(scene.steal_reserved(), 0, "taken back")
+	assert_true(scene.steal_key(true))
+	assert_true(is_nan(scene.steal_jump()), "not gone before the pitcher moves")
 	while scene._pitch_clock < 0.05:
 		scene.step(DT)
-	assert_true(scene.steal_key(false))
-	assert_almost_eq(scene.steal_jump(), MatchScene.BEST_JUMP, 0.01, "a good jump")
+	assert_almost_eq(scene.steal_jump(), MatchScene.RESERVED_JUMP, 0.01, "off with the pitcher's first move")
 	assert_eq(scene.resolver.human_steal, 1)
 	var outs := scene.game.outs
 	var ticks := 0
@@ -695,3 +699,79 @@ func test_the_benches_clear_into_one_knot() -> void:
 	assert_false(scene.pitcher.visible, "the game's own cast hidden meanwhile")
 	fs.show(-1.0)
 	assert_true(scene.pitcher.visible)
+
+
+func test_a_change_chosen_during_a_turn_at_bat_is_made_before_the_next() -> void:
+	# KBO 5.10: made while the ball is dead, before the next batter (the user, 2026-12-04).
+	var scene := MATCH.instantiate() as MatchScene
+	scene.human_team = 1
+	scene.innings = 3
+	scene.seed_value = 13
+	scene.use_motion = false
+	add_child_autofree(scene)
+	var team := scene.game.teams[1]
+	var starter := team.pitcher_id
+	var reliever := SubstitutionOptions.relievers(team)[0]
+	# A pitch has been thrown to this batter.
+	scene.pa_pitches.append(MatchScene.TrackedPitch.new())
+	assert_eq(scene.substitute(SubstitutionOptions.pitcher_change(scene.game, 1, reliever)), "다음 타석 교체 예약")
+	assert_eq(team.pitcher_id, starter, "he pitches on to this batter")
+	assert_eq(scene.pending_subs.size(), 1)
+	# This batter's turn is over: the next one is up.
+	scene._apply(GameEvent.plate_appearance(PaResult.Kind.STRIKEOUT, [RunnerMove.out_at_base(0, 1, RunnerMove.OutKind.STRIKEOUT)] as Array[RunnerMove], 3))
+	scene._make_pending_changes()
+	assert_eq(team.pitcher_id, reliever, "in for the next batter")
+	assert_true(scene.pending_subs.is_empty())
+
+
+func test_a_pitching_change_waiting_at_the_end_of_the_half_is_made_as_his_side_goes_back_out() -> void:
+	var scene := MATCH.instantiate() as MatchScene
+	scene.human_team = 1
+	scene.innings = 3
+	scene.seed_value = 13
+	scene.use_motion = false
+	add_child_autofree(scene)
+	var team := scene.game.teams[1]
+	var reliever := SubstitutionOptions.relievers(team)[0]
+	scene.pa_pitches.append(MatchScene.TrackedPitch.new())
+	scene.substitute(SubstitutionOptions.pitcher_change(scene.game, 1, reliever))
+	# Three out: his side comes in to bat.
+	while scene.game.top:
+		scene._apply(GameEvent.plate_appearance(PaResult.Kind.STRIKEOUT, [RunnerMove.out_at_base(0, 1, RunnerMove.OutKind.STRIKEOUT)] as Array[RunnerMove], 3))
+	scene._make_pending_changes()
+	assert_ne(team.pitcher_id, reliever, "not while his side bats")
+	assert_eq(scene.pending_subs.size(), 1, "still waiting")
+	while not scene.game.top:
+		scene._apply(GameEvent.plate_appearance(PaResult.Kind.STRIKEOUT, [RunnerMove.out_at_base(0, 1, RunnerMove.OutKind.STRIKEOUT)] as Array[RunnerMove], 3))
+	scene._make_pending_changes()
+	assert_eq(team.pitcher_id, reliever, "he starts the next half")
+
+
+func test_a_pitching_change_brings_the_reliever_in_from_the_bullpen() -> void:
+	var scene := _start(6)
+	var side := scene.game.fielding()
+	var team := scene.game.teams[side]
+	var out_id := team.pitcher_id
+	var in_id := SubstitutionOptions.relievers(team)[0]
+	scene._field_scenes().plan_change(side, out_id, in_id)
+	var fs := scene.field_scenes
+	assert_eq(fs.kind, &"change")
+	assert_eq(fs.plan.size(), 4, "the reliever, the man going off, the catcher and the manager")
+	assert_eq(fs.change_shots().size(), 3)
+	fs.show(0.5)
+	assert_false(scene.pitcher.visible, "the game's pitcher steps aside")
+	assert_false(scene._rush[0].visible, "the reliever is not seen before the cut to him")
+	fs.show(FieldScenes.CHANGE_JOG_AT + 0.1)
+	var running := Field.to_field(scene._rush[0].position)
+	fs.show(FieldScenes.CHANGE_MOUND_AT - 0.1)
+	var later := Field.to_field(scene._rush[0].position)
+	assert_lt(Vector2(later.x, later.y - Field.RUBBER_Y).length(), Vector2(running.x, running.y - Field.RUBBER_Y).length() - 8.0, "running in toward the mound")
+	fs.show(FieldScenes.CHANGE_LENGTH - 0.1)
+	var there := Field.to_field(scene._rush[0].position)
+	assert_lt(Vector2(there.x, there.y - Field.RUBBER_Y).length(), 1.0, "on the mound at the end")
+	var gone := Field.to_field(scene._rush[1].position)
+	assert_gt(Vector2(gone.x, gone.y - Field.RUBBER_Y).length(), 6.0, "the man he relieved walking off")
+	fs.show(-1.0)
+	assert_true(scene.pitcher.visible)
+	assert_eq(fs.kind, &"")
+	assert_eq(scene._rush[0].scale.x, 1.0, "the figures put back as the other scenes have them")

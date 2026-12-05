@@ -124,6 +124,10 @@ func _follow_men() -> void:
 		if _seen_pitchers[f] != "":
 			_pitcher_at = now()
 			_pitcher_id = pid
+			# Brought in by a scene: his card comes up as he gets to the mound.
+			var b := scene.broadcast
+			if b != null and b.showing(Broadcast.Kind.PITCHER_CHANGE) and scene.field_scenes != null and scene.field_scenes.kind == &"change":
+				_pitcher_at += maxf(FieldScenes.CHANGE_CARD_AT - b.time, 0.0)
 			var p := g.fielding_team().player(pid)
 			if p != null:
 				PortraitStudio.request(scene, p, scene.club(f), func(_t: Texture2D) -> void: pass)

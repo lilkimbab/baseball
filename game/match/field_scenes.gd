@@ -636,6 +636,205 @@ func _show_champion(t: float) -> void:
 	scene.umpire.visible = t < 2.0
 
 
+# --- A pitching change (the user, 2026-12-04: "교체 씬도 없어서 너무 심심해") ---
+# As a KBO broadcast shows one, and as the console games bring a reliever in: the manager walks
+# out of his dugout to the mound, where his pitcher waits for him and then walks off; the
+# reliever runs in from the bullpen, the camera behind him (his name and number on his back);
+# and he comes up onto the mound to the manager and the catcher from in front, his card up as
+# he gets there. Everyone on the move in recorded steps, standing in a recorded stance.
+
+const CHANGE_LENGTH := 9.0
+## When the cut goes to the reliever running in, and to the mound as he comes up to it.
+const CHANGE_JOG_AT := 2.8
+const CHANGE_MOUND_AT := 5.6
+## When his card comes up (BroadcastHud).
+const CHANGE_CARD_AT := 6.4
+## The manager's walk out (m/s; from this far from the mound), the reliever's run, the pitcher
+## going off.
+const MANAGER_WALK := 1.8
+const MANAGER_FROM := 6.0
+const RELIEVER_RUN := 5.0
+const OFF_WALK := 1.5
+## The last stretch onto the mound after the cut: this long (m), over this long (s), slowing.
+const APPROACH := 7.0
+const APPROACH_TIME := 2.4
+## When the pitcher sets off for the dugout, and when the manager goes back.
+const OFF_AT := 3.1
+const MANAGER_BACK_AT := 8.2
+
+var _change_gate := Vector2.ZERO
+var _change_dir := Vector2.ZERO
+var _change_to_dug := Vector2.ZERO
+var _change_spot := Vector2.ZERO
+
+
+func plan_change(side: int, out_id: String, in_id: String) -> void:
+	var g := scene.game
+	var team := g.teams[side]
+	var reliever := team.player(in_id)
+	if reliever == null or scene.park == null:
+		kind = &""
+		return
+	kind = &"change"
+	plan.clear()
+	_applauded = false
+	_change_spot = Vector2(0.0, Field.RUBBER_Y - 0.5)
+	var dug := scene._dugout(side)
+	_change_to_dug = (Vector2(dug.x, dug.y) - _change_spot).normalized()
+	var gate := _bullpen_gate(side)
+	_change_gate = Vector2(gate.x, gate.y)
+	_change_dir = (_change_spot - _change_gate).normalized()
+	var spot := Vector3(_change_spot.x, _change_spot.y, 0.0)
+	_add(side, reliever, gate, spot, 0.0, &"reliever", RELIEVER_RUN, spot)
+	_add(side, team.player(out_id), spot, dug, 0.0, &"leaving", OFF_WALK, dug)
+	var catcher_id := team.fielder_at(Position.Kind.C)
+	_add(side, team.player(catcher_id), Vector3(0.0, 12.0, 0.0), spot + _flat(-_change_to_dug * 1.0 + Vector2(0.0, -0.35)), 0.0, &"catcher", 1.7, spot)
+	# The manager in the club's jacket (as for a title won).
+	var style := UniformStyle.for_team(scene.club(side), side == 1)
+	var boss := Player.new()
+	boss.id = "manager_%s" % team.team_id
+	boss.name = "감독"
+	plan.append({"side": side, "player": boss, "from": spot + _flat(_change_to_dug * MANAGER_FROM), "slot": spot + _flat(_change_to_dug * 0.95 + Vector2(0.0, -0.3)),
+		"delay": 0.0, "role": &"manager", "speed": MANAGER_WALK, "face": spot,
+		"style": UniformStyle.make(style.cap.darkened(0.2), Color(0.12, 0.13, 0.16), style.cap, style.cap, style.cap_letter)})
+	_prepare_figures()
+	for i: int in plan.size():
+		var fig := scene._rush[i]
+		var role: StringName = plan[i]["role"]
+		var p: Player = plan[i]["player"]
+		fig.show_glove = role != &"manager"
+		fig.left_grip = Puppet.Grip.GLOVE if role != &"manager" else Puppet.Grip.RELAXED
+		var model := fig as SkinnedPuppet
+		if model != null and role != &"manager":
+			model.glove_kind = &"mitt" if role == &"catcher" else &"glove"
+		if role == &"catcher":
+			# Out to the mound in his gear.
+			fig.headgear = &"none"
+			fig.gear = SkinnedPuppet.CATCHER_GEAR.duplicate()
+		# A left-hander's glove is on his right hand: drawn as his mirror image, as on the mound.
+		fig.scale.x = -1.0 if role in [&"reliever", &"leaving"] and p.throws == &"L" else 1.0
+
+
+func _flat(v: Vector2) -> Vector3:
+	return Vector3(v.x, v.y, 0.0)
+
+
+## Where a side's reliever comes onto the field: the gate in the fence by its bullpen, or the
+## bullpen's own mound when it is out in foul ground along the line.
+func _bullpen_gate(side: int) -> Vector3:
+	var spot := scene._bullpen_spot(side, 0)
+	var az := 35.0 * (1.0 if side == GameState.HOME else -1.0)
+	if not spot.is_empty():
+		var c: Vector2 = spot[0]
+		az = rad_to_deg(atan2(c.x, c.y))
+		if c.length() < scene.park.collision.boundary_distance(az) - 1.0:
+			return Vector3(c.x, c.y, 0.0)
+	return StadiumBuilder.at_az(az, scene.park.collision.boundary_distance(az) - 2.0, 0.0)
+
+
+## Where the reliever is at `t`: [at, moving, facing point].
+func _reliever_at(t: float) -> Array:
+	if t < CHANGE_MOUND_AT:
+		var run := maxf(t - CHANGE_JOG_AT, 0.0)
+		var at := _change_gate + _change_dir * RELIEVER_RUN * run
+		return [at, t >= CHANGE_JOG_AT, at + _change_dir * 5.0]
+	var from := _change_spot - _change_dir * APPROACH
+	var u := clampf((t - CHANGE_MOUND_AT) / APPROACH_TIME, 0.0, 1.0)
+	var at := from.lerp(_change_spot, 1.0 - (1.0 - u) * (1.0 - u))
+	var facing := at + _change_dir * 5.0 if u < 1.0 else _change_spot + _change_to_dug + Vector2(0.0, -1.0)
+	return [at, u < 1.0, facing]
+
+
+func change_shots() -> Array[Broadcast.Shot]:
+	var m := Vector3(_change_spot.x, _change_spot.y, 0.0)
+	var dug := _flat(_change_to_dug)
+	var r0: Vector2 = _reliever_at(CHANGE_JOG_AT)[0]
+	var r1: Vector2 = _reliever_at(CHANGE_MOUND_AT - 0.01)[0]
+	var back := _flat(-_change_dir)
+	var ahead := _flat(_change_dir)
+	var toward_plate := Vector3(_change_dir.x * 0.3, -1.0, 0.0).normalized()
+	var side := Vector3(-toward_plate.y, toward_plate.x, 0.0) * (1.0 if _change_dir.x > 0.0 else -1.0)
+	var behind := Vector3(-_change_to_dug.x * 0.25, 1.0, 0.0).normalized()
+	return [
+		# The manager on his way out and the catcher coming up, from behind the mound (the
+		# second-base side, a little high): his pitcher's back to us, both of them coming at him.
+		Broadcast.Shot.make(0.0, m + behind * 9.5 + Vector3(0.0, 0.0, 3.0), m + dug * 2.6 + Vector3(0.0, -2.0, 0.9), 40.0,
+			m + behind * 8.5 + Vector3(0.0, 0.0, 2.8), m + dug * 1.2 + Vector3(0.0, -1.5, 1.0), 36.0),
+		# The reliever running in, from behind him.
+		Broadcast.Shot.make(CHANGE_JOG_AT, _flat(r0) + back * 5.0 + Vector3(0.0, 0.0, 2.0), _flat(r0) + ahead * 8.0 + Vector3(0.0, 0.0, 1.1), 36.0,
+			_flat(r1) + back * 5.0 + Vector3(0.0, 0.0, 2.0), _flat(r1) + ahead * 8.0 + Vector3(0.0, 0.0, 1.1), 36.0),
+		# Onto the mound, from in front of it toward the plate, a little to his side.
+		Broadcast.Shot.make(CHANGE_MOUND_AT, m + toward_plate * 9.5 + side * 2.0 + Vector3(0.0, 0.0, 1.5), m + Vector3(0.0, 0.6, 1.3), 34.0,
+			m + toward_plate * 8.0 + side * 1.6 + Vector3(0.0, 0.0, 1.5), m + Vector3(0.0, 0.2, 1.35), 30.0),
+	]
+
+
+func _show_change(t: float) -> void:
+	var lib := GestureMotion.shared()
+	for i: int in scene._rush.size():
+		var fig := scene._rush[i]
+		if i >= plan.size():
+			fig.visible = false
+			continue
+		var e := plan[i]
+		var role: StringName = e["role"]
+		var at := Vector2.ZERO
+		var moving := false
+		var face := Vector2.ZERO
+		match role:
+			&"reliever":
+				var r := _reliever_at(t)
+				at = r[0]
+				moving = r[1]
+				face = r[2]
+				# (Not seen till the cut to him.)
+				fig.visible = t >= CHANGE_JOG_AT
+			&"leaving":
+				var off := maxf(t - OFF_AT, 0.0)
+				var start := _change_spot + Vector2(-_change_to_dug.y, _change_to_dug.x) * 0.7
+				at = _change_spot if t < OFF_AT else start + _change_to_dug * OFF_WALK * off
+				moving = t >= OFF_AT
+				face = _change_spot + _change_to_dug * 3.0 if t < OFF_AT else at + _change_to_dug * 3.0
+				fig.visible = true
+			&"manager":
+				var from: Vector3 = e["from"]
+				var slot: Vector3 = e["slot"]
+				var walk := Vector2(slot.x - from.x, slot.y - from.y)
+				var u := clampf(t * MANAGER_WALK / maxf(walk.length(), 0.01), 0.0, 1.0)
+				at = Vector2(from.x, from.y) + walk * u
+				moving = u < 1.0
+				face = at + walk.normalized() * 3.0 if moving else (_change_spot - _change_dir * 6.0 if t < CHANGE_MOUND_AT + APPROACH_TIME * 0.7 else _reliever_at(t)[0])
+				if t >= MANAGER_BACK_AT:
+					at = Vector2(slot.x, slot.y) + _change_to_dug * MANAGER_WALK * (t - MANAGER_BACK_AT)
+					moving = true
+					face = at + _change_to_dug * 3.0
+				fig.visible = true
+			_:
+				var from: Vector3 = e["from"]
+				var slot: Vector3 = e["slot"]
+				var walk := Vector2(slot.x - from.x, slot.y - from.y)
+				var u := clampf(t * float(e["speed"]) / maxf(walk.length(), 0.01), 0.0, 1.0)
+				at = Vector2(from.x, from.y) + walk * u
+				moving = u < 1.0
+				face = at + walk.normalized() * 3.0 if moving else _change_spot
+				fig.visible = true
+		fig.position = Field.to_world(Vector3(at.x, at.y, Field.ground_height(at.x, at.y)))
+		if face.distance_to(at) > 0.05:
+			fig.rotation = Vector3(0.0, MatchScene._yaw_toward(at, face), 0.0)
+		if moving and scene.move_recorded(fig, at):
+			continue
+		if lib != null and lib.has(&"stand_wait"):
+			fig.frame_time = scene._frame_time
+			fig.apply_joints(lib.frame(&"stand_wait", t + float(i) * 0.7), lib.clips[&"stand_wait"])
+		else:
+			fig.apply(PuppetClips.standing())
+	if t >= OFF_AT and not _applauded:
+		# The crowd for the man going off.
+		_applauded = true
+		if scene.sound != null:
+			scene.sound._crowd_one("crowd/clap", -6.0)
+
+
 # --- Shared ---
 
 
@@ -664,12 +863,22 @@ func show(t: float) -> void:
 		_show_champion(t)
 	elif kind == &"farewell":
 		_show_farewell(t)
+	elif kind == &"change":
+		_show_change(t)
+
+
+## The game's own figure `n` is stood aside for the scene now.
+func hides(n: Node3D) -> bool:
+	return _hidden.has(n)
 
 
 func _hide_cast() -> void:
 	var cast: Array[Node3D] = [scene.batter, scene.catcher, scene.pitcher]
 	if kind == &"medical":
 		cast = [scene.batter]
+	elif kind == &"change":
+		# (The batter waits by the plate, the fielders where they stand.)
+		cast = [scene.catcher, scene.pitcher]
 	else:
 		for kind_on: Position.Kind in scene.fielders:
 			cast.append(scene.fielders[kind_on])
@@ -688,6 +897,13 @@ func _restore() -> void:
 	_hidden.clear()
 	for fig: Puppet in scene._rush:
 		fig.visible = false
+		# (As the other scenes have them: a pitching change's figures wore gloves, its
+		# left-handers as their mirror images.)
+		fig.scale.x = 1.0
+		fig.show_glove = true
+		fig.left_grip = Puppet.Grip.RELAXED
+		fig.headgear = &"cap"
+		fig.gear.clear()
 	if scene.umpire != null:
 		scene.umpire.visible = true
 	if _stretcher != null:
@@ -696,6 +912,9 @@ func _restore() -> void:
 		_ambulance.visible = false
 	if _banner != null:
 		_banner.visible = false
+	if kind == &"change":
+		# The new man on the rubber and his catcher behind the plate for the pitch.
+		scene._place_cast()
 	kind = &""
 
 

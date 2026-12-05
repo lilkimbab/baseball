@@ -290,3 +290,24 @@ func test_a_wild_throw_on_a_steal_moves_the_runner_ahead_too() -> void:
 	assert_eq(s.score[s.batting()], 1, "the runner from third came home on the error")
 	assert_ne(third, first)
 	assert_true(s.base_empty(1) and s.base_empty(2))
+
+
+func test_the_computer_does_not_send_the_held_sides_runners() -> void:
+	# The person at bat sends his own runners (his steal key): the computer, which would have
+	# sent this one in some of these plate appearances, does not (the user, 2026-12-04).
+	var steals := [0, 0]
+	for held: bool in [false, true]:
+		for pa: int in 60:
+			var sim := _game(300 + pa)
+			var s := sim.state
+			var r := sim.resolver as PhysicalResolver
+			F.put_runners(s, [1])
+			r.held_team = s.batting() if held else -1
+			for pitch: int in 3:
+				var e := r.before_pitch(s)
+				if e != null and e.kind == GameEvent.Kind.STEAL:
+					steals[1 if held else 0] += 1
+					break
+				r._pitch_in_pa += 1
+	assert_gt(steals[0], 0, "sent by the computer when nobody holds them")
+	assert_eq(steals[1], 0, "never when the person holds them")

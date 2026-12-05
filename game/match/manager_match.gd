@@ -423,6 +423,7 @@ func _end_intervention() -> void:
 		return
 	intervening = false
 	human_team = -1
+	resolver.held_team = -1
 	set_auto_changes(auto_changes)
 	_sync_mode()
 	_snap_camera()
@@ -440,6 +441,7 @@ func intervene() -> void:
 	alert = ""
 	_skip = 0
 	human_team = my_team
+	resolver.held_team = human_team
 	set_auto_changes(auto_changes)
 	banner = "개입: 이번 타석 직접 %s" % ("타격" if game.batting() == my_team else "투구")
 	banner_time = 2.0

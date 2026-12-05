@@ -56,8 +56,14 @@ func _rebuild(message: String) -> void:
 		_header("관전 중 교체 불가")
 		return
 	var team := g.teams[mine]
+	# Chosen while a batter is at the plate, a change is made before the next (MatchScene.pending_subs).
+	var later := scene.pa_under_way()
+	if not scene.pending_subs.is_empty():
+		_header("다음 타석 교체 예약")
+		for e: GameEvent in scene.pending_subs:
+			_button("취소   %s" % _describe(team, e), _cancel.bind(e))
 	if g.fielding() == mine:
-		_header("투수 교체 (현재 %s, 투구 %d)" % [_name(team, team.pitcher_id), int(g.pitch_counts.get(team.pitcher_id, 0))])
+		_header("투수 교체%s (현재 %s, 투구 %d)" % [" · 다음 타석" if later else "", _name(team, team.pitcher_id), int(g.pitch_counts.get(team.pitcher_id, 0))])
 		for id: String in SubstitutionOptions.relievers(team):
 			var p := team.player(id)
 			_button("%s    %s  ·  %s" % [p.name, _pitcher_note(p), _warm_text(g.warmth_of(mine, id))], _apply.bind(SubstitutionOptions.pitcher_change(g, mine, id)))
@@ -74,10 +80,12 @@ func _rebuild(message: String) -> void:
 				_button("%s  (%s)" % [p.name, Position.name_of(p.primary_position())], _apply.bind(SubstitutionOptions.defensive_change(mine, team.fielder_at(_defence_slot), id, _defence_slot)))
 	_bullpen(g, mine, team)
 	if g.fielding() != mine:
-		_header("대타 (지금 타자 %s)" % _name(team, g.batter_id()))
+		# (While a man is batting, for the man up after him.)
+		var up := team.batter_at(g.order[g.batting()] + 1) if later else g.batter_id()
+		_header("대타 (%s %s)" % ["다음 타자" if later else "지금 타자", _name(team, up)])
 		for id: String in SubstitutionOptions.bench(team):
 			var p := team.player(id)
-			_button("%s  컨택 %d 파워 %d" % [p.name, roundi(p.batting.contact()), roundi(p.batting.power())], _apply.bind(SubstitutionOptions.pinch_hitter(g, id)))
+			_button("%s  컨택 %d 파워 %d" % [p.name, roundi(p.batting.contact()), roundi(p.batting.power())], _apply.bind(SubstitutionOptions.pinch_hitter_for(mine, up, id)))
 		for base: int in [1, 2, 3]:
 			if g.base_empty(base):
 				continue
@@ -148,6 +156,19 @@ func _apply(event: GameEvent) -> void:
 	if not problems.is_empty():
 		_rebuild(", ".join(problems))
 		return
-	scene.substitute(event)
 	_defence_slot = Position.Kind.DH
-	_rebuild("교체 완료")
+	# Closed, so the change is seen made (its scene, its card) or its banner read.
+	scene.banner = scene.substitute(event)
+	scene.banner_time = 1.6
+	close()
+
+
+func _cancel(event: GameEvent) -> void:
+	scene.cancel_pending(event)
+	_rebuild("예약 취소")
+
+
+## A change waiting: "투수 김철수 → 이영호".
+func _describe(team: TeamInGame, e: GameEvent) -> String:
+	var what := {GameEvent.Change.PITCHER: "투수", GameEvent.Change.PINCH_HITTER: "대타", GameEvent.Change.PINCH_RUNNER: "대주자"}.get(e.change, "수비") as String
+	return "%s  %s → %s" % [what, _name(team, e.out_id), _name(team, e.in_id)]
