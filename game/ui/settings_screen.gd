@@ -17,6 +17,9 @@ func setup() -> void:
 
 
 func build() -> void:
+	# An opaque calm ground: the settings read by their spacing and the values lined up on the
+	# right; the park shows only in the previews of what a setting does (ui2.md, 2026-12-06).
+	ArtLook.ground(self, &"slate")
 	Settings.ensure_loaded()
 	var columns := UiKit.hbox(20)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL

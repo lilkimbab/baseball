@@ -51,6 +51,9 @@ while IFS=: read -r time id; do
   [ -f "$DL/hdri/${id}_2k.hdr" ] || curl -sL --max-time 300 -A "asset-fetch/1.0" -o "$DL/hdri/${id}_2k.hdr" "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/${id}_2k.hdr"
   cp "$DL/hdri/${id}_2k.hdr" "$SKY/sky_$time.hdr"
 done <<< "$SKIES"
+# The shop's photo studio, for its products' reflections (Poly Haven, CC0, 1K).
+[ -f "$DL/hdri/studio_small_09_1k.hdr" ] || curl -sL --max-time 300 -A "asset-fetch/1.0" -o "$DL/hdri/studio_small_09_1k.hdr" "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr"
+cp "$DL/hdri/studio_small_09_1k.hdr" "$SKY/studio_small_09.hdr"
 # Cloth for the uniforms (Poly Haven, CC0, 1K): name in the game : Poly Haven id : maps
 CLOTH="knit:cotton_jersey:nor_gl,arm
 twill:denim_fabric_03:nor_gl"
@@ -73,6 +76,7 @@ Surface textures: ambientCG (ambientcg.com), Creative Commons CC0 1.0.
 Cloth (knit_*, twill_*): Poly Haven (polyhaven.com), CC0: cotton_jersey (the uniform's knit),
   denim_fabric_03 (the twill of its lettering).
 Skies (../sky): Poly Haven (polyhaven.com), CC0: kloofendal_48d_partly_cloudy_puresky (day),
-  kloppenheim_06_puresky (dusk), kloppenheim_02_puresky (night).
+  kloppenheim_06_puresky (dusk), kloppenheim_02_puresky (night); the shop's studio:
+  studio_small_09.
 TXT
 echo "fetch_materials: $(ls "$OUT"/*.jpg | wc -l) maps in game/assets/materials, $(ls "$SKY"/*.hdr | wc -l) skies in game/assets/sky"

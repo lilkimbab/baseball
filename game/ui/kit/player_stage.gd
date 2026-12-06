@@ -24,6 +24,22 @@ var swinging := false
 ## round and round. Swinging or pitching, a left-hander is shown as one (the figure mirrored,
 ## as in a game: the recordings are all kept right-handed).
 var pitching := false
+## Held still in one moment of his own recorded motion instead of standing (the home's poster;
+## ui2.md, 2026-12-06: every club's man stood alike): &"bat" a batter's stance as the load
+## begins, his hands and the bat by his face, &"glove" a pitcher's set, the glove gathered at his
+## chest. Seen close, head to belt, from where he looks: the mound for the batter, the plate for
+## the pitcher.
+var pose: StringName = &""
+## The moment held (s after the swing's launch, or after the set begins) and the turn toward the
+## viewer (radians), when the capture tools try others (NAN for the chosen ones).
+static var pose_at := NAN
+static var pose_turn := NAN
+const BAT_AT := -0.28
+const BAT_TURN := PI + 0.35
+const GLOVE_AT := 0.35
+const GLOVE_TURN := 4.16
+var _held: Dictionary = {}
+var _held_clip: JointClip
 ## Looks in place of his own (the creation screen, before the career begins: PlayerLooks).
 var looks: Dictionary = {}
 var _pitch: JointClip
@@ -161,8 +177,27 @@ func _show() -> void:
 	# Facing the viewer from the first frame (turned only in _process, a picture taken as the
 	# stage was made showed his back).
 	_puppet.rotation.y = PI + _angle
-	var lefty := p.batting_side(&"R") == &"L" if swinging else (pitching and p.throws == &"L")
+	var lefty := p.batting_side(&"R") == &"L" if (swinging or pose == &"bat") else ((pitching or pose == &"glove") and p.throws == &"L")
 	_puppet.scale.x = -1.0 if lefty else 1.0
+	if pose == &"bat":
+		_puppet.show_bat = true
+		_puppet.left_grip = Puppet.Grip.BAT
+		_puppet.right_grip = Puppet.Grip.BAT
+		var form := FormCatalog.swing_form(p, &"R")
+		_held_clip = MotionLibrary.find(&"swing", StringName(form) if form != "" else &"default")
+		if _held_clip == null:
+			_held_clip = MotionLibrary.find(&"swing")
+		if _held_clip != null:
+			var launch := _held_clip.event(&"launch", _held_clip.duration * 0.6)
+			_held = _held_clip.sample(clampf(launch + (BAT_AT if is_nan(pose_at) else pose_at), 0.0, _held_clip.duration))
+	elif pose == &"glove":
+		_puppet.show_glove = true
+		var glove_form := FormCatalog.pitch_form(p)
+		_held_clip = MotionLibrary.find(&"pitch", StringName(glove_form) if glove_form != "" else &"default")
+		if _held_clip == null:
+			_held_clip = MotionLibrary.find(&"pitch")
+		if _held_clip != null:
+			_held = _held_clip.sample(clampf(set_moment(_held_clip) + (GLOVE_AT if is_nan(pose_at) else pose_at), 0.0, _held_clip.duration))
 	if pitching:
 		_puppet.show_glove = true
 		var pitch_form := FormCatalog.pitch_form(p)
@@ -245,6 +280,9 @@ func _process(delta: float) -> void:
 	if swinging:
 		_swing_pose()
 		return
+	if not _held.is_empty():
+		_hold_pose()
+		return
 	# He turns a little one way and the other, never his back to the viewer.
 	if turning:
 		_angle = 0.28 * sin(_clock * 0.4) - 0.12
@@ -252,6 +290,44 @@ func _process(delta: float) -> void:
 		_angle = rest_angle
 	# The figure faces away from the camera at rest: turned to face it.
 	_puppet.rotation.y = PI + _angle
+
+
+## The set in a recorded delivery (s): the first moment the hands are together at his chest
+## (some recordings start with the arms down and bring them up), a little after it so he has
+## settled; before the leg lift and the break in any case.
+static func set_moment(clip: JointClip) -> float:
+	var motion := PitchMotion.new(clip)
+	var t := 0.0
+	while t < motion.hand_break:
+		var f := clip.sample(t)
+		if f.has(&"LeftHand") and f.has(&"RightHand") and f.has(&"Hips") and f.has(&"Head"):
+			var l: Vector3 = f[&"LeftHand"]
+			var r: Vector3 = f[&"RightHand"]
+			var hips: Vector3 = f[&"Hips"]
+			var head: Vector3 = f[&"Head"]
+			var chest := lerpf(hips.y, head.y, 0.55)
+			if l.distance_to(r) <= 0.2 and (l.y + r.y) * 0.5 >= chest - 0.12:
+				return minf(t + 0.25, motion.hand_break - 0.3)
+		t += 1.0 / 30.0
+	return maxf(motion.hand_break - 0.5, 0.0)
+
+
+## The held moment, framed head to belt round where his head and hands are (his stance or set
+## moves them off the middle), from a little below as a poster has him.
+func _hold_pose() -> void:
+	var turn := (BAT_TURN if pose == &"bat" else GLOVE_TURN) if is_nan(pose_turn) else pose_turn
+	_puppet.rotation.y = turn if _puppet.scale.x > 0.0 else -turn
+	_puppet.apply_joints(_held, _held_clip)
+	var head := _puppet.bone_world(&"Head")
+	var hips := _puppet.bone_world(&"Hips")
+	if head.y < 0.5:
+		return
+	var top := head.y + 0.3
+	var bottom := hips.y - 0.08
+	var middle := Vector3(head.x * 0.55 + hips.x * 0.45, (top + bottom) * 0.5, head.z * 0.55 + hips.z * 0.45)
+	_camera.fov = 22.0
+	var away := (top - bottom) * 0.5 / tan(deg_to_rad(_camera.fov * 0.5))
+	_camera.look_at_from_position(middle + Vector3(0.0, -0.12, away), middle + Vector3(0.0, 0.02, 0.0))
 
 
 ## One turn of the delivery: from his set, at his own speed to a little after the release,

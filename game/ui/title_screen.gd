@@ -150,8 +150,17 @@ func _open() -> void:
 		var m := latest[0]
 		var what := "이어하기 · %s · %d 시즌 %d일차" % [m.get("team", ""), int(m.get("year", 0)), int(m.get("day", 0))]
 		_menu.add_child(UiKit.button(what, func() -> void: HubScreen.load_slot(self, str(m["slot"]), str(m["mode"])), "fast-forward", "menu", 520.0))
-	_menu.add_child(UiKit.button("환경 설정", func() -> void: go(SETTINGS), "gear-six", "menu", 520.0))
-	_menu.add_child(UiKit.button("게임 종료", func() -> void: get_tree().quit(), "power", "menu", 520.0))
+	# Settings and quit in small type under the two ways into the game, so the title art stays in
+	# view (ui2.md, 2026-12-06).
+	var small := UiKit.hbox(14)
+	small.add_child(UiKit.spacer(8.0))
+	small.add_child(UiKit.text_link("환경 설정", func() -> void: go(SETTINGS), UiTheme.INK, 22, true))
+	var bar := UiKit.label("|", 18, Color(1.0, 1.0, 1.0, 0.3), 400)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	small.add_child(bar)
+	small.add_child(UiKit.text_link("게임 종료", func() -> void: get_tree().quit(), UiTheme.INK, 22, true))
+	_menu.add_child(UiKit.spacer(0.0, 4.0))
+	_menu.add_child(small)
 	_menu.visible = true
 	_menu.modulate.a = 0.0
 	_menu.position.x = -60.0

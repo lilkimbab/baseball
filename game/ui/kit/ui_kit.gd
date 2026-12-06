@@ -93,6 +93,34 @@ static func button(text: String, action: Callable, icon_name: String = "", varia
 	return GameButton.make(text, action, icon_name, look, width)
 
 
+## A word that works as a button (ui2.md, 2026-12-06): ink only, and a red line under it under
+## the pointer, pressed, or with the keyboard's focus.
+static func text_link(word: String, action: Callable, colour: Color, font_size: int = 25, focusable: bool = false) -> Button:
+	var b := Button.new()
+	b.text = word
+	b.focus_mode = Control.FOCUS_ALL if focusable else Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_override("font", UiTheme.font(700))
+	b.add_theme_font_size_override("font_size", font_size)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(state, colour)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0, 0, 0, 0)
+		box.content_margin_left = 2.0
+		box.content_margin_right = 2.0
+		box.content_margin_top = 6.0
+		box.content_margin_bottom = 6.0
+		if state != "normal":
+			box.border_width_bottom = 3
+			box.border_color = UiTheme.PRINT_RED
+		b.add_theme_stylebox_override(state, box)
+	b.pressed.connect(action)
+	b.mouse_entered.connect(func() -> void: GameAudio.ui(b.get_tree(), "ui/move"))
+	return b
+
+
 static func hbox(separation: int = 10) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", separation)

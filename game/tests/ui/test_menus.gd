@@ -35,9 +35,20 @@ func test_the_hub_reaches_every_part_in_one_click() -> void:
 	var hub := HUB.instantiate() as HubScreen
 	add_child_autofree(hub)
 	var labels := _buttons(hub)
-	# The tabs of the top bar, its small buttons, and the cards.
-	for want: String in ["친선 경기", "리그", "커리어", "연습", "상점", "불러오기", "환경 설정", "게임 종료", "리그 모드", "커리어 모드", "연습 모드"]:
+	# A first visit: the cover's four modes, load, settings and quit across the top, the shop and
+	# the achievements along the foot.
+	for want: String in ["친선 경기", "리그 모드", "커리어 모드", "연습 모드", "상점", "업적", "불러오기", "환경 설정", "게임 종료"]:
 		assert_true(labels.has(want), want)
+	# The chosen mode's line stays the same height whichever it is.
+	var heights: Array[float] = []
+	for i: int in HubScreen.MODES.size():
+		hub._choose(i, false)
+		var total := 0.0
+		for row: Button in hub._rows:
+			total += row.custom_minimum_size.y
+		heights.append(total)
+	assert_eq(heights.min(), heights.max(), "the list's foot never moves")
+	hub._choose(0, false)
 	var title := TITLE.instantiate() as TitleScreen
 	add_child_autofree(title)
 	assert_false(_buttons(title).has("게임 시작"), "the title waits for a key first")
@@ -113,6 +124,18 @@ func test_a_saved_league_shows_on_the_load_screen_and_loads() -> void:
 	assert_not_null(s)
 	assert_eq(s.day, day)
 	assert_eq(s.my_team, clubs[1].id)
+
+
+func test_the_league_poster_features_the_days_starter() -> void:
+	var clubs := RosterIO.load_pack(LeagueSession.PACK)
+	var s := LeagueSession.start(clubs[3].id, 36, 5)
+	while s.my_game_today() == null and s.day < 20:
+		s.day += 1
+	assert_not_null(s.my_game_today(), "a game day")
+	var hub := HUB.instantiate() as HubScreen
+	add_child_autofree(hub)
+	var starter := (s.teams[s.my_team] as Team).starter_ahead(0)
+	assert_eq(hub._featured()[1], starter, "the poster shows the man who starts today")
 
 
 func test_the_player_card_shows_every_rating() -> void:

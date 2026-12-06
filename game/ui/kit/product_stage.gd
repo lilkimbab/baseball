@@ -19,6 +19,13 @@ const GRADE_RINGS: Array[Color] = [Color(0.78, 0.8, 0.86), Color(0.25, 0.55, 1.0
 
 const PLAYER_MODEL := "res://assets/characters/player_base.glb"
 
+## The photo studio the products are lit in, for their reflections and soft light (ui2.md,
+## 2026-12-06: one free studio HDRI, every piece at the same place and exposure, so leather and
+## lacquer read up close): Poly Haven "Studio Small 09", CC0. The background stays the shop's.
+const STUDIO := "res://assets/sky/studio_small_09.hdr"
+## Off only to capture the shop as it was lit before, for comparison (menu_shots --no-studio).
+static var studio := true
+
 var still := false
 ## A shop's showcase (make_showcase): no turntable, the item large, turning a little back and
 ## forth, lit from behind in its grade's colour.
@@ -65,6 +72,18 @@ func _init() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.58, 0.68)
 	env.ambient_light_energy = 0.45
+	if studio:
+		var pano := PanoramaSkyMaterial.new()
+		pano.panorama = load(STUDIO)
+		var sky := Sky.new()
+		sky.sky_material = pano
+		sky.radiance_size = Sky.RADIANCE_SIZE_256
+		env.sky = sky
+		# (Its soft light kept low: at 0.5 the plain ash bat lost the shading that rounds it; the
+		# reflections on leather and lacquer are what it is for.)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_energy = 0.32
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.15
 	env.glow_enabled = true

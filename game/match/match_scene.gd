@@ -5938,7 +5938,9 @@ func _hr_finish_camera(delta: float) -> bool:
 	_finish["seen"] = true
 	_close = true
 	_follow_target = look if first else _follow_target.lerp(look, clampf(delta * 4.0, 0.0, 1.0))
-	var want := Field.to_world(Vector3(eye.x, eye.y, 1.7))
+	# (A little above them: from 1.7 m the boards along the backstop ran behind their chests and
+	# shoulders; from here the men are on the dirt round the plate — ui2.md, 2026-12-06.)
+	var want := Field.to_world(Vector3(eye.x, eye.y, FINISH_EYE_HEIGHT))
 	camera.position = want if first else camera.position.lerp(want, clampf(delta * 3.0, 0.0, 1.0))
 	camera.fov = 40.0
 	camera.look_at(Field.to_world(_follow_target))
@@ -5949,6 +5951,7 @@ func _hr_finish_camera(delta: float) -> bool:
 ## the men in it.
 const FINISH_SHOWN_BEFORE := 2.2
 const FINISH_EYE := Vector2(0.55, 0.83)
+const FINISH_EYE_HEIGHT := 2.9
 
 
 ## The pieces of the trot shown (play seconds): on from the ball going out until just past
@@ -6148,6 +6151,10 @@ func _running_bag_shot() -> Dictionary:
 	return {"base": call.base, "key": key, "thrown": throw_to[0].x, "arrive": throw_to[1].x, "from_xy": from_xy, "caught": caught}
 
 
+## The contact cut's camera height (m): heads below the backstop's boards from here.
+const CONTACT_EYE_HEIGHT := 2.5
+
+
 ## The picture of a steal's or a pickoff's throw: high behind the plate, from wide on the
 ## thrower to close on the bag as the ball gets there.
 const TRACK_EYE := Vector3(0.0, -16.0, 9.0)
@@ -6173,7 +6180,10 @@ func _close_camera(h: PlayHighlight, ball: Vector3, delta: float) -> void:
 		var side := -signf(Field.to_field(batter.global_position).x)
 		if side == 0.0:
 			side = 1.0
-		eye = Vector3(side * 2.9, 3.3, 1.35)
+		# (Above the boards along the backstop, 0.15 to 1.1 m: from 1.35 m the sponsors' letters ran
+		# behind the batter's chin, the catcher's mask and the umpire's head (ui2.md, 2026-12-06).
+		# From here every head is below them, on the dirt round the plate.)
+		eye = Vector3(side * 2.9, 3.3, CONTACT_EYE_HEIGHT)
 		# On him through the swing: the ball leaves the picture on its own (the camera went
 		# after it into the sky and he was gone from the shot). The play's camera picks the
 		# ball up when the slow part ends.
@@ -6875,6 +6885,7 @@ const HR_REPLAY_LEAD := 0.3
 const HR_REPLAY_SWING := 0.4
 ## How far in front of the plate (m) the replay's camera on the swing stands.
 const HR_REPLAY_CAMERA_Y := 7.5
+const HR_REPLAY_EYE_HEIGHT := 3.0
 const HR_REPLAY_SWING_PACE := 0.4
 const HR_REPLAY_FLIGHT_PACE := 1.15
 
@@ -6920,7 +6931,9 @@ func _show_replay() -> void:
 		var bx := Field.to_field(batter.global_position).x
 		var open := -signf(bx) if absf(bx) > 0.1 else 1.0
 		camera.fov = 24.0
-		camera.look_at_from_position(Field.to_world(Vector3(open * 1.1, HR_REPLAY_CAMERA_Y, 1.45)), Field.to_world(Vector3(bx * 0.6, 0.2, 1.15)))
+		# (From 3 m up: his face, the catcher's and the umpire's on the dirt behind the plate, not
+		# on the sponsors' boards along the backstop — ui2.md, 2026-12-06.)
+		camera.look_at_from_position(Field.to_world(Vector3(open * 1.1, HR_REPLAY_CAMERA_Y, HR_REPLAY_EYE_HEIGHT)), Field.to_world(Vector3(bx * 0.6, 0.2, 1.1)))
 	else:
 		# The ball out: from high behind the plate, drawn in on the ground under it and the
 		# stands it goes into, the ball high in the picture (on the ball itself the picture was

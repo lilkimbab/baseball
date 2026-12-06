@@ -177,6 +177,12 @@ const MODE_COLOURS := {
 	"practice": Color(0.36, 0.84, 0.52), "shop": Color(0.68, 0.52, 1.0), "achievements": Color(0.3, 0.82, 0.78),
 	"load": Color(0.62, 0.7, 0.82), "settings": Color(0.62, 0.7, 0.82),
 }
+## Printed matter (ui2.md, 2026-12-06: the first home as a programme's cover, the quick game as
+## a printed fixture card): the paper, the ink printed on it (and the dark ground the card lies
+## on), and the one red stroke that marks what is chosen.
+const PRINT_PAPER := Color("#F2EEE2")
+const PRINT_INK := Color("#122C37")
+const PRINT_RED := Color("#BC3E27")
 ## Sizes of the shell (1080-line units).
 const TOP_BAR := 72.0
 const DOCK := 44.0

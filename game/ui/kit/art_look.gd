@@ -27,6 +27,8 @@ static func ground(screen: Control, kind: StringName) -> Control:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.add_child(root)
 	screen.move_child(root, 0)
+	# (An opaque ground hides the live park: it stops drawing behind it.)
+	MenuBackdrop.cover(kind in [&"matte", &"slate", &"paper", &"ink"])
 	match kind:
 		&"matte":
 			root.add_child(_fill(Color(0.075, 0.074, 0.078)))
@@ -35,6 +37,23 @@ static func ground(screen: Control, kind: StringName) -> Control:
 		&"slate":
 			root.add_child(_fill(Color(0.105, 0.118, 0.125)))
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 1.0], [Color(1, 1, 1, 0.025), Color(0, 0, 0, 0.18)]))
+		&"paper":
+			root.add_child(_fill(UiTheme.PRINT_PAPER))
+		&"ink":
+			root.add_child(_fill(UiTheme.PRINT_INK))
+		&"park_window":
+			# The live park through the top half, the ink darkening it under the top bar and toward
+			# the window's foot (for the park's name), solid below it.
+			var ink := UiTheme.PRINT_INK
+			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 0.11, 0.44, 0.525, 0.535, 1.0], [Color(ink, 0.8), Color(ink, 0.0), Color(ink, 0.0), Color(ink, 0.55), ink, ink]))
+			root.add_child(_radial(Vector2(0.0, 0.52), 0.5, Color(ink, 0.6)))
+		&"pregame":
+			# Before a quick game: dark under the words on the left and along the foot (the
+			# broadcast's caption, the settings), the park clear in the middle where the scoreboard
+			# stands.
+			var deep := Color(0.015, 0.018, 0.026)
+			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(1.0, 0.0), [0.0, 0.3, 0.42, 0.52], [Color(deep, 0.9), Color(deep, 0.72), Color(deep, 0.3), Color(deep, 0.0)]))
+			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 0.1, 0.66, 1.0], [Color(deep, 0.55), Color(deep, 0.0), Color(deep, 0.0), Color(deep, 0.9)]))
 		&"poster":
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(1.0, 0.0), [0.0, 0.3, 0.55, 0.8], [Color(0.015, 0.018, 0.026, 0.94), Color(0.015, 0.018, 0.026, 0.8), Color(0.015, 0.018, 0.026, 0.25), Color(0.015, 0.018, 0.026, 0.0)]))
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 0.7, 1.0], [Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Color(0.01, 0.012, 0.02, 0.85)]))

@@ -49,6 +49,32 @@ func _initialize() -> void:
 	# the league club).
 	if _args.has("side"):
 		ShopScreen.destination = StringName(str(_args["side"]))
+	# --park <id> --time <day|dusk|night> --open <settings|원정|홈>: the quick game's card with
+	# that park and time, or its settings or a side's clubs open.
+	if _args.has("park"):
+		QuickMatchScreen.park = str(_args["park"])
+	if _args.has("time"):
+		QuickMatchScreen.time = str(_args["time"])
+	if _args.has("open"):
+		QuickMatchScreen.open_on = str(_args["open"])
+	if _args.has("away"):
+		QuickMatchScreen.away_index = int(str(_args["away"]))
+	if _args.has("home"):
+		QuickMatchScreen.home_index = int(str(_args["home"]))
+	# --quick-side <home|away|watch>: the quick game's side for the player.
+	if _args.has("quick-side"):
+		QuickMatchScreen.side = str(_args["quick-side"])
+	# --pose-at <s> --pose-turn <rad>: the home poster's held moment and turn.
+	if _args.has("pose-at"):
+		PlayerStage.pose_at = float(str(_args["pose-at"]))
+	if _args.has("pose-turn"):
+		PlayerStage.pose_turn = float(str(_args["pose-turn"]))
+	# --no-studio: the shop's products without the studio HDRI (to compare).
+	if _args.has("no-studio"):
+		ProductStage.studio = false
+	# --mode <0-3>: the first home's cover with that mode chosen.
+	if _args.has("mode"):
+		HubScreen._pick = int(str(_args["mode"]))
 	# --group <game|screen|sound|show>: the settings screen opens on that group.
 	if _args.has("group"):
 		SettingsScreen.group = str(_args["group"])
