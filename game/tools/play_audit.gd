@@ -334,6 +334,7 @@ func _bat_check() -> void:
 ##                   그 위치에 손이 가 있다")
 ##   stride hitch    a running man's recording jumping to another moment twice within 0.5 s
 ##   bat left        a dropped bat lying by the plate as a pitch starts
+##   bat gone        the batter in the box without his bat, from his set through the pitch
 const BALL_OFF_GLOVE := 0.06
 const UMPIRE_TURN := 15.0
 const MITT_DRIFT := 0.12
@@ -373,16 +374,30 @@ func _scene_checks() -> void:
 	if shown and not _ball_shown and (state == DuelScene.State.WINDUP or (state == DuelScene.State.LIVE and _scene._play_time < 0.0) or playing):
 		_once("ball pops", where + (" play_t %.2f" % _scene._play_time))
 	_ball_shown = shown
+	# The batter in the box without his bat (the user, 2026-12-06: "갑자기 타격하는데 방망이가
+	# 실종됐어"): from his set through the pitch's flight, with no broadcast moment on.
+	var b := _scene.batter
+	var in_box := state == DuelScene.State.WINDUP or (state == DuelScene.State.PRE_PITCH and _scene.state_time > 0.3) \
+		or (state == DuelScene.State.LIVE and _scene.duel.phase == PitchDuel.Phase.FLIGHT)
+	if in_box and _scene._play_time < 0.0 and b != null and b.visible and _scene.broadcast.current == null:
+		var bat: Node3D = b._parts.get(&"Bat")
+		if not b.show_bat or bat == null or not bat.visible:
+			_once("bat gone", "%s show_bat %s bat_dir %.2f trot '%s'" % [where, b.show_bat, b.bat_dir.length(), _scene._trot])
 	# The ball in the pitcher's glove in his set.
 	var pm := _scene.pitch_motion
 	var pitcher := _scene.pitcher as SkinnedPuppet
-	if pm != null and pitcher != null and _scene._play_time < 0.0 and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.CHARGE or state == DuelScene.State.WINDUP):
+	# (Not while he is still on his way back from the last pitch, nor in the quarter second his
+	# hands take to meet as he comes set from it (DuelScene._pose_players): the recorded recovery
+	# ends with them apart, and every pitch after a quick result was counted there.)
+	var coming_back: bool = _scene._pitch_clock < 0.0 and state == DuelScene.State.PRE_PITCH and pm != null and pitcher != null \
+		and ((_scene._after_at >= 0.0 and _scene._after_at < pm.done_at()) or float(pitcher.get("_ease_left")) > 0.0)
+	if pm != null and pitcher != null and _scene._play_time < 0.0 and not coming_back and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.CHARGE or state == DuelScene.State.WINDUP):
 		var clock := _scene._pitch_clock if state == DuelScene.State.WINDUP else 0.0
 		if pm.hands_together(clock) >= 0.95:
 			var ball: Vector3 = pitcher.global_transform * pitcher.ball_spot(_scene._throwing_hand)
 			var pocket: Vector3 = pitcher.global_transform * pitcher.glove_pocket()
 			if ball.distance_to(pocket) > BALL_OFF_GLOVE:
-				_once("ball off glove", where + " %.0f cm" % (ball.distance_to(pocket) * 100.0))
+				_once("ball off glove", where + " %.0f cm (ease_left %.2f)" % [ball.distance_to(pocket) * 100.0, float(pitcher.get("_ease_left"))])
 	# The plate umpire square to the pitcher.
 	var u := _scene.umpire
 	if u.joints.has(&"LeftUpperArm") and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.WINDUP) and _scene._play_time < 0.0:
@@ -814,7 +829,7 @@ func duel_launch() -> float:
 func _report() -> void:
 	var mode := "the player at bat" if _bat else ("the player in the field" if _field else "computer against computer")
 	print("audit: %d plays, %s" % [_plays, mode])
-	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "pitcher away", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "mitt waiting", "stride hitch", "bat left"]
+	var order := ["jump", "on the spot", "glide", "spin", "lurch", "ball jump", "catch gap", "throw gap", "overlap", "lost ball", "camera", "close-up", "short walk", "hand flip", "pitcher away", "slide stall", "pickoff", "line late", "bat through", "foul look", "ball pops", "ball off glove", "umpire turned", "mitt drift", "mitt waiting", "stride hitch", "bat left", "bat gone"]
 	for what: String in order:
 		var n := int(_counts.get(what, 0))
 		print("audit: %-10s %5d  (%.2f a play)" % [what, n, float(n) / maxi(_plays, 1)])

@@ -72,6 +72,7 @@ func _process(delta: float) -> bool:
 	if _scene.game == null or Loading.covering():
 		return false
 	_play_the_person()
+	_check_bat()
 	var showing := _showing()
 	if showing[0] != _scene_key:
 		_scene_key = showing[0]
@@ -95,6 +96,29 @@ func _process(delta: float) -> bool:
 		_over_for += delta
 		return _over_for > 2.0 and _due.is_empty()
 	return _frames > 400000
+
+
+## The batter in the box with his bat in his hands, every frame of a pitch (the user, 2026-12-06:
+## "갑자기 타격하는데 방망이가 실종됐어"): a line for each pitch it is gone in.
+var _bat_noted := -1
+
+
+func _check_bat() -> void:
+	var s := _scene
+	if s.broadcast.current != null or s._play_time >= 0.0 or s.trot_showing() or not s.batter.visible:
+		return
+	var st := s.state
+	if not (st == DuelScene.State.WINDUP or st == DuelScene.State.CHARGE or (st == DuelScene.State.PRE_PITCH and s.state_time > 0.3) or (st == DuelScene.State.LIVE and s.duel.phase == PitchDuel.Phase.FLIGHT)):
+		return
+	var b := s.batter
+	if b.show_bat and b._parts[&"Bat"].visible:
+		return
+	if _bat_noted == s._pitch_count:
+		return
+	_bat_noted = s._pitch_count
+	var g := s.game
+	print("film: BAT GONE scene %03d | %d%s %d-%d | %s t %.2f | show_bat %s bat_dir %s human bats %s swing %s" % [_scene_no, g.inning, "T" if g.top else "B", g.balls, g.strikes,
+		DuelScene.State.keys()[st], s.state_time, b.show_bat, b.bat_dir, s.human_bats(), s.swing_motion != null])
 
 
 ## The person's hands: pitches, swings, a steal now and then, one pitching change.

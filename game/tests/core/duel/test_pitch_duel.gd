@@ -354,3 +354,19 @@ func test_a_fooled_or_reaching_swing_meets_the_ball_with_a_slower_bat() -> void:
 	assert_almost_eq(SwingModel.adjusted_speed_share(-0.3, 0.0), 1.0 - SwingModel.FOOLED_SPEED_LOSS, 0.001, "fooled under or over")
 	assert_almost_eq(SwingModel.adjusted_speed_share(0.0, SwingModel.REACH_OUTSIDE_ZONE), 1.0 - SwingModel.REACH_SPEED_LOSS, 0.001)
 	assert_lt(SwingModel.adjusted_speed_share(0.15, 0.1), SwingModel.adjusted_speed_share(0.1, 0.05))
+
+
+func test_a_swing_begun_as_the_arrival_ring_closes_is_on_time() -> void:
+	# The ring closes when a contact swing must begin, not when the ball reaches the plate (it
+	# closed a whole swing late, 0.11 s against a window of ±0.06: the user, 2026-12-06, "내가
+	# 타격을 못하겠어").
+	for type_id: StringName in [&"four_seam", &"curve", &"changeup"]:
+		var duel := _duel()
+		duel.throw_pitch(_pitch(type_id, duel.zone.center()), true)
+		var cue := DuelHud.swing_cue(duel)
+		while duel.time < cue:
+			duel.tick(BallFlight.DT)
+		duel.swing_at(duel.time + SwingModel.swing_time(SwingAttempt.Kind.CONTACT), SwingAttempt.Kind.CONTACT)
+		assert_lt(absf(duel.swing.contact_time - duel.ideal_contact_time), 0.03, String(type_id))
+		_run(duel)
+		assert_true(duel.swing.judgment == &"perfect" or duel.swing.judgment == &"good", "%s: %s" % [type_id, duel.swing.judgment])

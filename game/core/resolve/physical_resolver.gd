@@ -321,6 +321,8 @@ func _plan_steals(state: GameState) -> void:
 var always_steal := false
 ## A tool's switch: a runner alone on first is picked off (to see the play at first).
 var always_pickoff := false
+## A tool's switch: every pitch not swung at gets by the catcher (to see it go to the backstop).
+var always_wild := false
 
 
 func _can_steal(state: GameState, base: int) -> bool:
@@ -542,6 +544,7 @@ func after_pitch(state: GameState, duel: PitchDuel) -> Array[GameEvent]:
 		tally.add(state, duel)
 	_beanball_rules(state, duel)
 	_pitch_in_pa += 1
+	last_loose = 0
 	var events: Array[GameEvent] = []
 	var strike_three := state.strikes == 2
 	var can_run := GameFlow.third_strike_can_run(state)
@@ -634,7 +637,23 @@ func play_ball(state: GameState, duel: PitchDuel, bunt: bool = false, choice: Pl
 
 ## Whether the catcher held the pitch: 0 caught, 1 blocked in front of him, 2 got away (a
 ## wild pitch, or a passed ball if he should have had it). Runners move up when it gets away.
+## (Noted in last_loose for the scene: with nobody on, a pitch that got away was shown caught,
+## as there was no event to show it by — the user, 2026-12-06: "아예 잘못 던지면 공이 빠져야하는데
+## 포수가 잡고있네".)
 func _loose_ball(state: GameState, duel: PitchDuel, events: Array[GameEvent]) -> int:
+	last_loose = _held(state, duel, events)
+	return last_loose
+
+
+## How the last pitch ended at the catcher (_loose_ball): 0 caught, 1 blocked, 2 got away.
+var last_loose := 0
+
+
+func _held(state: GameState, duel: PitchDuel, events: Array[GameEvent]) -> int:
+	if always_wild:
+		if state.runners_on() > 0:
+			events.append(GameEvent.running(GameEvent.Kind.WILD_PITCH, GameFlow.everyone_advances(state)))
+		return 2
 	var catcher := _catcher(state)
 	var hands := catcher.fielding.hands * _catcher_fit(catcher) if catcher != null else 40.0
 	var p := duel.ball.pos

@@ -301,7 +301,12 @@ func bat_clear_of_body(direction: Vector3) -> Vector3:
 					out_to = Vector3.UP
 		if worst <= 0.0:
 			break
-		dir = (on_bat + out_to.normalized() * (worst + 0.01) - grip).normalized()
+		# (Never a pushed point on the grip itself: its direction is none, and a bat with none is
+		# hidden — the user, 2026-12-06, "타격하는데 방망이가 실종됐어".)
+		var next := on_bat + out_to.normalized() * (worst + 0.01) - grip
+		if not next.is_finite() or next.length() < 0.05:
+			break
+		dir = next.normalized()
 	return dir
 
 

@@ -220,6 +220,17 @@ func _draw_pitch_grade() -> void:
 ## For the batter, from the moment the pitch leaves the hand: a circle on the plane of the
 ## plate where it is going to cross, and a ring closing on it that meets it as the ball gets
 ## there (where to swing, and when).
+## How much earlier than the swing's own lead the arrival ring closes (s): the time from a picture
+## being drawn to it being seen and the button being pressed on it.
+const SWING_CUE_EARLY := 0.02
+
+
+## When (s into the pitch's flight) the arrival ring meets its circle: the moment to start a
+## contact swing.
+static func swing_cue(duel: PitchDuel) -> float:
+	return maxf(duel.ideal_contact_time - SwingModel.swing_time(SwingAttempt.Kind.CONTACT) - SWING_CUE_EARLY, 0.05)
+
+
 func _draw_arrival() -> void:
 	var duel := scene.duel
 	if not Settings.pitch_marker or duel.pitch == null or scene.state != DuelScene.State.LIVE or duel.phase != PitchDuel.Phase.FLIGHT:
@@ -236,8 +247,15 @@ func _draw_arrival() -> void:
 	draw_circle(p, r, Color(colour, 0.22))
 	draw_arc(p, r, 0.0, TAU, 40, Color(0.0, 0.0, 0.0, 0.5), 5.0, true)
 	draw_arc(p, r, 0.0, TAU, 40, colour, 2.5, true)
-	var left := clampf(1.0 - duel.time / maxf(duel.pitch.flight_time, 0.05), 0.0, 1.0)
-	draw_arc(p, r * (1.0 + 2.6 * left), 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.25 + 0.5 * (1.0 - left)), 2.0, true)
+	# The ring meets the circle when the swing is to be started, not when the ball gets there: a
+	# swing takes SwingModel.swing_time to bring the bat round, and pressed as the ring met the
+	# circle on the ball's arrival, every swing came 0.12 s late (more than the whole timing window,
+	# ±0.06 s on 프로) — the user, 2026-12-06: "내가 타격을 못하겠어". The contact swing's own lead,
+	# and a little for the eye and the hand (a picture is seen a frame or two after it is drawn).
+	var cue := swing_cue(duel)
+	var left := clampf(1.0 - duel.time / cue, 0.0, 1.0)
+	if duel.time <= cue + 0.03:
+		draw_arc(p, r * (1.0 + 2.6 * left), 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.25 + 0.5 * (1.0 - left)), 2.0, true)
 
 
 ## Before the pitch: where the chosen pitch will arrive. A straight fastball is a mark in the

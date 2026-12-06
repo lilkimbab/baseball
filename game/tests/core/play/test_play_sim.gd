@@ -159,6 +159,101 @@ func test_a_runner_on_third_scores_on_a_deep_fly() -> void:
 	assert_eq(_move_of(r, 3).to, 4)
 
 
+# --- How the fielders are shown going about it (2026-12-06) ---
+
+
+## The fastest (m/s) a track goes between two of its points, and when it last moved.
+static func _pace(track: PackedVector4Array) -> Vector2:
+	var top := 0.0
+	var moved := -1.0
+	for i: int in range(1, track.size()):
+		var a := track[i - 1]
+		var b := track[i]
+		var d := Vector2(b.y - a.y, b.z - a.z).length()
+		if b.x > a.x:
+			top = maxf(top, d / (b.x - a.x))
+		if d > 0.01:
+			moved = b.x
+	return Vector2(top, moved)
+
+
+static func _moved(track: PackedVector4Array) -> float:
+	return Vector2(track[track.size() - 1].y - track[0].y, track[track.size() - 1].z - track[0].z).length()
+
+
+func test_an_outfielder_with_time_to_spare_runs_to_the_fly_and_waits_under_it() -> void:
+	# (Not at the one pace that has him there as it comes: 5 m/s all the way, a jog played fast,
+	# the user: "어기적어기적 가고 있잖아".)
+	var r := _run(_fly_to(80.0, 30.0, 35.0))
+	assert_eq(r.timeline.fielded_key, "F:RF")
+	var pace := _pace(r.timeline.tracks["F:RF"])
+	var top := motion.top_speed_for(50.0)
+	assert_between(pace.x, 0.75 * top, top + 0.05, "a fielder's run, within his speed")
+	assert_lt(pace.y, r.timeline.fielded_time - 0.5, "there with time to wait")
+	# Taken as it comes down past his chest, not at his belt.
+	assert_almost_eq(r.timeline.position("ball", r.timeline.fielded_time).z, PlaySim.SHOWN_CATCH_HEIGHT, 0.05)
+
+
+func test_on_a_routine_fly_the_next_outfielder_only_drifts_over() -> void:
+	# (The user: "안정적으로 잡을 수 있는건데도 옆에 수비수가 너무 달려와 애매할때 커버와야지".)
+	var r := _run(_fly_to(85.0, -25.0, 38.0))
+	assert_eq(r.timeline.fielded_key, "F:LF")
+	var cf: PackedVector4Array = r.timeline.tracks["F:CF"]
+	assert_lt(_moved(cf), PlaySim.BACKUP_DRIFT_MOST + 0.1)
+	assert_lt(_pace(cf).x, PlaySim.BACKUP_JOG + 0.1, "at a jog")
+
+
+func test_on_a_hit_up_the_middle_the_next_outfielder_runs_over_to_back_up() -> void:
+	var r := _run(_hit(150.0, 12.0, 0.0))
+	assert_eq(r.result, PaResult.Kind.SINGLE)
+	assert_eq(r.timeline.fielded_key, "F:CF")
+	var top := motion.top_speed_for(50.0)
+	assert_gt(_moved(r.timeline.tracks["F:RF"]), 15.0, "the right fielder runs over")
+	for key: String in r.timeline.tracks:
+		if key.begins_with("F:"):
+			assert_lt(_pace(r.timeline.tracks[key]).x, top * 1.16, "%s within his speed" % key)
+
+
+func test_an_outfielder_throws_the_ball_in_with_nobody_to_play_on() -> void:
+	# (The user: "수비가 공을 잡고 안 던져 갑자기 서잇어".)
+	for r: PlayResult in [_run(_hit(150.0, 12.0, 0.0)), _run(_fly_to(80.0, 30.0, 35.0))]:
+		assert_gt(r.timeline.throws.size(), 0, PaResult.Kind.keys()[r.result])
+		if r.timeline.throws.is_empty():
+			continue
+		var throw: PackedVector4Array = r.timeline.throws[0]
+		var held := r.timeline.position(r.timeline.fielded_key, throw[0].x)
+		assert_lt(Vector2(throw[0].y, throw[0].z).distance_to(Vector2(held.x, held.y)), 0.5, "from where the man who has it stands")
+		assert_between(Vector2(throw[1].y, throw[1].z).distance_to(PlaySim.base_xy(2)), 1.0, 3.0, "to second, taken in front of the bag")
+
+
+func test_a_throw_in_is_taken_clear_of_a_man_standing_on_second() -> void:
+	# (On the bag, the man taking it stood in a batter who had doubled: play_audit overlap,
+	# 2026-12-06.)
+	var rng := Rng.new(7)
+	var seen := 0
+	for i: int in 300:
+		var r := _run(_hit(rng.next_range(120.0, 175.0), rng.next_range(5.0, 30.0), rng.next_range(-40.0, 40.0)), [], 0, i)
+		if r.foul or r.timeline.throws.is_empty():
+			continue
+		var throw: PackedVector4Array = r.timeline.throws[r.timeline.throws.size() - 1]
+		var caught := Vector2(throw[1].y, throw[1].z)
+		if caught.distance_to(PlaySim.base_xy(2)) > 3.0:
+			continue
+		var end := maxf(r.timeline.duration, throw[1].x)
+		for key: String in r.timeline.tracks:
+			if not key.begins_with("R:"):
+				continue
+			var runner := r.timeline.position(key, end)
+			if Vector2(runner.x, runner.y).distance_to(PlaySim.base_xy(2)) > 0.5:
+				continue
+			seen += 1
+			for fkey: String in r.timeline.tracks:
+				if fkey.begins_with("F:"):
+					var f := r.timeline.position(fkey, end)
+					assert_gt(Vector2(f.x, f.y).distance_to(Vector2(runner.x, runner.y)), 0.7, "play %d: %s clear of %s on second" % [i, fkey, key])
+	assert_gt(seen, 0, "some ended with a man on second and the ball thrown in there")
+
+
 func test_two_runners_never_end_on_the_same_base() -> void:
 	var rng := Rng.new(99)
 	var bad := 0

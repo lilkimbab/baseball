@@ -129,6 +129,14 @@ var _rng: Rng
 var _ai_rng: Rng
 var _pitch_count := 0
 var _pitch_clock := -1.0
+## The pitcher's way back into his set (PitchMotion's recovery), in the recording's own time,
+## when it goes on past the start of the next pitch (−1: none): kept going rather than snapped
+## to the set when the next pitch is set up. He goes into his set from wherever he is once the
+## next pitch is begun.
+var _after_at := -1.0
+## The pitcher was posed by a ball in play since the last pitch was set up (MatchScene): his way
+## back is not carried on then.
+var _pitcher_in_play := false
 ## Officials in the middle of a signal.
 var _signalling: Dictionary[Puppet, StringName] = {}
 var _swing_clock := -1.0
@@ -216,6 +224,9 @@ func set_mode(new_mode: StringName) -> void:
 ## Uses recorded clips for the delivery and the swing. Null keeps the key poses for that one.
 func set_motion(pitch_clip: JointClip, swing_clip: JointClip, swing_high: JointClip = null, swing_low: JointClip = null) -> void:
 	pitch_motion = PitchMotion.new(pitch_clip) if pitch_clip != null else null
+	var gestures := GestureMotion.shared()
+	if pitch_motion != null and gestures != null and gestures.has(&"pitch_recover"):
+		pitch_motion.set_recover(gestures.clips[&"pitch_recover"])
 	swing_motion = SwingMotion.new(swing_clip) if swing_clip != null else null
 	if swing_motion != null:
 		swing_motion.high = swing_high
@@ -516,6 +527,8 @@ func step(delta: float) -> void:
 	banner_time = maxf(banner_time - delta, 0.0)
 	if _pitch_clock >= 0.0:
 		_pitch_clock += delta
+	if _after_at >= 0.0:
+		_after_at += delta
 	if _swing_clock >= 0.0:
 		_swing_clock += delta
 	if swing_motion != null:
@@ -560,6 +573,8 @@ func step(delta: float) -> void:
 		State.RESULT:
 			var hold := 2.6 if duel.result == PitchDuel.Result.HOME_RUN else 1.5
 			hold = maxf(hold, result_hold())
+			if result_already_shown():
+				hold = result_hold()
 			_result_tick(delta)
 			if state_time >= hold:
 				var t := FrameProbe.now()
@@ -570,6 +585,12 @@ func step(delta: float) -> void:
 ## How long the result stays (a game's walk to first is longer: MatchScene).
 func result_hold() -> float:
 	return 0.0
+
+
+## Whether the result has been shown already, by its play's own picture (MatchScene): then it
+## goes straight on to what comes next.
+func result_already_shown() -> bool:
+	return false
 
 
 ## Each frame of the result (a game shows the batter's walk to first: MatchScene).
@@ -698,6 +719,7 @@ func _new_duel() -> void:
 	if human_pitches():
 		Difficulty.for_pitcher(settings, level)
 	duel = PitchDuel.new(cfg, field_model, settings, _rng.fork(100 + _pitch_count))
+	_carry_way_back()
 	_pitch_clock = -1.0
 	_swing_clock = -1.0
 	_load_started = false
@@ -709,6 +731,14 @@ func _new_duel() -> void:
 ## spread round the average (AiPitcher.EFFORT_LOW..EFFORT_HIGH).
 static func effort_for(power: float) -> float:
 	return lerpf(0.94, 1.02, clampf(power, 0.0, 1.0))
+
+
+## Keeps the pitcher's way back going into the pitch being set up, if he is still on it.
+func _carry_way_back() -> void:
+	_after_at = -1.0
+	if pitch_motion != null and not _pitcher_in_play and _pitch_clock > 0.0 and _pitch_clock < pitch_motion.length():
+		_after_at = _pitch_clock + pitch_motion.offset
+	_pitcher_in_play = false
 
 
 func _begin_windup() -> void:
@@ -1063,7 +1093,16 @@ func _pose_players() -> void:
 	pitcher.frame_time = _frame_time
 	batter.frame_time = _frame_time
 	if pitch_motion != null:
-		pose_delivery(pitcher, _pitch_clock)
+		# Still on his way back from the last pitch: on with it until he is set or the next pitch
+		# is begun, then into his set from where he is.
+		var back := _after_at >= 0.0 and _pitch_clock < 0.0 and state == State.PRE_PITCH and _after_at < pitch_motion.done_at()
+		if back:
+			pitcher.apply_joints(pitch_motion.frame_at(_after_at), pitch_motion.clip)
+		else:
+			if _after_at >= 0.0:
+				_after_at = -1.0
+				pitcher.ease_from_shown(0.25)
+			pose_delivery(pitcher, _pitch_clock)
 	else:
 		pitcher.apply(PuppetClips.pitch(maxf(_pitch_clock, 0.0)))
 	if swing_motion != null:

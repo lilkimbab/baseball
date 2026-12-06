@@ -1,5 +1,7 @@
 {
   "format": 1,
   "note": "How forms are given out. The forms themselves come from the local content pack (content-local/forms/, ./dev mocap forms) because they are made from non-commercial motion capture. arm_slot_shares: the share of fictional pitchers given each arm slot, by the arm's angle at release (tools/mocap/forms.py): overhand 52 degrees and up, three-quarter 33-52, sidearm (with low three-quarter) under 33. A professional arm is about 45 degrees on average (Statcast arm angle, 2024), most of them 35-55; 2026-11-22: 20/65/15 (it was 25/60/15 with the three-quarter class running down to 30 degrees, and most pitchers looked sidearm).",
-  "arm_slot_shares": {"overhand": 0.20, "three_quarter": 0.65, "sidearm": 0.15}
+  "arm_slot_shares": {"overhand": 0.20, "three_quarter": 0.65, "sidearm": 0.15},
+  "swing_not_dealt_note": "Batting forms not given out by the pick (a player's own entry may still name one); a batter the pick gave one has the next of his side's forms instead, everyone else keeps his. 2026-12-06, the user of a left-handed batter: '이거 타격 모션이 이상하지 않아?': b12's load has the knees almost together with the feet wide apart (0.29 m against 0.78 m in the recording), b02 crouches deep with the bat upright and the chest open.",
+  "swing_not_dealt": ["b02", "b12"]
 }

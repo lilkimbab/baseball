@@ -152,6 +152,24 @@ func test_the_swing_reaches_contact_exactly_when_asked() -> void:
 		assert_eq(motion.phase, SwingMotion.Phase.FINISH)
 
 
+func test_a_new_man_stands_in_his_stance_at_once() -> void:
+	# A swing stopped in its finish (its way back not played out while the play's camera was
+	# away) went on in the next man of the same form under his card (match_shots --hr-finish,
+	# 2026-12-06): stand() puts him in the stance outright.
+	var motion := SwingMotion.new(SyntheticMotion.swing_clip())
+	var stance := motion.frame()
+	motion.begin_load()
+	_advance(motion, 1.0)
+	motion.begin_swing(0.13)
+	_advance(motion, 0.3)
+	assert_eq(motion.phase, SwingMotion.Phase.FINISH)
+	motion.stand()
+	assert_eq(motion.phase, SwingMotion.Phase.IDLE)
+	var now := motion.frame()
+	for joint: StringName in [&"BatSweetSpot", &"ThoraxTop", &"LeftFoot"] as Array[StringName]:
+		assert_lt((now[joint] as Vector3).distance_to(stance[joint]), SwingMotion.IDLE_BAT + 0.01, "%s in the stance" % joint)
+
+
 func test_a_swing_without_a_load_still_arrives_on_time() -> void:
 	var motion := SwingMotion.new(SyntheticMotion.swing_clip())
 	motion.begin_swing(0.12)
@@ -233,3 +251,35 @@ func test_a_cycled_gesture_runs_on_without_a_jump() -> void:
 		worst = maxf(worst, now.distance_to(last))
 		last = now
 	assert_lt(worst, 0.03, "no jump where it starts again")
+
+
+func test_a_delivery_with_a_recorded_recovery_comes_back_to_the_set_without_a_jump() -> void:
+	# The way back after the pitch is a recording (GestureMotion pitch_recover: a man's
+	# follow-through, his step back up and the walk to the rubber), joined to the delivery and
+	# carried to where his set has his feet (the user, 2026-12-06: "투수가 공을 던지고 자세가
+	# 다시 투구폼으로돌아올때 뭔가 불안전해").
+	var frames: Array[Dictionary] = []
+	for i: int in 180:
+		var t := i / 60.0
+		var pose := JointClip.blend(SyntheticMotion.release(), SyntheticMotion.standing(), smoothstep(0.3, 2.2, t))
+		# (Off to one side as he walks back: his own place, not the set's.)
+		for joint: StringName in pose:
+			pose[joint] += Vector3(0.3 * smoothstep(0.8, 2.5, t), 0.0, 0.0)
+		frames.append(pose)
+	var recover := JointClip.from_frames(frames, 60.0, {&"release": 0.1})
+	recover.kind = &"gesture"
+	var motion := PitchMotion.new(SyntheticMotion.pitch_clip())
+	motion.set_recover(recover)
+	var set_frame := motion.frame(-1.0)
+	var worst := {}
+	var last := motion.frame(0.0)
+	for i: int in roundi((motion.length() + 0.3) * 240.0):
+		var now := motion.frame(i * DT)
+		for joint: StringName in [&"RightHand", &"LeftHand", &"LeftFoot", &"RightFoot", &"ThoraxTop"]:
+			worst[joint] = maxf(float(worst.get(joint, 0.0)), now[joint].distance_to(last[joint]))
+		last = now
+	for joint: StringName in worst:
+		assert_lt(float(worst[joint]), 0.03, "%s moves less than 3 cm in 1/240 s" % joint)
+	var back := motion.frame(motion.length())
+	for joint: StringName in [&"RightHand", &"LeftFoot", &"RightFoot"]:
+		assert_almost_eq(back[joint], set_frame[joint], Vector3.ONE * 0.01, "%s back in the set" % joint)

@@ -33,6 +33,8 @@ var _pitches := 0
 var _want := 3
 var _swung := false
 var _last_state := -1
+var _lead_clock := 0.0
+var _lead_n := 0
 
 
 func _initialize() -> void:
@@ -73,14 +75,30 @@ func _process(delta: float) -> bool:
 		# --mine: only the person's own batter's walk (the view from behind the plate).
 		if on and _args.has("mine") and _scene.game.batting() != _scene.human_team and _shots == 0:
 			on = false
+		# --lead: the fourth ball itself too, every tenth of a second from its release, to see
+		# how soon the walk follows it (the user, 2026-12-06: "볼넷으로 걸어나가는 컷씬도 한박자
+		# 늦게 나오네").
+		var fourth: bool = _args.has("lead") and _shots == 0 and _scene.game.balls == 3 and _scene.human_bats() \
+			and (_scene.state == DuelScene.State.LIVE or (_scene.state == DuelScene.State.RESULT and _scene._trot == ""))
+		if fourth:
+			Engine.time_scale = 1.0
+			_lead_clock += delta
+			if _lead_clock >= 0.1:
+				_lead_clock = 0.0
+				_due.append("lead%02d" % _lead_n)
+				print("scene_probe: lead%02d state %s t %.2f phase %s trot '%s'" % [_lead_n, DuelScene.State.keys()[_scene.state], _scene.state_time,
+					PitchDuel.Phase.keys()[_scene.duel.phase], _scene._trot])
+				_lead_n += 1
+			return false
 		Engine.time_scale = 1.0 if (on or _after >= 0.0) else 4.0
 		if on and _after < 0.0 and _shots == 0 and _args.has("hbp"):
 			_scene._trot = "hbp"
 		if on:
 			_clock += delta
-			if _clock >= 0.25 or _shots == 0:
+			if _clock >= (0.1 if _args.has("lead") else 0.25) or _shots == 0:
 				_clock = 0.0
 				_due.append("%02d" % _shots)
+				print("scene_probe: trot %02d t %.2f trot '%s' showing %s" % [_shots, _scene.state_time, _scene._trot, _scene.trot_showing()])
 				_shots += 1
 		elif _shots > 0:
 			# The dissolve into the next plate appearance.

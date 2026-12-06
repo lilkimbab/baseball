@@ -131,6 +131,17 @@ const BACKUP_SHORT := 6.0
 const BACKUP_DEEPER := 3.0
 ## A ball fielded farther from home than this (m) is in the outfield.
 const BACKUP_FROM := 45.0
+## Only a ball in doubt is run at hard (the user, 2026-12-06: "안정적으로 잡을수 있는건데도 옆에
+## 수비수가 너무 달려와 애매할때 커버와야지" — on every outfield ball the man beside had run to six
+## metres from the catch): one that comes down (or through) on the grass, one the man taking it has
+## to hurry for (more than BACKUP_HURRY of his top speed), or one he and his neighbour are both near
+## (the neighbour within BACKUP_BETWEEN m of the taker's own distance to it). On a routine fly the
+## neighbour drifts BACKUP_DRIFT of the way at BACKUP_JOG m/s, and at most BACKUP_DRIFT_MOST m.
+const BACKUP_HURRY := 0.7
+const BACKUP_BETWEEN := 12.0
+const BACKUP_DRIFT := 0.25
+const BACKUP_DRIFT_MOST := 7.0
+const BACKUP_JOG := 3.0
 
 
 func _back_up() -> void:
@@ -142,6 +153,19 @@ func _back_up() -> void:
 	if at.length() < BACKUP_FROM:
 		return
 	var length := tl.duration
+	# The man taking it: how far he had to go and how hard.
+	var taker: PlayFielder = null
+	for kind: Position.Kind in Position.OUTFIELD:
+		var f: PlayFielder = ctx.fielders.get(kind)
+		if f != null and _fielder_key(f) == tl.fielded_key:
+			taker = f
+	var in_air := tl.fielded_time < _land - 0.01
+	var hurried := true
+	var taker_from := INF
+	if taker != null:
+		taker_from = taker.pos.distance_to(at)
+		var time := tl.fielded_time - m.reaction_for(taker.reach, taker.kind, true)
+		hurried = time <= 0.0 or taker_from / time > BACKUP_HURRY * m.top_speed_for(taker.speed)
 	for kind: Position.Kind in Position.OUTFIELD:
 		var f: PlayFielder = ctx.fielders.get(kind)
 		if f == null or f == _own or _fielder_key(f) == tl.fielded_key:
@@ -150,8 +174,18 @@ func _back_up() -> void:
 		if track.size() != 1 or f.pos.distance_to(at) > BACKUP_WITHIN:
 			continue
 		var stop := at + (f.pos - at).normalized() * BACKUP_SHORT + at.normalized() * BACKUP_DEEPER
-		var when := m.reaction_for(f.reach, f.kind, true) + m.time_to_cover(f.pos.distance_to(stop), m.top_speed_for(f.speed))
-		_fielder_run(f, maxf(when, tl.fielded_time), Vector3(stop.x, stop.y, 0.0))
+		var react := m.reaction_for(f.reach, f.kind, true)
+		var doubt := not in_air or hurried or f.pos.distance_to(at) < taker_from + BACKUP_BETWEEN
+		if not doubt:
+			var drift := minf(f.pos.distance_to(stop) * BACKUP_DRIFT, BACKUP_DRIFT_MOST)
+			var to := f.pos + (stop - f.pos).normalized() * drift
+			# (At a jog all the way: not the run a man going for the ball makes, _first_run.)
+			tl.add(_fielder_key(f), react, Vector3(f.pos.x, f.pos.y, 0.0))
+			tl.add(_fielder_key(f), react + 0.3 + drift / BACKUP_JOG, Vector3(to.x, to.y, 0.0))
+			continue
+		# (And the steps to stop in at the end: _first_run.)
+		var when := react + m.time_to_cover(f.pos.distance_to(stop), m.top_speed_for(f.speed)) + 0.4
+		_fielder_run(f, maxf(when, tl.fielded_time), Vector3(stop.x, stop.y, 0.0), 0.0, true)
 	tl.duration = length
 
 
@@ -638,11 +672,15 @@ func _caught(c: Chance) -> void:
 			r.to = next
 			tagging.append(r)
 		limit = r.to
+	var played := false
 	if not tagging.is_empty():
 		var lead := tagging[0]
 		var b := _ball_at(f, at, c.t, release, lead.to)
 		if _arrive(lead, lead.to) - (b.time + m.tag) > -0.3:
 			_play_on(lead, f, at, c.t, release)
+			played = true
+	if not played:
+		_throw_in(f, at, c.t, release)
 	for r: PlayRunner in tagging:
 		if not r.is_out():
 			r.time = _arrive(r, r.to)
@@ -972,6 +1010,8 @@ func _outfield_play(g: Chance, after_drop: bool) -> void:
 					r.to = next
 			if behind:
 				ahead_base = r.to
+	else:
+		_throw_in(f, at, held, release)
 	_settle_runners()
 	if fumbled:
 		_error(f, true)
@@ -1090,6 +1130,31 @@ func _ball_at(thrower: PlayFielder, from: Vector2, held: float, release: float, 
 	return b
 
 
+## With no play to make, an outfielder who has the ball throws it in to second base, where the
+## man covering it takes it, as they do (the user, 2026-12-06: "수비가 공을 잡고 안 던져 갑자기
+## 서잇어" — after a hit to the outfield, or a fly caught, he stood holding it while the play
+## ran out). For the picture only: no runner is played on. The man taking it stands
+## THROW_IN_OFF_BAG m in front of the bag toward the throw, off it: on it, he stood in the batter
+## or a runner who had stopped there (play_audit overlap, 2026-12-06). The throw leaves from where
+## the outfielder stands as he lets go (from where he had fielded it, 2 m from him once, the ball
+## jumped out of his glove to it).
+const THROW_IN_OFF_BAG := 1.6
+
+
+func _throw_in(f: PlayFielder, at: Vector2, held: float, release: float) -> void:
+	if not Position.OUTFIELD.has(f.kind) or f == _own or _outs >= 3:
+		return
+	var from := at
+	if out.timeline.tracks.has(_fielder_key(f)):
+		var stood := out.timeline.position(_fielder_key(f), release)
+		from = Vector2(stood.x, stood.y)
+	var b := _ball_at(f, from, held, release, 2)
+	if b.by_self or b.receiver == null:
+		return
+	_throw_frames(f, from, release, b, false, THROW_IN_OFF_BAG)
+	_hold(b.receiver, b.time, base_xy(2) + (from - base_xy(2)).normalized() * THROW_IN_OFF_BAG)
+
+
 func _throw_time(thrower: PlayFielder, d: float) -> float:
 	var t := m.throw_time(d, m.throw_speed(thrower.kind, thrower.arm) * ctx.throw_power)
 	if d > m.relay_beyond:
@@ -1152,7 +1217,9 @@ static func _fielder_key(f: PlayFielder) -> String:
 const FIELD_IN_FRONT := 0.45
 
 
-func _fielder_run(f: PlayFielder, at_time: float, where: Vector3, in_front: float = 0.0) -> void:
+## `stop`: he stops where he is going (a bag he covers, a spot behind the play), not a ball he
+## takes on the run.
+func _fielder_run(f: PlayFielder, at_time: float, where: Vector3, in_front: float = 0.0, stop: bool = false) -> void:
 	var key := _fielder_key(f)
 	var track := out.timeline.tracks[key]
 	var to := Vector3(where.x, where.y, 0.0)
@@ -1165,8 +1232,7 @@ func _fielder_run(f: PlayFielder, at_time: float, where: Vector3, in_front: floa
 		var on := going.normalized() if going.length() > 0.01 else (-came.normalized() if came.length() > 0.6 else Vector2(where.x, where.y).normalized())
 		to += Vector3(on.x, on.y, 0.0) * in_front
 	if track.size() == 1 and f != _own:
-		out.timeline.add(key, minf(m.reaction_for(f.reach, f.kind), at_time), Vector3(f.pos.x, f.pos.y, 0.0))
-		out.timeline.add(key, at_time, to)
+		_first_run(key, f, at_time, to, stop)
 		return
 	var last := track[track.size() - 1]
 	var d := Vector2(where.x - last.y, where.y - last.z).length()
@@ -1179,6 +1245,102 @@ func _fielder_run(f: PlayFielder, at_time: float, where: Vector3, in_front: floa
 		out.timeline.duration = length
 	else:
 		out.timeline.add(key, at_time, to)
+
+
+## A fielder runs to the ball as a fielder does, not at the one pace that gets him there as it
+## comes (an outfielder went after a routine fly at 5 m/s from his first step to the catch, a
+## jog played fast: the user, 2026-12-06, "수비하러 달려가는 선수 모션도 이상해 ... 뭔가
+## 어기적어기적 가고 있잖아"). With time to spare: off at RUN_SHARE of his top speed (or all of it
+## when that is too slow), gathering speed as a runner does and slowing over the last SLOW_OVER
+## metres, there with time to wait for it. Without: gathering speed all the way, to take it on
+## the run. A man with only a few steps to take goes at the pace the play gives him.
+const RUN_SHARE := 0.85
+const SLOW_OVER := 2.5
+const RUN_FROM := 4.0
+const RUN_STEP := 0.1
+
+
+func _first_run(key: String, f: PlayFielder, at_time: float, to: Vector3, stop: bool) -> void:
+	var react := minf(m.reaction_for(f.reach, f.kind), at_time)
+	var start := Vector3(f.pos.x, f.pos.y, 0.0)
+	out.timeline.add(key, react, start)
+	var d := Vector2(to.x - start.x, to.y - start.y).length()
+	var span := at_time - react
+	if d < RUN_FROM or span <= RUN_STEP:
+		out.timeline.add(key, at_time, to)
+		return
+	var top_speed := m.top_speed_for(f.speed)
+	for share: float in [RUN_SHARE, 1.0]:
+		if _run_and_stop(key, react, start, to, top_speed * share, span - RUN_STEP):
+			out.timeline.add(key, at_time, to)
+			return
+	if stop:
+		# To a bag or a spot with no time to spare: as fast as it takes and slowing into it
+		# (at one pace all the way he jogged to the bag at the throw's pace, then stood).
+		var lo := top_speed
+		var hi := top_speed * 1.15
+		for i: int in 20:
+			var mid := (lo + hi) * 0.5
+			if _run_and_stop_time(d, mid) > span:
+				lo = mid
+			else:
+				hi = mid
+		if _run_and_stop(key, react, start, to, hi, span):
+			out.timeline.add(key, at_time, to)
+			return
+	# On the run: the top speed that, gathered as a runner does, has him there as it comes.
+	var lo2 := 0.5
+	var hi2 := maxf(top_speed * 1.5, d / span * 2.0)
+	for i: int in 24:
+		var mid := (lo2 + hi2) * 0.5
+		if m.distance_after(span, mid) < d:
+			lo2 = mid
+		else:
+			hi2 = mid
+	var t := RUN_STEP
+	while t < span - RUN_STEP * 0.5:
+		out.timeline.add(key, react + t, start.lerp(to, clampf(m.distance_after(t, hi2) / d, 0.0, 1.0)))
+		t += RUN_STEP
+	out.timeline.add(key, at_time, to)
+
+
+## When a man covering `base` for a throw arriving at `ball` is shown there: as soon as he can,
+## but no sooner than COVER_EARLY before the ball (sent the moment the ball was hit, at the pace
+## of his earliest arrival, an infielder sprinted to second for a throw that came in four
+## seconds later).
+const COVER_EARLY := 0.5
+
+
+func _cover_by(receiver: PlayFielder, base: int, ball: float) -> float:
+	return minf(maxf(_cover_time(receiver, base), ball - COVER_EARLY), ball)
+
+
+## Seconds to run `d` m at up to `v` m/s gathering speed as a runner does, slowing to a stop
+## over the last SLOW_OVER.
+func _run_and_stop_time(d: float, v: float) -> float:
+	var run := maxf(d - SLOW_OVER, 0.0)
+	var running := m.time_to_cover(run, v)
+	var top := v * (1.0 - exp(-running / m.tau)) if running > 0.0 else 0.0
+	return running + 2.0 * minf(d, SLOW_OVER) / maxf(top, 2.0)
+
+
+## The run of _run_and_stop_time from `start` to `to`, set off at `react`, if it takes no
+## longer than `within` s; false (nothing added) if it does.
+func _run_and_stop(key: String, react: float, start: Vector3, to: Vector3, v: float, within: float) -> bool:
+	var d := Vector2(to.x - start.x, to.y - start.y).length()
+	var run := maxf(d - SLOW_OVER, 0.0)
+	var running := m.time_to_cover(run, v)
+	var top := v * (1.0 - exp(-running / m.tau)) if running > 0.0 else 0.0
+	var slowing := 2.0 * minf(d, SLOW_OVER) / maxf(top, 2.0)
+	if running + slowing > within:
+		return false
+	var t := RUN_STEP
+	while t < running + slowing:
+		var gone := m.distance_after(t, v) if t <= running else run + (top * (t - running) - 0.5 * top / slowing * (t - running) * (t - running))
+		out.timeline.add(key, react + t, start.lerp(to, clampf(gone / d, 0.0, 1.0)))
+		t += RUN_STEP
+	out.timeline.add(key, react + running + slowing, to)
+	return true
 
 
 ## Fielder f stays where he is until `at_time` (a thrower until he lets go).
@@ -1205,6 +1367,15 @@ func _shown_catch(c: Chance) -> Chance:
 	while i > 0 and _ts[i - 1] >= earliest and _ps[i - 1].z <= SHOWN_CATCH_HEIGHT and _ps[i - 1].z >= _ps[i].z \
 			and _time_to(c.f, Vector2(_ps[i - 1].x, _ps[i - 1].y), m.reach_running, true) <= _ts[i - 1] - 0.05:
 		i -= 1
+	# Between two of the path's points, where it comes down past his chest: the ball falls most
+	# of a metre from one to the next, and the catch was shown at his belt, the glove low and his
+	# head down, as often as at his chest (the user, 2026-12-06: the outfielders' fielding).
+	if i > 0 and _ps[i - 1].z > SHOWN_CATCH_HEIGHT and _ps[i].z < SHOWN_CATCH_HEIGHT and _ts[i - 1] >= earliest:
+		var k := (_ps[i - 1].z - SHOWN_CATCH_HEIGHT) / (_ps[i - 1].z - _ps[i].z)
+		var at_t := lerpf(_ts[i - 1], _ts[i], k)
+		var at := ctx.path.position_at(at_t)
+		if _time_to(c.f, Vector2(at.x, at.y), m.reach_running, true) <= at_t - 0.05:
+			return Chance.make(c.f, at_t, at, c.slack - (c.t - at_t))
 	return Chance.make(c.f, _ts[i], _ps[i], c.slack - (c.t - _ts[i]))
 
 
@@ -1247,9 +1418,11 @@ func _ball_frames(until: float) -> void:
 	out.timeline.add("ball", until, ctx.path.position_at(until))
 
 
-func _throw_frames(thrower: PlayFielder, from: Vector2, release: float, b: BallAt, tag_play: bool = false) -> void:
+func _throw_frames(thrower: PlayFielder, from: Vector2, release: float, b: BallAt, tag_play: bool = false, off_bag: float = 0.0) -> void:
 	var start := Vector3(from.x, from.y, 1.5)
 	var target := _receiving_spot(b.base, tag_play and not b.by_self)
+	if off_bag > 0.0 and from.distance_to(target) > off_bag * 2.0:
+		target += (from - target).normalized() * off_bag
 	if b.by_self:
 		out.timeline.add("ball", b.time, Vector3(target.x, target.y, 1.0))
 		_fielder_run(thrower, b.time, Vector3(target.x, target.y, 0.0))
@@ -1268,7 +1441,7 @@ func _throw_frames(thrower: PlayFielder, from: Vector2, release: float, b: BallA
 	out.timeline.add("ball", shown_release, start)
 	out.timeline.add("ball", b.time, catch_at)
 	out.timeline.add_throw(shown_release, start, b.time, catch_at)
-	_fielder_run(b.receiver, minf(_cover_time(b.receiver, b.base), b.time), Vector3(target.x, target.y, 0.0))
+	_fielder_run(b.receiver, _cover_by(b.receiver, b.base, b.time), Vector3(target.x, target.y, 0.0), 0.0, true)
 
 
 ## How far in front of the bag (m, toward the thrower) a throw is caught: at first base the
@@ -1305,7 +1478,7 @@ func _bobble(f: PlayFielder, held: float, at: Vector2, release: float, roll: flo
 	_fielder_waits(f, held + 0.2)
 	# Standing over it to pick it up, on the side he came from.
 	var stand := spot - way * 0.45
-	_fielder_run(f, pick, Vector3(stand.x, stand.y, 0.0))
+	_fielder_run(f, pick, Vector3(stand.x, stand.y, 0.0), 0.0, true)
 	out.timeline.add_pickup(key, pick, Vector3(spot.x, spot.y, 0.04))
 	_hold(f, pick, stand)
 	_picked_up = pick
@@ -1340,13 +1513,13 @@ func _wild_throw_frames(thrower: PlayFielder, from: Vector2, b: BallAt) -> void:
 	out.timeline.add("ball", rest_t, Vector3(rest.x, rest.y, 0.04))
 	# The man at the bag reaches for it as it goes by, then turns and runs it down.
 	var receiver := b.receiver
-	_fielder_run(receiver, minf(_cover_time(receiver, b.base), b.time), Vector3(target.x, target.y, 0.0))
+	_fielder_run(receiver, _cover_by(receiver, b.base, b.time), Vector3(target.x, target.y, 0.0), 0.0, true)
 	out.timeline.add_miss(_fielder_key(receiver), b.time, Vector3(by.x, by.y, 1.8))
 	var key := _fielder_key(receiver)
 	_fielder_waits(receiver, b.time + 0.35)
 	var stand := rest - (rest - target).normalized() * 0.45
 	var got := maxf(rest_t + 0.2, b.time + 0.35 + target.distance_to(stand) / m.top_speed_for(receiver.speed))
-	_fielder_run(receiver, got, Vector3(stand.x, stand.y, 0.0))
+	_fielder_run(receiver, got, Vector3(stand.x, stand.y, 0.0), 0.0, true)
 	got = maxf(got, out.timeline.tracks[key][out.timeline.tracks[key].size() - 1].x)
 	out.timeline.add("ball", got, Vector3(rest.x, rest.y, 0.04))
 	out.timeline.add_pickup(key, got, Vector3(rest.x, rest.y, 0.04))

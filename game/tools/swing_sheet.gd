@@ -5,7 +5,10 @@ extends SceneTree
 ## batting camera (behind the plate) and from the side; a line per shot with how far each hand
 ## is off the bat's handle and how deep the bat is in him.
 ##
-##   ./dev tool-win swing_sheet -- --out build/swings/s [--forms b01,b02] [--view bat|side|both]
+##   ./dev tool-win swing_sheet -- --out build/swings/s [--forms b01,b02] [--view bat|side|both] [--lefty]
+##
+## --lefty: as a left-handed batter, the mirror image in the other box, as the game shows him
+## (the user, 2026-12-06: a left-handed batter's stance "이상하지 않아?").
 
 const SHOTS := [["stance", 0.5], ["load", 1.05], ["swing", 1.17], ["contact", 1.25], ["follow", 1.42], ["finish", 1.75], ["back1", 2.35], ["back2", 2.7], ["set", 3.6]]
 const DT := 1.0 / 60.0
@@ -19,6 +22,7 @@ var _queue: Array = []
 var _frames := 0
 var _wait := 0
 var _pending := ""
+var _lefty := false
 
 
 func _initialize() -> void:
@@ -26,6 +30,7 @@ func _initialize() -> void:
 	_prefix = str(args.get("out", _prefix))
 	var only := str(args.get("forms", ""))
 	var view := str(args.get("view", "both"))
+	_lefty = args.has("lefty")
 	if view != "both":
 		_views = PackedStringArray([view])
 	var dir := MotionLibrary.pack_root().path_join("animations/swing")
@@ -104,6 +109,10 @@ func _plan(form: String) -> void:
 
 func _show(shot: Dictionary) -> void:
 	var batter := _scene.batter
+	if _lefty:
+		batter.scale.x = -1.0
+		batter.position = Field.to_world(Vector3(1.05, 0.25, 0.0))
+		batter.rotation.y = PI / 2.0
 	batter.reset_motion()
 	batter.frame_time = DT
 	var frame: Dictionary[StringName, Vector3] = shot["frame"]
@@ -124,6 +133,12 @@ func _show(shot: Dictionary) -> void:
 	var shown := batter.bat_dir.normalized()
 	print("swing_sheet: %s %s %-7s hands off the handle %.0f / %.0f cm  bat turned %.0f deg from the recording (up %.2f -> %.2f)" % [shot["form"], shot["view"], shot["name"], off.x * 100.0, off.y * 100.0,
 		rad_to_deg(rec.angle_to(shown)) if rec.length() > 0.1 and shown.length() > 0.1 else -1.0, rec.y, shown.y])
+	# The knees against the hips and feet, shown and recorded (m apart, across the ground): a
+	# knock-kneed stance (the user, 2026-12-06).
+	var flat := func(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+	var j := batter.joints
+	print("swing_sheet:   apart (hips knees feet) shown %.2f %.2f %.2f  recorded %.2f %.2f %.2f" % [flat.call(j[&"LeftUpperLeg"], j[&"RightUpperLeg"]), flat.call(j[&"LeftLowerLeg"], j[&"RightLowerLeg"]), flat.call(j[&"LeftFoot"], j[&"RightFoot"]),
+		flat.call(frame[&"LeftUpperLeg"], frame[&"RightUpperLeg"]), flat.call(frame[&"LeftLowerLeg"], frame[&"RightLowerLeg"]), flat.call(frame[&"LeftFoot"], frame[&"RightFoot"])])
 
 
 ## Each hand's distance (m) from the line of the handle (the bat's first 0.3 m from the knob).

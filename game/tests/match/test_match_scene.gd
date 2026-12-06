@@ -840,3 +840,37 @@ func test_a_pitching_change_brings_the_reliever_in_from_the_bullpen() -> void:
 	assert_true(scene.pitcher.visible)
 	assert_eq(fs.kind, &"")
 	assert_eq(scene._rush[0].scale.x, 1.0, "the figures put back as the other scenes have them")
+
+
+func test_a_replay_ending_as_the_next_man_comes_up_leaves_him_in_the_box() -> void:
+	# The replay's putting back was left to the picture's next frame: when the duel's step had
+	# begun the next man's turn first, it emptied the box after him, and he was gone for his whole
+	# first pitch, the aiming bat hanging over the plate under his card (match_shots --hr-finish,
+	# 2026-12-06).
+	var scene := _start(7)
+	scene._replay_shown = true
+	scene._bat_before_replay = true
+	scene.batter.show_bat = false
+	scene._new_duel()
+	scene.refresh(DT)
+	assert_true(scene.batter.visible, "the new man is in the box")
+	assert_false(scene._box_empty)
+	assert_true(scene.batter.show_bat, "with his bat")
+	assert_false(scene._replay_shown, "the replay put back once")
+
+
+func test_the_replay_s_last_picture_holds_till_the_next_man_is_up() -> void:
+	# Put back as the replay ended, under its camera, the pitcher swung round to the plate in a
+	# frame before the cut to the next man (play_audit pitcher away, 2026-12-06).
+	var scene := _start(8)
+	scene.state = DuelScene.State.RESULT
+	scene._play_shown = true
+	scene._replay_shown = true
+	scene.pitcher.rotation.y = 0.7
+	scene.refresh(DT)
+	assert_almost_eq(scene.pitcher.rotation.y, 0.7, 1e-6, "the replay's picture held")
+	assert_true(scene._replay_shown, "not yet put back")
+	scene._new_duel()
+	assert_false(scene._replay_shown)
+	assert_almost_eq(scene.pitcher.rotation.y, PI, 1e-6, "on the rubber facing the plate for the next pitch")
+	assert_true(scene.batter.visible)

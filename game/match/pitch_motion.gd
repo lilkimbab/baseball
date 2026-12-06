@@ -93,15 +93,30 @@ func _lift_start(peak: float) -> float:
 
 ## Seconds after the start of the delivery at which the pitcher is back in the set position.
 func length() -> float:
-	return clip.duration - offset + TAIL + HOLD + RECOVER
+	return done_at() - offset
+
+
+## The same, in the recording's own time (frame_at).
+func done_at() -> float:
+	if recover != null:
+		return clip.duration + (recover.duration - _rec_from) / RECOVER_RATE + RECOVER_SETTLE
+	return clip.duration + TAIL + HOLD + RECOVER
 
 
 ## Joint positions `clock` seconds after the delivery started. Zero or less is the set
 ## position the pitcher waits in.
 func frame(clock: float) -> Dictionary[StringName, Vector3]:
-	clock += offset
+	return frame_at(clock + offset)
+
+
+## Joint positions `clock` seconds into the recording (frame() counts from where this delivery
+## starts in it: a pitcher still on his way back when the next pitch is set up keeps his place
+## in the recording, whether that one is from the windup or the stretch).
+func frame_at(clock: float) -> Dictionary[StringName, Vector3]:
 	if clock <= offset:
 		return set_hands(clip.sample(offset), 1.0)
+	if recover != null and clock > clip.duration - RECOVER_JOIN:
+		return _recovering(clock)
 	var slow_from := clip.duration - TAIL
 	if clock <= slow_from:
 		return set_hands(clip.sample(clock), _set_hands_weight(clock))
@@ -112,6 +127,132 @@ func frame(clock: float) -> Dictionary[StringName, Vector3]:
 	if back <= 0.0:
 		return finish
 	return walk_back(finish, set_hands(clip.sample(offset), 1.0), minf(back, 1.0))
+
+
+## After the delivery, recorded (GestureMotion pitch_recover, CMU 124_02's first pitch: the
+## back foot coming round and down, the steps back to the rubber; tools/mocap/fix_gestures.py)
+## when the pack has it. The delivery recordings stop in the follow-through; he had been held
+## there, frozen with his back leg in the air, for 0.6 s and then drawn straight across to his
+## set, the leg sweeping through the air (the user, 2026-12-06: "투수가 공을 던지고 자세가 다시
+## 투구폼으로 돌아올때 뭔가 불안전해"). The recovery is joined to the delivery over its last
+## RECOVER_JOIN s at the same time after the release, played at RECOVER_RATE (the recorded
+## pitcher walks back slowly), and settles into the set over RECOVER_SETTLE. Each foot is carried
+## from where this delivery leaves it to where its set has it as the recording moves that foot,
+## so a foot that is down stays down; the trunk and arms go with the middle of the two, and
+## every foot is kept on the slope of the mound (the recording was made on a flat floor).
+var recover: JointClip
+const RECOVER_RATE := 1.2
+const RECOVER_JOIN := 0.2
+const RECOVER_SETTLE := 0.35
+var _rec_from := 0.0
+var _rec_scale := 1.0
+var _rec_floor := 0.0
+var _rec_start: Dictionary[String, Vector3] = {}
+var _rec_end: Dictionary[StringName, Vector3] = {}
+var _rec_path: Dictionary[String, PackedFloat32Array] = {}
+const PATH_STEP := 1.0 / 60.0
+
+
+func set_recover(source: JointClip) -> void:
+	recover = source
+	if source == null:
+		return
+	_rec_scale = clip.leg_length / maxf(source.leg_length, 0.1)
+	_rec_from = clampf(source.event(&"release") + clip.duration - _full_release, RECOVER_JOIN * RECOVER_RATE, source.duration)
+	# The recording's floor: the lowest its feet come.
+	_rec_floor = INF
+	var u := 0.0
+	while u <= source.duration:
+		var f := source.sample(u)
+		_rec_floor = minf(_rec_floor, minf(f[&"LeftFoot"].y, f[&"RightFoot"].y) * _rec_scale)
+		u += PATH_STEP
+	# How far each foot has gone (over the ground) from the join, to carry it by.
+	for side: String in JointClip.SIDES:
+		var foot := StringName(side + "Foot")
+		var path := PackedFloat32Array([0.0])
+		var last := source.sample(_rec_from)[foot]
+		u = _rec_from + PATH_STEP
+		while u <= source.duration + PATH_STEP * 0.5:
+			var at := source.sample(minf(u, source.duration))[foot]
+			path.append(path[-1] + Vector2(at.x - last.x, at.z - last.z).length())
+			last = at
+			u += PATH_STEP
+		_rec_path[side] = path
+	var finish := clip.sample(clip.duration)
+	var joined := _recorded(_rec_from)
+	for side: String in JointClip.SIDES:
+		var foot := StringName(side + "Foot")
+		_rec_start[side] = finish[foot] - joined[foot]
+	_rec_end = _recorded(source.duration)
+
+
+## The recovery's frame `u` s into its recording, at this pitcher's size, standing on the floor
+## of the recording (y from the floor, as this delivery's feet are).
+func _recorded(u: float) -> Dictionary[StringName, Vector3]:
+	var f := recover.sample(u)
+	var out: Dictionary[StringName, Vector3] = {}
+	for joint: StringName in f:
+		if joint == &"Root":
+			continue
+		var p: Vector3 = f[joint] * _rec_scale
+		out[joint] = Vector3(p.x, p.y - _rec_floor, p.z)
+	# (The deliveries turn the chest by a point on its right; the recovery has the shoulders.)
+	if out.has(&"ThoraxTop") and not out.has(&"ThoraxRight"):
+		out[&"ThoraxRight"] = out[&"ThoraxTop"] + (out[&"RightUpperArm"] - out[&"LeftUpperArm"]) * 0.5
+	return out
+
+
+## How much of its way back (0 to 1) a foot has gone `u` s into the recovery.
+func _went(side: String, u: float) -> float:
+	var path: PackedFloat32Array = _rec_path[side]
+	if path.size() < 2 or path[-1] < 0.05:
+		return clampf((u - _rec_from) / maxf(recover.duration - _rec_from, 0.01), 0.0, 1.0)
+	var k := clampf((u - _rec_from) / PATH_STEP, 0.0, float(path.size() - 1))
+	var i := mini(int(k), path.size() - 2)
+	return lerpf(path[i], path[i + 1], k - float(i)) / path[-1]
+
+
+func _recovering(at: float) -> Dictionary[StringName, Vector3]:
+	var set_frame := set_hands(clip.sample(offset), 1.0)
+	var u := _rec_from + (at - clip.duration) * RECOVER_RATE
+	var now := _carried(clampf(u, 0.0, recover.duration), set_frame)
+	if at < clip.duration:
+		return JointClip.blend(clip.sample(at), now, smoothstep(clip.duration - RECOVER_JOIN, clip.duration, at))
+	var past := (u - recover.duration) / RECOVER_RATE
+	if past <= 0.0:
+		return now
+	return JointClip.blend(now, set_frame, smoothstep(0.0, RECOVER_SETTLE, past))
+
+
+## The recovery at `u`, each foot carried from the delivery's end toward the set by how far the
+## recording has taken it, the rest with the middle of the feet; every joint raised by the
+## mound's height under it (the line from the stride foot's landing up to the rubber).
+func _carried(u: float, set_frame: Dictionary[StringName, Vector3]) -> Dictionary[StringName, Vector3]:
+	var f := _recorded(u)
+	var finish := clip.sample(clip.duration)
+	var landing: Vector3 = finish[&"LeftFoot"]
+	var rubber := minf(set_frame[&"LeftFoot"].y, set_frame[&"RightFoot"].y)
+	var by: Dictionary[String, Vector3] = {}
+	for side: String in JointClip.SIDES:
+		var foot := StringName(side + "Foot")
+		var to_set: Vector3 = set_frame[foot] - _rec_end[foot]
+		by[side] = _rec_start[side].lerp(to_set, _went(side, u))
+		by[side].y = 0.0
+	var middle := (by["Left"] + by["Right"]) * 0.5
+	var out: Dictionary[StringName, Vector3] = {}
+	for joint: StringName in f:
+		var move := middle
+		for side: String in JointClip.SIDES:
+			if joint == StringName(side + "Foot"):
+				move = by[side]
+			elif joint == StringName(side + "LowerLeg"):
+				move = (by[side] + middle) * 0.5
+		var p: Vector3 = f[joint] + move
+		# The mound under him: the rubber's height at the rubber, the landing's where he landed.
+		var down := clampf(p.z / minf(landing.z, -0.1), 0.0, 1.0)
+		p.y += lerpf(rubber, landing.y, down)
+		out[joint] = p
+	return out
 
 
 ## The set: the hands together in front of him at the belt, the glove over the ball (the user,

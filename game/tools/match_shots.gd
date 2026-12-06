@@ -46,6 +46,7 @@ const BURST: Array[float] = [-0.3, -0.15, 0.0, 0.15, 0.3]
 var _burst := false
 var _throw_down := false
 var _game_cam := false
+var _wild := false
 var _review := false
 var _review_clock := 0.0
 var _review_n := 0
@@ -151,7 +152,10 @@ func _initialize() -> void:
 	# --throw-down: every runner steals; the catcher photographed from in front (from the mound)
 	# and from the first-base side through his throw (MatchScene._throw_down).
 	_throw_down = args.has("throw-down")
-	_game_cam = args.has("game-cam")
+	_game_cam = args.has("game-cam") or args.has("wild")
+	# --wild: every pitch gets by the catcher (PhysicalResolver.always_wild), filmed as --game-cam
+	# from the first (the user, 2026-12-06: "아예 잘못 던지면 공이 빠져야하는데 포수가 잡고있네").
+	_wild = args.has("wild")
 	# (--frames n: how many of the game camera's frames, every third, from the first steal.)
 	if args.has("frames"):
 		GAME_CAM_FRAMES = int(str(args["frames"]))
@@ -168,7 +172,7 @@ func _initialize() -> void:
 	_review = args.has("review")
 	if _review:
 		_highlight = true
-	# --want dp|error|dive|fly|run|tag (with --review): only plays of that kind, the rest hurried by.
+	# --want dp|error|dive|fly|double|run|tag|pitcher (with --review): only plays of that kind, the rest hurried by.
 	_review_want = str(args.get("want", ""))
 	_chase_cam = args.has("chase-cam")
 	if _review_want == "error":
@@ -285,7 +289,9 @@ func _process(_delta: float) -> bool:
 		return true
 	if _leads_shots:
 		return _lead_shots()
-	if _game_cam and (not MatchScene.throw_over_always or _steals):
+	if _wild:
+		_scene.resolver.always_wild = true
+	elif _game_cam and (not MatchScene.throw_over_always or _steals):
 		_scene.resolver.always_steal = true
 	# --game-cam: from the first steal on, every third frame for GAME_CAM_FRAMES frames as the
 	# game shows it (the cuts in and out of the play included).
@@ -866,10 +872,18 @@ func _highlight_shots() -> bool:
 					_review_match = not pl.timeline.dive_keys.is_empty()
 				"fly":
 					_review_match = pl.result == PaResult.Kind.FLY_OUT or pl.result == PaResult.Kind.DOUBLE or pl.result == PaResult.Kind.TRIPLE
+				"double":
+					# The ball thrown in to second with the batter standing on it (the man taking it
+					# had stood in him: play_audit overlap, 2026-12-06).
+					_review_match = pl.result == PaResult.Kind.DOUBLE
 				"run":
 					_review_match = pl.result in [PaResult.Kind.GROUND_OUT, PaResult.Kind.SINGLE, PaResult.Kind.DOUBLE, PaResult.Kind.TRIPLE, PaResult.Kind.FIELDERS_CHOICE, PaResult.Kind.DOUBLE_PLAY]
 				"dpdive":
 					_review_match = pl.result == PaResult.Kind.DOUBLE_PLAY or not pl.timeline.dive_keys.is_empty()
+				"pitcher":
+					# A ball the pitcher fields (the user, 2026-12-06: "투수 정면으로 날아오는 공 잡아서
+					# 1루 던질때도" the motion was wrong).
+					_review_match = pl.timeline.fielded_key == "F:P"
 				"tag":
 					# A man who takes a throw and tags with it (the ball had jumped out of his glove
 					# at the tag: play_audit 2026-12-06).
@@ -878,6 +892,12 @@ func _highlight_shots() -> bool:
 					_review_match = true
 		var watched := _review_match or _review_want == ""
 		Engine.time_scale = 1.0 if watched and (playing or _scene.state == DuelScene.State.LIVE or _scene.broadcast.current != null) else 8.0
+		# (Every pitch in flight at its own speed: whether its play is one wanted is known only at
+		# contact, and the play's first frame ran eight times as long, a third of an ease in it.)
+		if _scene.state == DuelScene.State.LIVE:
+			Engine.time_scale = 1.0
+		if showing and watched and _review_want == "pitcher" and _scene._play_time < 0.6:
+			print("match_shots:   pitcher t %.3f doing %s hips %.3f ease_left %s" % [_scene._play_time, _scene._doing.get(_scene.pitcher, &"-"), _scene.pitcher.shown_hips_height(), str(_scene.pitcher.get("_ease_left"))])
 		# --chase-cam: from beside the man who will take the ball, 8 m off his path (a fly's
 		# chase, as close as a broadcast's cut to him).
 		var chase_key := _scene._play.timeline.fielded_key if showing else ""
@@ -893,6 +913,9 @@ func _highlight_shots() -> bool:
 			if way.length() < 0.05:
 				way = Vector2(-here.x, -here.y)
 			var side := Vector2(-way.y, way.x).normalized() * 8.0
+			# The infield side, so a run along the fence isn't shot from behind it.
+			if Vector2(here.x + side.x, here.y + side.y).length() > Vector2(here.x - side.x, here.y - side.y).length():
+				side = -side
 			if _close == null:
 				_close = Camera3D.new()
 				root.add_child(_close)
@@ -932,7 +955,11 @@ func _highlight_shots() -> bool:
 						print("match_shots:   runner speed %.1f m/s" % (Vector2(b.x - a.x, b.y - a.y).length() / 0.1))
 				var pb: MotionMatcher.Playback = _scene._playbacks.get(fp)
 				if pb != null and MotionMatcher.shared() != null:
-					print("match_shots:   clip %s t %.3f rate %.2f blend %.2f" % [MotionMatcher.shared().clips[pb.clip].source, pb.time, pb.rate, pb.blend])
+					var fkey := "F:%s" % Position.code(near_kind)
+					var tl3 := _scene._play.timeline
+					var fa := tl3.position(fkey, _scene._play_time) if tl3.tracks.has(fkey) else Vector3.ZERO
+					var fb := tl3.position(fkey, _scene._play_time + 0.1) if tl3.tracks.has(fkey) else Vector3.ZERO
+					print("match_shots:   clip %s t %.3f rate %.2f blend %.2f speed %.1f m/s" % [MotionMatcher.shared().clips[pb.clip].source, pb.time, pb.rate, pb.blend, Vector2(fb.x - fa.x, fb.y - fa.y).length() / 0.1])
 				print("match_shots: r%02d_%03d t %.2f pace %.2f hl %s ball %s | %s %.1f m doing %s" % [_review_play, _review_n, _scene._play_time, _scene._pace, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), ball_now, Position.code(near_kind), near_d, _scene._doing.get(fp, &"-")])
 				_review_n += 1
 		elif _review_was and watched:
@@ -1038,11 +1065,26 @@ func _hr_finish_shots() -> bool:
 		if b.current != null:
 			if _hr_frames % 3 == 0:
 				_shoot("hr_%04d" % (_hr_frames / 2))
-				print("match_shots: hr f%04d after: %s t %.2f" % [_hr_frames / 2, Broadcast.Kind.keys()[b.current.kind], b.time])
+				print("match_shots: hr f%04d after: %s t %.2f%s" % [_hr_frames / 2, Broadcast.Kind.keys()[b.current.kind], b.time, _bats_shown()])
 			_hr_frames += 1
 			return false
 		return _due.is_empty() and _scene.state == DuelScene.State.PRE_PITCH
 	return false
+
+
+## The bats in the picture: whose, and where (field m). (A bat hung in the air over the plate
+## in the next batter's close-up after a home run, 2026-12-06.)
+func _bats_shown() -> String:
+	var out := ""
+	for m: Node in _scene.find_children("*", "MeshInstance3D", true, false):
+		var mesh := m as MeshInstance3D
+		if mesh.mesh != _scene._dropped_bat.mesh or not mesh.is_visible_in_tree():
+			continue
+		var whose := mesh.get_parent()
+		while whose != null and not whose is Puppet and whose != _scene:
+			whose = whose.get_parent()
+		out += "  bat %s %s" % [String(whose.name) if whose != null else "?", Field.to_field(mesh.global_position)]
+	return out
 
 
 func _steal_key_shots() -> bool:

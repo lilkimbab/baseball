@@ -339,6 +339,8 @@ var _steal_clock_at := -1.0
 ## A steal, a pickoff or a loose ball has just been shown: the ball is not drawn till the next
 ## pitch.
 var _after_running := false
+## The pitch's result was a play shown to its end (_end_play): no hold after it.
+var _play_shown := false
 ## Each puppet's motion-matched running, and when it was last used.
 var _playbacks: Dictionary[Puppet, MotionMatcher.Playback] = {}
 var _playback_used: Dictionary[Puppet, float] = {}
@@ -704,9 +706,15 @@ func aim_marks_visible() -> bool:
 	return plate_marks_visible() and (broadcast == null or broadcast.current == null or broadcast.camera().is_empty())
 
 
-## The walk to first is on the screen (its own camera).
+## The walk to first is on the screen (its own camera: after _trot_cut_at in the pitch's).
 func trot_showing() -> bool:
-	return state == State.RESULT and _trot != "" and _trot_begun
+	return state == State.RESULT and _trot != "" and _trot_begun and state_time >= _trot_cut_at()
+
+
+## When the walk's own shot comes (s into the scene): TROT_HOLD after he sets off, after his
+## flinch if the pitch hit him.
+func _trot_cut_at() -> float:
+	return (HURT_STILL if _trot != "walk" else 0.0) + TROT_GO + TROT_HOLD
 
 
 func help_keys() -> String:
@@ -1442,10 +1450,19 @@ func _maybe_hurt(player_id: String, cause: String, chance: float) -> void:
 ## "hbp", "hurt" (hit and hurt: he does not go; a man runs for him), or "".
 var _trot := ""
 ## The scene's length (s); a hit batter flinches for HURT_STILL first.
-const TROT_TIME := 2.7
+const TROT_TIME := 3.1
 const HURT_STILL := 0.9
-## He stands up out of his stance and lets the bat go (s into the scene), then jogs (m/s).
-const TROT_LET_GO := 0.3
+## The scene opens in the pitch's own picture, as a broadcast's does: the ball into the mitt
+## (or into him, and his flinch), the batter letting his bat go and setting off, and only then
+## the cut to the walk's own shot, this long (s) after he sets off, him already on his way in
+## it (_trot_cut_at: 0.9 s into a walk). (Cut to it as the ball reached the mitt, the picture
+## changed under the pitch — the user, 2026-12-06: "바로가 진짜 바로면 안돼 … 컷씬들이
+## 자연스럽게"; cut to it with him standing in the box half a second, it came a beat late:
+## "한박자 늦게 나오네".)
+const TROT_HOLD := 0.4
+## He stays in his stance watching ball four in, lets the bat go (s into the scene) and goes as
+## he lets it go (s), then jogs (m/s).
+const TROT_LET_GO := 0.4
 const TROT_GO := 0.5
 const TROT_SPEED := 4.4
 ## The bat's fall from his hand to the ground (s).
@@ -1497,6 +1514,10 @@ var _bat_let_go := -1.0
 var _dissolve: TextureRect
 
 
+func result_already_shown() -> bool:
+	return _play_shown
+
+
 func result_hold() -> float:
 	match _trot:
 		"walk", "hurt":
@@ -1525,12 +1546,20 @@ func _pose_trot() -> void:
 		_bat_let_go = -1.0
 		_bat_landed = false
 		_strides.erase(batter)
-		batter.ease_from_shown(0.3)
+		if _trot != "walk":
+			batter.ease_from_shown(0.3)
 	batter.frame_time = _frame_time
 	var hit := _trot != "walk"
+	# On ball four he is left in his stance as the duel poses him, the bat in his hands, until
+	# he lets it go. (Up out of it into a recorded standing pose that has no bat, the bat had
+	# gone from his hands before he let it go.)
+	if not hit and state_time < TROT_LET_GO:
+		return
 	# The bat: let go (a hit batter drops it at once), it falls beside the box.
 	var let_go := 0.1 if hit else TROT_LET_GO
 	if state_time >= let_go and _bat_let_go < 0.0:
+		if not hit:
+			batter.ease_from_shown(0.35)
 		_bat_let_go = state_time
 		batter.show_bat = false
 		_bat_from = batter.global_transform * batter.ball_spot(&"RightHand")
@@ -1786,6 +1815,12 @@ func _new_duel() -> void:
 	if game == null:
 		return
 	_after_running = false
+	_play_shown = false
+	# (A replay over in the step before this, its putting back not yet done by the picture's
+	# frame: done there afterwards, it emptied the box for the new man's whole first pitch, the
+	# aiming bat hanging over the plate under his card — match_shots --hr-finish, 2026-12-06.)
+	if _replay_shown:
+		_replay_over()
 	if _box_empty:
 		_box_empty = false
 		batter.visible = true
@@ -1794,6 +1829,13 @@ func _new_duel() -> void:
 	if _dropped_bat != null:
 		_dropped_bat.visible = false
 	_apply_forms()
+	# A new man up stands in his stance from the first frame (SwingMotion.stand).
+	if game.batter_id() != _stance_for:
+		_stance_for = game.batter_id()
+		if swing_motion != null:
+			swing_motion.stand()
+			batter.reset_motion()
+			batter.ease_stop()
 	_pitch_count += 1
 	if _clear_track:
 		pa_pitches.clear()
@@ -1803,6 +1845,7 @@ func _new_duel() -> void:
 	duel = resolver.new_duel(game)
 	duel.settings.release_point = release_point
 	settings = duel.settings
+	_carry_way_back()
 	_pitch_clock = -1.0
 	_swing_clock = -1.0
 	_load_started = false
@@ -2008,6 +2051,10 @@ func _finish_pitch() -> void:
 			_apply(e)
 	if loose != null and shows_running_plays() and _show_loose_ball(events, loose):
 		return
+	# One that got away with nobody on (no event for it): the catcher after it all the same,
+	# unless the plate appearance is over with it (the walk to first is shown).
+	if loose == null and resolver.last_loose == 2 and shows_running_plays() and _pitch_gets_away(events):
+		return
 	if loose != null and not shows_running_plays():
 		var after := false
 		for e: GameEvent in events:
@@ -2023,6 +2070,25 @@ func _finish_pitch() -> void:
 ## is being watched pitch by pitch; a manager's summary only reports them.
 func shows_running_plays() -> bool:
 	return true
+
+
+## A pitch that got away with nobody on is being shown (_pitch_gets_away).
+var _loose_alone := false
+## Where the picture of it is taken from: up in front of the plate, looking back at the
+## backstop, the catcher going after the ball in it (from the usual camera high behind the
+## plate the ball rolled away under it and the picture was of an empty infield).
+const LOOSE_EYE := Vector3(0.0, 9.0, 3.0)
+
+
+func _loose_camera(delta: float) -> void:
+	var ball := shown_ball(_play_time)
+	var look := Vector3(ball.x * 0.7, minf(ball.y, -1.0), 0.6)
+	var follow := clampf(delta * 6.0, 0.0, 1.0)
+	_follow_target = look if _cut else _follow_target.lerp(look, follow)
+	_cut = false
+	camera.fov = 44.0
+	camera.position = Field.to_world(LOOSE_EYE)
+	camera.look_at(Field.to_world(_follow_target))
 
 
 ## Shows a wild pitch or passed ball: the events from `loose` on wait until it is over.
@@ -2044,6 +2110,31 @@ func _show_loose_ball(events: Array[GameEvent], loose: GameEvent) -> bool:
 			_pending.append(e)
 	prefetch.append_array(forecast_lines(_pending, _last_pitch_result))
 	_runners_at_start = runners
+	_batter_at_start = ""
+	_steal_jump = NAN
+	_enter(State.RESULT)
+	return true
+
+
+## A pitch that got by the catcher with the bases empty: the ball to the backstop and him after
+## it (RunningPlay.loose_ball with nobody to run). False when the plate appearance ended on it.
+func _pitch_gets_away(events: Array[GameEvent]) -> bool:
+	# (Its camera: _loose_camera.)
+	for e: GameEvent in events:
+		if e.kind == GameEvent.Kind.PLATE_APPEARANCE:
+			return false
+	var side := -1.0 if duel.ball.pos.x < 0.0 else 1.0
+	var nobody: Array[String] = ["", "", ""]
+	_play = RunningPlay.loose_ball(nobody, duel.ball.pos, side, resolver.motion)
+	_moves = PlayMoves.read(_play.timeline, _play.calls, false)
+	_running = true
+	_loose_alone = true
+	_running_pitch = false
+	_pickoff_play = false
+	_cut = true
+	_play_time = 0.0
+	_pending.clear()
+	_runners_at_start = nobody
 	_batter_at_start = ""
 	_steal_jump = NAN
 	_enter(State.RESULT)
@@ -2163,12 +2254,18 @@ func _end_play() -> void:
 	_dropped_bat.visible = false
 	_after_running = _running
 	_running = false
+	_loose_alone = false
 	_running_pitch = false
 	_pickoff_play = false
 	_steal_clock_at = -1.0
 	_choice_open = false
 	_charge = -1.0
 	var counted := not _pending.is_empty()
+	# A ball hit (fair or foul) has been shown to its end, the play's camera held on its last
+	# moment (PLAY_TAIL): what comes next comes now. (After it the result had stood another
+	# 1.5 s, 2.6 after a home run's replay, on a wide of the empty plate — game_film 2026-12-06,
+	# the user: "모든 컷씬들의 핵심은 구도와 타이밍이 자연스러워야 해".)
+	_play_shown = _play != null and not _after_running
 	for e: GameEvent in _pending:
 		_apply(e)
 	_pending.clear()
@@ -3182,6 +3279,8 @@ func _place_cast() -> void:
 	# The plate umpire looks over the catcher's shoulder from the slot between catcher and
 	# batter: behind the catcher's left shoulder for a right-handed batter.
 	umpire.position = Field.to_world(Vector3(0.3 if bats_left else -0.3, -2.3, 0.0))
+	# (Facing the field again: a home run's finish walks him off and turns him to watch it.)
+	umpire.rotation.y = 0.0
 	# The batter stands in the box on his side; a left-hander is the mirror image.
 	var side := -1.0 if bats_left else 1.0
 	batter.scale.x = side
@@ -3401,11 +3500,15 @@ func refresh(delta: float) -> void:
 		_crowd_react(delta)
 		_redraw_overlays()
 		return
+	if _replay_shown and state == State.RESULT and _play_shown and (broadcast.current == null or broadcast.camera().is_empty()):
+		# The replay's last picture held for the moment before the next man is up (_new_duel
+		# puts everyone back): put back here, under the replay's camera, the pitcher swung round
+		# to the plate in a frame (play_audit pitcher away, 2026-12-06).
+		_crowd_react(delta)
+		_redraw_overlays()
+		return
 	if _replay_shown:
-		_replay_shown = false
-		_replay_play = null
-		batter.show_bat = _bat_before_replay
-		_place_cast()
+		_replay_over()
 		# The box empty till the next man comes up (the one whose play it was had stood in it
 		# under the next batter's card for the rest of the result).
 		batter.visible = false
@@ -3916,6 +4019,8 @@ func _umpire_signals(t: float) -> void:
 	var everyone: Array[Puppet] = [umpire]
 	everyone.append_array(base_umpires)
 	for u: Puppet in everyone:
+		if u == umpire and _hr_finish_umpire(t):
+			continue
 		var call: Array = calls.get(u, [&"", 0.0])
 		signal_call(u, call[0], call[1])
 
@@ -4023,6 +4128,7 @@ const POS_EASE_SPEED := 1.6
 ## be a jump between two poses in one frame: into a dive, up from a slide, out of a catch.
 var _doing: Dictionary[Puppet, StringName] = {}
 const POSE_EASE := 0.16
+const OFF_THE_DELIVERY_EASE := 0.4
 const SET_AGAIN_EASE := 0.6
 const CATCH_TO_THROW_EASE := 0.0
 
@@ -4047,6 +4153,11 @@ func _ease_change(p: Puppet, doing: StringName) -> void:
 		# (The pitcher from his pickoff throw back into his set: a man finding his feet again.)
 		if doing == &"set_again":
 			ease = SET_AGAIN_EASE
+		# (The pitcher out of his follow-through after a ball hit back at him: in POSE_EASE he
+		# went from one leg, his arm across him, to a fielder's crouch between two frames — the
+		# user, 2026-12-06: "투수 정면으로 날아오는 공 잡아서 1루 던질때도" it looked wrong.)
+		if p == pitcher and was == &"between":
+			ease = OFF_THE_DELIVERY_EASE
 		p.ease_from_shown(ease)
 	elif was != &"" and _frame_time > 0.0 and absf(hips - float(_hips_shown.get(p, hips))) > HIP_JUMP:
 		p.ease_from_shown(POSE_EASE * 0.6)
@@ -4063,6 +4174,8 @@ const HIP_JUMP := 0.14
 
 ## Poses p as the play's timeline has him at t and says what kind of pose it is.
 func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> StringName:
+	if p == pitcher:
+		_pitcher_in_play = true
 	var now := tl.position(key, t)
 	var ahead := tl.position(key, t + 0.1)
 	# On the ground where he is: up on the mound there (on the field's level, a pitcher fielding
@@ -5144,6 +5257,9 @@ func _move_camera_play(delta: float) -> void:
 		if not _hr_finish_camera(delta):
 			_hr_trot_camera(delta)
 		return
+	if _loose_alone:
+		_loose_camera(delta)
+		return
 	# A steal or a pickoff as other games show one (the user, 2026-12-03, after the view cut
 	# about and the tag at second was a speck beyond the plate): the pitch from behind the
 	# pitcher; from the catch high behind the plate, the picture going with the throw to the
@@ -5310,12 +5426,22 @@ var trot_cuts := 0
 ## ahead of him, then the next batter from the on-deck circle — each a hand up to his on the
 ## recording's moment (the left hand's version when they are on his left), standing as they
 ## wait (stand_wait). (He used to jog on behind the plate into the catcher and the umpire.)
-const FINISH_CARRY := 0.4
+## He carries on FINISH_CARRY m past the plate before he turns (m of his way), and the first of
+## them waits there, so the first high five comes face to face off the plate, then the two turn
+## for the dugout. (Turned 0.4 m past it, he went back along the line he came in on to a man
+## waiting beside it: he ran past him to the plate, turned round and came back to him — the
+## user, 2026-12-06: "홈런치고 세레모니도 살짝 이상해".)
+const FINISH_CARRY := 3.0
 const FINISH_TURN := 1.2
 const FINISH_EASE := 0.35
 ## How far to the side of his way (m) and ahead of his high five the men waiting stand.
 const GREET_SIDE := 0.8
 const GREET_AHEAD := 0.45
+## The next batter is at his place this long (s) before his high five (there before the batter
+## comes down the line: 1.2 s before, he walked across in front of him), and the men waiting
+## clap for him (cheer_clap) from GREET_CLAP s before it until they put a hand up.
+const GREET_WAITS := 3.0
+const GREET_CLAP := 2.2
 var _finish := {}
 
 
@@ -5336,15 +5462,22 @@ func _finish_plan() -> Dictionary:
 	var carry := (Vector2.ZERO - Vector2(before.x, before.y)).normalized()
 	var dug := _dugout(game.batting())
 	var toward := Vector2(dug.x, dug.y).normalized()
-	# The turn goes round in front of the plate (the side toward the field), not behind it.
+	# The shorter way round, unless that is a turn of more than a right angle toward the
+	# backstop: then round on the field's side, away from the man he has just met there (back
+	# toward a dugout on the side he came in from, the short way took him behind the plate, half
+	# a metre from the umpire). (Before the long carry it went round in front of the plate
+	# always, and toward a dugout ahead of him that was a loop of three-quarters of a circle.)
 	var turn := wrapf(toward.angle() - carry.angle(), -PI, PI)
-	if carry.rotated(turn * 0.5).y < 0.0:
+	# (How far toward the field the turn's arc takes him goes as (cos a - cos(a + turn)) / turn.)
+	if absf(turn) > deg_to_rad(90.0) and (cos(carry.angle()) - cos(carry.angle() + turn)) / turn < 0.0:
 		turn -= signf(turn) * TAU
-	# They wait on the stands' side of his way: on his left or his right as that falls.
-	var right := Vector2(toward.y, -toward.x)
-	var on_right := right.y < 0.0
 	_finish = {"home": home, "carry": carry, "turn": turn, "toward": toward, "loop": clip.duration - 0.05,
-		"five": clip.event(&"five"), "clip": &"high_five_walk" if on_right else &"high_five_walk_left", "on_right": on_right}
+		"five": clip.event(&"five")}
+	# When he is round the turn and off for the dugout (play seconds).
+	var turned := home
+	while _finish_gone(turned) < FINISH_CARRY + FINISH_TURN and turned < home + 10.0:
+		turned += 0.02
+	_finish["turned"] = turned
 	var greeters: Array = []
 	for i: int in 3:
 		var id := _runners_at_start[i]
@@ -5361,14 +5494,25 @@ func _finish_plan() -> Dictionary:
 		var at := home + k * float(_finish["loop"]) + float(_finish["five"])
 		var walk := _finish_path(at)
 		var ahead: Vector2 = walk[1]
-		var side := Vector2(ahead.y, -ahead.x) * (1.0 if on_right else -1.0)
+		# On the stands' side of his way where they meet: the first beside the line he carries on
+		# past the plate on, the rest along his way back (the other way, so their side is too).
+		var side := Vector2(ahead.y, -ahead.x)
+		g["on_right"] = side.y < 0.0
+		if side.y > 0.0:
+			side = -side
+		g["clip"] = &"high_five_walk" if bool(g["on_right"]) else &"high_five_walk_left"
 		g["spot"] = (walk[0] as Vector2) + ahead * GREET_AHEAD + side * GREET_SIDE
 		g["five"] = at
+		# When the batter is level with him (GREET_AHEAD on from the five).
+		var level := at
+		while _finish_gone(level) < _finish_gone(at) + GREET_AHEAD and level < at + 2.0:
+			level += 0.02
+		g["level"] = level
 		# Facing him as he comes up.
 		g["face"] = ((walk[0] as Vector2) - ahead * 1.0 - (g["spot"] as Vector2)).normalized()
 		# The next batter sets off from his circle in time to be there.
 		if g["key"] == "":
-			g["in"] = at - (g["spot"] as Vector2).distance_to(g["from"]) / GREET_WALK - 1.2
+			g["in"] = at - (g["spot"] as Vector2).distance_to(g["from"]) / GREET_WALK - GREET_WAITS
 	_finish["greeters"] = greeters
 	_finish["end"] = home + greeters.size() * float(_finish["loop"]) + 0.6
 	return _finish
@@ -5392,16 +5536,7 @@ func _arrival(tl: PlayTimeline, key: String, base: int) -> float:
 ## the plate the way he came, easing from his jog, turning toward his dugout over FINISH_TURN m
 ## and on; the distance the recording's own steps cover (its Root), looped.
 func _finish_path(t: float) -> Array:
-	var lib := GestureMotion.shared()
-	var clip: JointClip = lib.clips[&"high_five_walk"]
-	var after := maxf(t - float(_finish["home"]), 0.0)
-	var loop: float = _finish["loop"]
-	var end: Vector3 = clip.sample(loop).get(&"Root", Vector3.ZERO)
-	var whole := Vector2(end.x, end.z).length()
-	var part: Vector3 = clip.sample(fmod(after, loop)).get(&"Root", Vector3.ZERO)
-	var gone := floorf(after / loop) * whole + Vector2(part.x, part.z).length()
-	# The jog he crossed it at, run off over the first moment.
-	gone += 2.5 * FINISH_EASE * (1.0 - exp(-after / FINISH_EASE))
+	var gone := _finish_gone(t)
 	var carry: Vector2 = _finish["carry"]
 	if gone <= FINISH_CARRY:
 		return [carry * gone, carry]
@@ -5419,15 +5554,32 @@ func _finish_path(t: float) -> Array:
 	return [at, ahead]
 
 
+## How far (m) he has gone from the plate at play time t: the walk's recording, and the jog he
+## crossed it at run off over the first moment.
+func _finish_gone(t: float) -> float:
+	var lib := GestureMotion.shared()
+	var clip: JointClip = lib.clips[&"high_five_walk"]
+	var after := maxf(t - float(_finish["home"]), 0.0)
+	var loop: float = _finish["loop"]
+	var end: Vector3 = clip.sample(loop).get(&"Root", Vector3.ZERO)
+	var whole := Vector2(end.x, end.z).length()
+	var part: Vector3 = clip.sample(fmod(after, loop)).get(&"Root", Vector3.ZERO)
+	var gone := floorf(after / loop) * whole + Vector2(part.x, part.z).length()
+	return gone + 2.5 * FINISH_EASE * (1.0 - exp(-after / FINISH_EASE))
+
+
 ## The batter from the plate on, through the finish. False before he gets there or without one.
 func _hr_finish_batter(t: float) -> bool:
 	var plan := _finish_plan()
 	if plan.is_empty() or t < float(plan["home"]):
 		return false
 	var lib := GestureMotion.shared()
-	var clip: JointClip = lib.clips[plan["clip"]]
 	var loop: float = plan["loop"]
 	var after := t - float(plan["home"])
+	# Each loop of the walk the hand of the man it meets on (the first beside his carry past the
+	# plate, the rest on the other side of his way back).
+	var meets: Array = plan["greeters"]
+	var clip: JointClip = lib.clips[(meets[mini(int(after / loop), meets.size() - 1)] as Dictionary)["clip"]]
 	var walk := _finish_path(t)
 	var at: Vector2 = walk[0]
 	var ahead: Vector2 = walk[1]
@@ -5444,7 +5596,7 @@ func _hr_finish_batter(t: float) -> bool:
 	for g: Dictionary in plan["greeters"]:
 		var w := _five_weight(g, t)
 		if w > 0.0:
-			_five_meet(batter, frame, clip, _five_hand(), _five_point(g, t), w)
+			_five_meet(batter, frame, clip, _five_hand(g), _five_point(g, t), w)
 	var doing := StringName("finish_%d" % int(after / loop))
 	if _doing.get(batter, &"") != doing:
 		batter.ease_from_shown(FINISH_EASE if after < loop else 0.2)
@@ -5471,8 +5623,8 @@ func _five_weight(g: Dictionary, t: float) -> float:
 
 
 ## The hand both raise: the one on the side they pass each other on.
-func _five_hand() -> StringName:
-	return &"RightHand" if bool(_finish.get("on_right", true)) else &"LeftHand"
+func _five_hand(g: Dictionary) -> StringName:
+	return &"RightHand" if bool(g.get("on_right", true)) else &"LeftHand"
 
 
 ## Where the two hands meet (world): halfway between the batter now and the man at g's place.
@@ -5557,6 +5709,9 @@ const GREET_WALK := 1.6
 ## long he takes to fall in.
 const FOLLOW_LAG := 0.9
 const FOLLOW_GAP := 0.6
+## How far to the side of the batter's way they follow (m): nearer it than the men still waiting
+## for him stand (GREET_SIDE), so as not to walk through them.
+const FOLLOW_SIDE := 0.3
 const FOLLOW_EASE := 0.8
 
 
@@ -5584,11 +5739,22 @@ func _greet(p: Puppet, g: Dictionary, t: float) -> void:
 	# behind and to the side (he had stood where he was to the end).
 	var follow_from := five + FIVE_HOLD + 0.1
 	if t > follow_from:
-		# (Each a little further back than the one before: two of them had walked in one place.)
-		var lag := FOLLOW_LAG + FOLLOW_GAP * float(g.get("index", 0))
-		var ahead_now: Vector2 = _finish_path(t - lag)[1]
-		var beside := Vector2(ahead_now.y, -ahead_now.x) * (1.0 if bool(_finish.get("on_right", true)) else -1.0)
-		var with_him: Vector2 = (_finish_path(t - lag)[0] as Vector2) + beside * GREET_SIDE
+		# (The last he met nearest him, the first furthest back, each FOLLOW_GAP behind the next,
+		# in the order he passed them: the first met, nearest, had walked through the second, and
+		# both through the next batter waiting further on — game view, 2026-12-06.)
+		var later := (_finish["greeters"] as Array).size() - 1 - int(g.get("index", 0))
+		var lag := FOLLOW_LAG + FOLLOW_GAP * float(later)
+		# (Not where the batter was before they were level, nor on his way round the turn:
+		# following that, a man met on the way back first walked back the way the batter had
+		# come, and the man who met him past the plate shuffled back and forth after him. He
+		# waits till the batter is that far on from him.)
+		var behind := maxf(t - lag, maxf(float(g.get("level", five)), float(_finish["turned"])))
+		var ahead_now: Vector2 = _finish_path(behind)[1]
+		# (On the stands' side of his way.)
+		var beside := Vector2(ahead_now.y, -ahead_now.x)
+		if beside.y > 0.0:
+			beside = -beside
+		var with_him: Vector2 = (_finish_path(behind)[0] as Vector2) + beside * FOLLOW_SIDE
 		var at := spot.lerp(with_him, smoothstep(follow_from, follow_from + FOLLOW_EASE, t))
 		p.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 		_turn(p, _yaw_toward(Vector2.ZERO, ahead_now))
@@ -5602,17 +5768,24 @@ func _greet(p: Puppet, g: Dictionary, t: float) -> void:
 	p.position = Field.to_world(Vector3(spot.x, spot.y, 0.0))
 	_turn(p, _yaw_toward(Vector2.ZERO, face))
 	var stand := lib.frame(stand_clip(), t + float(absi(p.get_instance_id()) % 97) * 0.05)
-	var clip: JointClip = lib.clips[_finish["clip"]]
+	var clip: JointClip = lib.clips[g["clip"]]
 	var mark := clip.event(&"five")
 	var doing := &"wait"
-	if absf(t - five) < 0.55:
+	if t > five - GREET_CLAP and t <= five - 0.55 and lib.has(&"cheer_clap"):
+		# Clapping as he comes in: the recording's arms and trunk over his standing legs.
+		var clap: JointClip = lib.clips[&"cheer_clap"]
+		var hands := clap.sample(fmod(t - (five - GREET_CLAP), clap.duration))
+		hands[&"Root"] = Vector3.ZERO
+		p.apply_joints(legs_under(hands, stand), clap)
+		doing = &"clap"
+	elif absf(t - five) < 0.55:
 		# His hand up to the batter's: the recording's arms and trunk over his standing legs,
 		# the hand taken to where the batter's meets it.
 		var upper := clip.sample(mark + (t - five))
 		upper[&"Root"] = Vector3.ZERO
 		var both := legs_under(upper, stand)
 		p.apply_joints(both, clip)
-		_five_meet(p, both, clip, _five_hand(), _five_point(g, t), _five_weight(g, t))
+		_five_meet(p, both, clip, _five_hand(g), _five_point(g, t), _five_weight(g, t))
 		doing = &"five"
 	else:
 		p.apply_joints(stand, lib.clips[stand_clip()])
@@ -5636,13 +5809,27 @@ static func stand_clip() -> StringName:
 ## home, then stood watching the field (he stood by the plate in the middle of them). False when
 ## it is not time.
 const CATCHER_OFF_BEFORE := 1.6
+const CATCHER_OFF_TO := Vector2(-1.8, -4.0)
+## With men scoring ahead of the batter, this long (s) before the first of them is in: they walk
+## from the plate to their places behind it, and one went through the catcher still crouched
+## there (play_audit overlap, 2026-12-06).
+const OFF_BEFORE_RUNNER := 1.0
+
+
+## When the catcher and the umpire set off out of the way (play seconds).
+func _off_from(plan: Dictionary) -> float:
+	var from_t := float(plan["home"]) - CATCHER_OFF_BEFORE
+	for g: Dictionary in plan["greeters"]:
+		if g["key"] != "":
+			from_t = minf(from_t, float(g["in"]) - OFF_BEFORE_RUNNER)
+	return from_t
 
 
 func _hr_finish_catcher(t: float) -> bool:
 	var plan := _finish_plan()
 	if plan.is_empty() or not fielders.has(Position.Kind.C):
 		return false
-	var from_t := float(plan["home"]) - CATCHER_OFF_BEFORE
+	var from_t := _off_from(plan)
 	if t < from_t:
 		return false
 	var c := fielders[Position.Kind.C]
@@ -5650,10 +5837,12 @@ func _hr_finish_catcher(t: float) -> bool:
 		var was := Field.to_field(c.global_position)
 		_finish["catcher_from"] = Vector2(was.x, was.y)
 	var from: Vector2 = _finish["catcher_from"]
-	# Back behind the plate on the side away from the batter's dugout (toward the mound he walked
-	# into the finish's camera, in front of the plate).
-	var toward: Vector2 = plan["toward"]
-	var off_to := Vector2(-signf(toward.x) * 3.2, -2.6)
+	# Back behind the plate on the third-base side, by the backstop: the batter's carry past the
+	# plate and the man who meets him there are on the first-base side behind it, his way to
+	# either dugout in front of the spot. (Toward the mound he walked into the finish's camera, in
+	# front of the plate; 3.2 m to the side of it he stood among the batter and the man meeting
+	# him.)
+	var off_to := CATCHER_OFF_TO
 	var length := from.distance_to(off_to)
 	var gone := FieldScenes.walked(t - from_t, length, 1.2)
 	var at: Vector2 = FieldScenes.along([from, off_to] as Array[Vector2], gone)[0]
@@ -5673,6 +5862,48 @@ func _hr_finish_catcher(t: float) -> bool:
 		c.ease_from_shown(POSE_EASE)
 		_doing[c] = doing
 	c.ease_step(_frame_time)
+	return true
+
+
+## The plate umpire out of the way of the men at the plate as the catcher is (he stood behind
+## it while the batter's team-mates met him and went by him to the dugout, one of them waiting
+## half a metre from him: the user, 2026-12-06, "홈런치고 세레모니도 살짝 이상해"): back toward
+## the backstop on the first-base side, clear of the man who meets the batter past the plate.
+## False when it is not time.
+const UMPIRE_OFF_TO := Vector2(1.4, -5.4)
+
+
+func _hr_finish_umpire(t: float) -> bool:
+	var plan := _finish_plan()
+	if plan.is_empty() or umpire == null:
+		return false
+	var from_t := _off_from(plan)
+	if t < from_t:
+		return false
+	if not _finish.has("umpire_from"):
+		var was := Field.to_field(umpire.global_position)
+		_finish["umpire_from"] = Vector2(was.x, was.y)
+	var from: Vector2 = _finish["umpire_from"]
+	var length := from.distance_to(UMPIRE_OFF_TO)
+	var gone := FieldScenes.walked(t - from_t, length, 1.2)
+	var at: Vector2 = FieldScenes.along([from, UMPIRE_OFF_TO] as Array[Vector2], gone)[0]
+	var moving := gone < length - 0.01
+	umpire.position = Field.to_world(Vector3(at.x, at.y, 0.0))
+	# Walking off, then turned to watch them at the plate.
+	_turn(umpire, _yaw_toward(at, UMPIRE_OFF_TO if moving else Vector2(1.0, -1.0)), TURN_RATE if moving else FieldScenes.LOOK_TURN)
+	umpire.frame_time = _frame_time
+	var doing := &"walk_off"
+	if not (moving and move_recorded(umpire, at)):
+		var lib := GestureMotion.shared()
+		if lib != null and lib.has(stand_clip()):
+			umpire.apply_joints(lib.frame(stand_clip(), t + 0.7), lib.clips[stand_clip()])
+		else:
+			umpire.apply(PuppetClips.standing())
+		doing = &"stand_off"
+	if _doing.get(umpire, &"") != doing:
+		umpire.ease_from_shown(POSE_EASE)
+		_doing[umpire] = doing
+	umpire.ease_step(_frame_time)
 	return true
 
 
@@ -6607,6 +6838,16 @@ func _replay_swing(t: float, ball: Vector3) -> Vector3:
 var _bat_before_replay := true
 
 
+## Everyone put back from the replay's picture for the next pitch.
+func _replay_over() -> void:
+	_replay_shown = false
+	_replay_play = null
+	batter.show_bat = _bat_before_replay
+	# (The replay's own dropped bat: it lay by the plate through the next man's close-up.)
+	_dropped_bat.visible = false
+	_place_cast()
+
+
 var _replay_kind := &"home_run"
 ## The replay's own home run finish (MatchScene._finish_plan): made by the replay and left
 ## behind, the next play's batter-runner was taken onto it the moment the play reached the
@@ -6617,6 +6858,8 @@ var _replay_finish := {}
 ## pitch: the pitcher swung round to the plate, a left-handed batter turned right-handed.)
 var _replay_shown := false
 var _box_empty := false
+## The batter the stance was last set for (_new_duel).
+var _stance_for := ""
 
 
 ## The replay is shown at this pace.
@@ -6708,5 +6951,9 @@ func _move_camera(delta: float) -> void:
 		return
 	if trot_showing() and _play_time < 0.0:
 		_trot_camera(delta)
+		return
+	# (Where the play left it, for the frame before what comes next: the duel's camera swung to
+	# its own ball, a wide of the empty plate.)
+	if _play_shown and state == State.RESULT:
 		return
 	super._move_camera(delta)

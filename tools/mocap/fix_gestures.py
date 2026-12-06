@@ -14,8 +14,19 @@ on 2026-12-05 (docs/05-art-pipeline.md, "서 있는 자세·하이파이브 녹�
     (13_39, a jump with the arms flung out), cheer_clap (80_43 "happy", clapping), cheer_wave
     (79_69 "very happy", the arms out and waving), each squared to face -Z and kept on the spot.
 
-    python3 tools/mocap/convert_bvh.py <folder with 124_12, 16_01, 13_39, 80_43, 79_69 .bvh> <out folder>
+  * pitch_recover (2026-12-06, the user: after a pitch the pitcher's way back into his set
+    looked unsteady — the delivery recordings stop in the follow-through, and he had been held
+    there frozen and then drawn straight across to the set): CMU 124_02's first pitch from just
+    before the release to standing at the rubber again (the back foot coming round and down,
+    the steps back), as recorded: not turned (it throws along -Z as the deliveries do) and not
+    kept on the spot (its travel added back into every joint, Root zeroed). Its "release"
+    event is the release (the throwing hand at its fastest). PitchMotion joins it to each
+    delivery's end.
+
+    python3 tools/mocap/convert_bvh.py <folder with 124_12, 16_01, 13_39, 80_43, 79_69, 124_02 .bvh> <out folder>
     python3 tools/mocap/fix_gestures.py <out folder> content-local/animations/gestures
+
+Each part is made only when its source is in the folder.
 """
 import json
 import math
@@ -74,9 +85,48 @@ def cut(src, start, end, kind):
             "joints": joints, "events": {}, "frames": frames}
 
 
+## The pitcher's recovery: (CMU clip, from s, to s, search for the release from, to).
+PITCH_RECOVER = ("124_02", 3.15, 6.1, 2.8, 4.0)
+
+
+def pitch_recover(src):
+    cmu, start, end, lo, hi = PITCH_RECOVER
+    fps = src["fps"]
+    joints = src["joints"]
+    root = joints.index("Root")
+    hand = joints.index("RightHand")
+    frames = []
+    for f in src["frames"]:
+        f = list(f)
+        travel = (f[root * 3], f[root * 3 + 2])
+        for i in range(len(joints)):
+            if i != root:
+                f[i * 3] += travel[0]
+                f[i * 3 + 2] += travel[1]
+        f[root * 3:root * 3 + 3] = [0.0, 0.0, 0.0]
+        frames.append(f)
+    best, release = -1.0, lo
+    for i in range(int(lo * fps), int(hi * fps)):
+        a, b = frames[i][hand * 3:hand * 3 + 3], frames[i + 1][hand * 3:hand * 3 + 3]
+        speed = math.dist(a, b) * fps
+        if speed > best:
+            best, release = speed, i / fps
+    return {"kind": "gesture", "side": "R", "source": "cmu %s" % cmu, "fps": fps, "ankle_height": src["ankle_height"],
+            "joints": joints, "events": {"release": round(release - start, 4)},
+            "frames": frames[int(start * fps):int(end * fps)]}
+
+
 def main():
     converted, gestures = sys.argv[1], sys.argv[2]
+    import os
+    recover_src = "%s/%s.json" % (converted, PITCH_RECOVER[0])
+    if os.path.exists(recover_src):
+        clip = pitch_recover(json.load(open(recover_src)))
+        json.dump(clip, open("%s/pitch_recover.json" % gestures, "w"))
+        print("fix_gestures: pitch_recover from CMU %s, %d frames, release at %.3f s" % (PITCH_RECOVER[0], len(clip["frames"]), clip["events"]["release"]))
     still_src = "%s/124_12.json" % converted
+    if not os.path.exists(still_src):
+        return
     for name in ("high_five_walk", "high_five_walk_left"):
         path = "%s/%s.json" % (gestures, name)
         d = json.load(open(path))

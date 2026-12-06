@@ -5,8 +5,9 @@ extends RefCounted
 ##
 ## A player's form comes from his own entry (Player.forms) if it names one in the pack;
 ## otherwise it is picked for him, the same every time: a pitcher by the arm-slot shares of
-## data/forms/forms.json among forms of his hand, a batter among forms of his side. Without the
-## pack everyone uses the default clips (or the key poses).
+## data/forms/forms.json among forms of his hand, a batter among forms of his side but those
+## listed there as not dealt. Without the pack everyone uses the default clips (or the key
+## poses).
 
 class Form:
 	var id := ""
@@ -20,6 +21,8 @@ class Form:
 static var _pitch: Array[Form] = []
 static var _swing: Array[Form] = []
 static var _slot_shares: Dictionary[String, float] = {}
+## Batting forms the pick does not give out (data/forms/forms.json swing_not_dealt).
+static var _swing_not_dealt: Array[String] = []
 static var _loaded := false
 
 
@@ -35,6 +38,8 @@ static func ensure_loaded() -> void:
 		var s: Dictionary = (shares as Dictionary).get("arm_slot_shares", {})
 		for key: String in s:
 			_slot_shares[key] = float(s[key])
+		for id: Variant in (shares as Dictionary).get("swing_not_dealt", []):
+			_swing_not_dealt.append(str(id))
 
 
 static func _read(path: String, kind_key: String) -> Array[Form]:
@@ -107,4 +112,10 @@ static func swing_form(p: Player, pitcher_throws: StringName = &"R") -> String:
 	var pool := _swing.filter(func(f: Form) -> bool: return f.hand == side)
 	if pool.is_empty():
 		pool = _swing
-	return (pool[hash(p.id + ":swing:" + side) % pool.size()] as Form).id
+	# (One not dealt: the next of the side's that is, so no one else's changes.)
+	var at := hash(p.id + ":swing:" + side) % pool.size()
+	for step: int in pool.size():
+		var f: Form = pool[(at + step) % pool.size()]
+		if not _swing_not_dealt.has(f.id):
+			return f.id
+	return (pool[at] as Form).id

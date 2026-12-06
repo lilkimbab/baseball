@@ -294,6 +294,17 @@ func relax() -> void:
 		phase = Phase.IDLE
 
 
+## A new man in the box: in his stance at once. (The swing of the man before him, its way back
+## to the stance not played out while the play's camera was away, went on in the next man of
+## the same form under his card: his first second in the box the end of a swing — match_shots
+## --hr-finish, 2026-12-06.)
+func stand() -> void:
+	phase = Phase.IDLE
+	_blend = 1.0
+	_time = set_time
+	_other_weight = 0.0
+
+
 func advance(delta: float) -> void:
 	_idle_clock += delta
 	if _blend < 1.0:
