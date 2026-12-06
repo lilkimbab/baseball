@@ -72,6 +72,8 @@ func plan_brawl() -> void:
 	var catcher_id := g.teams[field].fielder_at(Position.Kind.C)
 	taken[catcher_id] = true
 	_add(field, g.teams[field].player(catcher_id), Vector3(0.0, -1.15, 0.0), centre + Vector3(0.3, -1.05, 0.0), 0.05, &"restrain", 5.0, centre + Vector3(0.0, -0.45, 0.0))
+	if not plan.is_empty() and (plan[-1]["player"] as Player).id == catcher_id:
+		plan[-1]["catcher"] = true
 	# The fielders from where they stand.
 	for kind_on: Position.Kind in [Position.Kind.B1, Position.Kind.B2, Position.Kind.B3, Position.Kind.SS, Position.Kind.LF, Position.Kind.CF, Position.Kind.RF]:
 		var id := g.teams[field].fielder_at(kind_on)
@@ -126,6 +128,19 @@ func _prepare_figures() -> void:
 	for i: int in plan.size():
 		var e := plan[i]
 		var p: Player = e["player"]
+		# Gloves on the fielding side's men only: the batter, the runners and their bench, and
+		# the medics, have none (the man down and the medics had fielders' gloves on: injury
+		# capture, 2026-12-05). The catcher in his gear, his mask off, his mitt on.
+		var fig := scene._rush[i]
+		fig.show_glove = not e.has("style") and int(e["side"]) == scene.game.fielding()
+		var skinned := fig as SkinnedPuppet
+		if skinned != null:
+			skinned.glove_kind = &"mitt" if e.get("catcher", false) else &"glove"
+		# (Nothing left on from the last scene: a medic had knelt in the brawl's catcher's gear.)
+		fig.headgear = &"none" if e.get("catcher", false) else &"cap"
+		fig.gear.clear()
+		if e.get("catcher", false):
+			fig.gear.append_array([&"CatcherHelmet", &"ChestProtector", &"ShinGuards"])
 		if e.has("style"):
 			scene._dress(scene._rush[i], e["style"], 0, "", false)
 			var model := scene._rush[i] as SkinnedPuppet
@@ -197,14 +212,7 @@ func _show_brawl(t: float) -> void:
 		fig.position = Field.to_world(Vector3(at.x, at.y, 0.0))
 		fig.rotation = Vector3(0.0, MatchScene._yaw_toward(Vector2(at.x, at.y), Vector2(face.x, face.y)), 0.0)
 		_apply(fig, pose, moving)
-	# The plate umpire steps between them.
-	var ump_from := Vector3(0.3 if scene.settings.bats_left else -0.3, -2.3, 0.0)
-	var ump_to := Vector3(BRAWL_AT.x + 0.9, BRAWL_AT.y, 0.0) + heave * 0.8
-	var k := clampf((t - 0.6) / 1.6, 0.0, 1.0)
-	var ua := ump_from.lerp(ump_to, k)
-	scene.umpire.position = Field.to_world(ua)
-	scene.umpire.rotation.y = MatchScene._yaw_toward(Vector2(ua.x, ua.y), Vector2(BRAWL_AT.x, BRAWL_AT.y))
-	_apply(scene.umpire, PuppetClips.run_at(t * 3.0, 0.7) if k < 1.0 else PuppetClips.hold(1.3, 0.9, 0.3), k < 1.0)
+	# (The plate umpire: late(), after the duel's own posing of him.)
 
 
 # --- The injury: the stretcher and the ambulance ---
@@ -938,6 +946,58 @@ func show(t: float) -> void:
 		_show_farewell(t)
 	elif kind == &"change":
 		_show_change(t)
+
+
+## The game's own figures in the scene, posed after the duel has posed them for the frame (its
+## crouches were put back over the scene's poses every frame: the plate umpire crouched in his
+## stance inside the brawl, the catcher in his beside the man down; film, 2026-12-05).
+func late(t: float) -> void:
+	if t < 0.0:
+		return
+	if kind == &"brawl":
+		# The plate umpire walks out between them and stands at the edge of it, facing it.
+		var ump_from := Vector3(0.3 if scene.settings.bats_left else -0.3, -2.3, 0.0)
+		var ump_to := Vector3(BRAWL_AT.x + 1.3, BRAWL_AT.y - 0.4, 0.0)
+		_walk_and_stand(scene.umpire, ump_from, ump_to, Vector2(BRAWL_AT.x, BRAWL_AT.y), t - UMPIRE_OUT, 0.0, 3.2)
+	elif kind == &"medical":
+		# The catcher up out of his crouch (a half step: a full one had him over the man's legs)
+		# and the umpire by him, watching (the trainer kneels at him).
+		var toward := Vector2(_down.x, _down.y + 1.0).normalized()
+		var c := Vector3(0.0, -1.0, 0.0)
+		var u := Vector3(0.0, -2.0, 0.0)
+		_walk_and_stand(scene.catcher, c, c + Vector3(toward.x, toward.y, 0.0) * 0.2, Vector2(_down.x, _down.y), t - 0.4, 0.0, 1.2)
+		_walk_and_stand(scene.umpire, u, u + Vector3(toward.x, toward.y, 0.0) * 1.0, Vector2(_down.x, _down.y), t - 0.8, 0.9, 1.2)
+
+
+## When the plate umpire sets off for the brawl (s into it).
+const UMPIRE_OUT := 0.6
+
+
+## A game figure on his way (recorded) from `from` to `to` (field) at up to `speed` m/s from
+## `t` = 0, then standing there (recorded) facing `face`; `beat` shifts his standing recording
+## off the others'.
+func _walk_and_stand(fig: Puppet, from: Vector3, to: Vector3, face: Vector2, t: float, beat: float, speed: float) -> void:
+	var length := Vector2(to.x - from.x, to.y - from.y).length()
+	var gone := walked(t, length, speed)
+	var at := from.lerp(to, gone / length) if length > 0.01 else to
+	var walking := t > 0.0 and gone < length - 0.02
+	fig.position = Field.to_world(Vector3(at.x, at.y, 0.0))
+	var lib := GestureMotion.shared()
+	if walking:
+		fig.rotation = Vector3(0.0, MatchScene._yaw_toward(Vector2(from.x, from.y), Vector2(to.x, to.y)), 0.0)
+		if scene.move_recorded(fig, Vector2(at.x, at.y)):
+			return
+		fig.apply(PuppetClips.walk(t * 2.0))
+		return
+	var yaw := MatchScene._yaw_toward(Vector2(at.x, at.y), face)
+	if t <= 0.0:
+		fig.rotation = Vector3(0.0, yaw, 0.0)
+	else:
+		fig.rotation.y += clampf(wrapf(yaw - fig.rotation.y, -PI, PI), -4.0 * scene._frame_time, 4.0 * scene._frame_time)
+	if lib != null and lib.has(MatchScene.stand_clip()):
+		fig.apply_joints(lib.frame(MatchScene.stand_clip(), t + beat), lib.clips[MatchScene.stand_clip()])
+	else:
+		fig.apply(PuppetClips.standing())
 
 
 ## The game's own figure `n` is stood aside for the scene now.

@@ -499,9 +499,11 @@ func _rules() -> void:
 	# (A turn made as the picture cuts to another camera is not seen as one.)
 	var cam := _scene.get_viewport().get_camera_3d()
 	var cut := false
+	var cam_cut := false
 	if cam != null:
 		var ct := cam.global_transform
-		cut = _cam_last.origin.distance_to(ct.origin) > 1.5 or rad_to_deg((_cam_last.basis.z).angle_to(ct.basis.z)) > 15.0 or not _scene.pitcher.visible
+		cam_cut = _cam_last.origin.distance_to(ct.origin) > 1.5 or rad_to_deg((_cam_last.basis.z).angle_to(ct.basis.z)) > 15.0
+		cut = cam_cut or not _scene.pitcher.visible
 		_cam_last = ct
 	if waiting and _scene._play_time < 0.0 and _scene.pitcher.visible and absf(wrapf(yaw - PI, -PI, PI)) > PITCHER_FACING:
 		_note("pitcher away", "pitcher %s yaw %.0f (%s) t %.1f" % [pitcher, rad_to_deg(yaw), showing, _scene.state_time])
@@ -512,8 +514,10 @@ func _rules() -> void:
 	_flip_pitcher_sign = sign
 	var batter := drawn[1]
 	var bsign := signf(_scene.batter.scale.x)
-	# (Also as he runs; not into a home run's finish, which comes after a cut.)
-	if batter == _flip_batter and bsign != _flip_batter_sign and not _scene.hr_trot_on() and _scene.batter.visible:
+	# (Also as he runs; not into a home run's finish, which comes after a cut, nor as the picture
+	# cuts to another camera: a left-hander back in the box for his home run's replay, after the
+	# cheering stands.)
+	if batter == _flip_batter and bsign != _flip_batter_sign and not _scene.hr_trot_on() and _scene.batter.visible and not cam_cut:
 		_note("hand flip", "play %d batter %s %s -> %s (%s, was %s) t %.1f" % [_plays, batter, _flip_batter_sign, bsign, showing, _flip_showing, _scene.state_time])
 	_flip_batter = batter
 	_flip_batter_sign = bsign
@@ -609,7 +613,13 @@ func _look() -> void:
 	if _ball_last.is_finite() and step > 1e-5:
 		var went := ball.distance_to(_ball_last)
 		if went > maxf(BALL_SPEED * step, 1.2):
-			_note("ball jump", "t=%.2f moved %.1f m from %s to %s (throws %s)" % [t, went, _ball_last, ball, _scene._play.timeline.throws])
+			# (And the fielders' takes and tags round it: who the ball was going to.)
+			var near: Array[String] = []
+			for key: String in _scene._moves.by_key:
+				for m: PlayMoves.Moment in _scene._moves.by_key[key]:
+					if absf(m.time - t) < 1.0 and m.kind in [PlayMoves.Kind.CATCH, PlayMoves.Kind.TAG, PlayMoves.Kind.DROP, PlayMoves.Kind.THROW]:
+						near.append("%s %s %.2f" % [key, PlayMoves.Kind.keys()[m.kind], m.time])
+			_note("ball jump", "t=%.2f moved %.1f m from %s to %s (throws %s; moments %s)" % [t, went, _ball_last, ball, _scene._play.timeline.throws, near])
 	_ball_last = ball
 	# Catches and throws as they happen.
 	if _scene._moves != null and _time_last >= 0.0:

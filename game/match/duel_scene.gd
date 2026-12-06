@@ -281,6 +281,12 @@ func plate_marks_visible() -> bool:
 	return true
 
 
+## The marks drawn over the plate for the person's hands (the zone, the pitch's target and its
+## ring, the aiming bat and ball) are shown: the picture is the duel's own.
+func aim_marks_visible() -> bool:
+	return plate_marks_visible()
+
+
 ## The keys for this scene, for the help line.
 func help_keys() -> String:
 	return "F1 타격   F2 투구   F3 관전   Esc 나가기"
@@ -639,7 +645,7 @@ func aim_bat_ends(aim: Vector3) -> Array[Vector3]:
 func _show_aim_props() -> void:
 	if aim_bat == null:
 		return
-	var marks := plate_marks_visible() and duel != null
+	var marks := aim_marks_visible() and duel != null
 	var batting := marks and human_bats() and aim_enabled and duel.swing == null \
 		and (state == State.PRE_PITCH or state == State.WINDUP or state == State.LIVE)
 	aim_bat.visible = batting

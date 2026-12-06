@@ -835,6 +835,11 @@ func ease_from_shown(seconds: float) -> void:
 		_place_props(bat_dir)
 
 
+## No easing: the next pose is shown as it is (a replay's first frame, put in place outright).
+func ease_stop() -> void:
+	_ease_left = 0.0
+
+
 ## The end of a frame: the easing moves on, and what is shown now is kept for the next change.
 func ease_step(dt: float) -> void:
 	_ease_left = maxf(_ease_left - dt, 0.0)

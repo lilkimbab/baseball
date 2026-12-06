@@ -197,3 +197,39 @@ func test_the_swing_never_jumps_between_frames() -> void:
 		worst = maxf(worst, now.distance_to(last))
 		last = now
 	assert_lt(worst, 0.02, "the front foot moves less than 2 cm in 1/240 s through every transition")
+
+
+func test_a_replay_shows_the_swing_as_it_met_the_ball() -> void:
+	# A home run's replay plays the swing again from before contact (the play itself starts at
+	# contact: replayed from there he only dropped his bat and looked up: game_film, 2026-12-06).
+	var clip := SyntheticMotion.swing_clip()
+	var motion := SwingMotion.new(clip)
+	var kept := motion.keep()
+	assert_almost_eq(motion.replay_frame(kept, 0.0)[&"BatSweetSpot"], clip.sample(motion.contact)[&"BatSweetSpot"], Vector3.ONE * 1e-4, "at contact as recorded")
+	var before := motion.replay_frame(kept, -0.3)[&"BatSweetSpot"]
+	assert_gt(before.distance_to(clip.sample(motion.contact)[&"BatSweetSpot"]), 0.2, "the bat still to come through 0.3 s before")
+	assert_almost_eq(motion.replay_reach_weight(0.0), 1.0, 1e-4, "the hands reach the ball at contact")
+	assert_almost_eq(motion.replay_reach_weight(-1.0), 0.0, 1e-4, "and not before the launch")
+
+
+func test_a_cycled_gesture_runs_on_without_a_jump() -> void:
+	# A celebration's jump played forward again and again, its end blended into its start (the
+	# recorded hops end with the arms up to 0.67 m from where they began).
+	var frames: Array[Dictionary] = []
+	for i: int in 121:
+		var f := SyntheticMotion.standing()
+		f[&"RightHand"] += Vector3(0.0, 0.6 * float(i) / 120.0, 0.0)
+		frames.append(f)
+	var clip := JointClip.from_frames(frames, 60.0)
+	clip.kind = &"gesture_cycle"
+	var lib := GestureMotion.new()
+	lib.clips[&"hop"] = clip
+	var last := lib.frame(&"hop", 0.0)[&"RightHand"]
+	var worst := 0.0
+	var t := 0.0
+	while t < clip.duration * 3.0:
+		t += 1.0 / 120.0
+		var now := lib.frame(&"hop", t)[&"RightHand"]
+		worst = maxf(worst, now.distance_to(last))
+		last = now
+	assert_lt(worst, 0.03, "no jump where it starts again")

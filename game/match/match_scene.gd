@@ -697,6 +697,13 @@ func plate_marks_visible() -> bool:
 	return _play_time < 0.0 and not trot_showing()
 
 
+## (Not under a broadcast moment's own camera: in the close-up of the batter coming up, with
+## the person pitching, the zone's box, the target's ring and the aiming ball hung in front of
+## him — game_film, 2026-12-05.)
+func aim_marks_visible() -> bool:
+	return plate_marks_visible() and (broadcast == null or broadcast.current == null or broadcast.camera().is_empty())
+
+
 ## The walk to first is on the screen (its own camera).
 func trot_showing() -> bool:
 	return state == State.RESULT and _trot != "" and _trot_begun
@@ -1337,6 +1344,8 @@ func _pay_profile() -> void:
 
 ## A look away from the play (the cheering stage, the scoreboard): the small views give way.
 func cutaway_showing() -> bool:
+	if broadcast != null and broadcast.showing(Broadcast.Kind.PITCHER_CHANGE) and field_scenes != null and field_scenes.kind == &"change":
+		return true
 	return broadcast != null and broadcast.current != null and broadcast.current.kind in [Broadcast.Kind.BOARD, Broadcast.Kind.FANS, Broadcast.Kind.WALK_OFF, Broadcast.Kind.BENCH_CLEAR, Broadcast.Kind.INJURY, Broadcast.Kind.CHAMPION, Broadcast.Kind.FAREWELL]
 
 
@@ -1562,7 +1571,12 @@ func _pose_trot() -> void:
 	if t > TROT_LET_GO and locomote(batter, vel, _trot_at(from, t + 0.2) - at, _trot_at(from, t + 0.4) - at):
 		return
 	if t - TROT_GO <= 0.0:
-		batter.apply(PuppetClips.standing())
+		# (Recorded: the made-up standing pose had been left here, stiff as a post.)
+		var lib := GestureMotion.shared()
+		if lib != null and lib.has(stand_clip()):
+			batter.apply_joints(lib.frame(stand_clip(), t), lib.clips[stand_clip()])
+		else:
+			batter.apply(PuppetClips.standing())
 	else:
 		batter.apply(PuppetClips.run_at(_stride(batter, vel.length()), vel.length() / SPRINT))
 
@@ -1954,6 +1968,10 @@ func _finish_pitch() -> void:
 		prefetch.append_array(forecast_lines(events, _last_pitch_result))
 		_runners_at_start = [_id_on(1), _id_on(2), _id_on(3)]
 		_batter_at_start = game.batter_id()
+		_contact_swing = {}
+		if swing_motion != null:
+			_contact_swing = {"motion": swing_motion, "kept": swing_motion.keep(), "reach": _reach, "left": settings.bats_left,
+				"speed": float(last_pitch.get("speed", 140.0))}
 		# Everyone eases from how he stood at contact into the play (the pitcher's follow-
 		# through, the infielders' ready crouch, the batter's swing).
 		_doing.clear()
@@ -2093,8 +2111,10 @@ func step(delta: float) -> void:
 			last_text = line
 			last_mood = &"hot"
 		var seg := Broadcast.segment(Broadcast.Kind.GAME_END)
-		# (Pulled back only as far as inside the park: past the stands the ground outside is bare.)
-		seg.shots = [Broadcast.Shot.make(0.0, Vector3(0.0, -12.0, 12.0), Vector3(0.0, 20.0, 1.0), 50.0, Vector3(0.0, -16.0, 20.0), Vector3(0.0, 30.0, 0.0), 56.0)]
+		# (Pulled back only as far as inside the park: past the stands the ground outside is bare;
+		# pulled back to 16 m behind the plate and 20 up, the dugouts' roofs came up into the
+		# picture's lower corners — game_film, 2026-12-05.)
+		seg.shots = [Broadcast.Shot.make(0.0, Vector3(0.0, -12.0, 12.0), Vector3(0.0, 20.0, 1.0), 50.0, Vector3(0.0, -13.0, 15.0), Vector3(0.0, 28.0, 0.0), 50.0)]
 		broadcast.push(seg)
 		return
 	if game.over:
@@ -2136,6 +2156,7 @@ func _end_play() -> void:
 	_release_from.clear()
 	_pos_carry.clear()
 	_stretch_over.clear()
+	_deck_back()
 	_finish.clear()
 	if on_deck != null:
 		on_deck.show_bat = true
@@ -3383,6 +3404,7 @@ func refresh(delta: float) -> void:
 	if _replay_shown:
 		_replay_shown = false
 		_replay_play = null
+		batter.show_bat = _bat_before_replay
 		_place_cast()
 		# The box empty till the next man comes up (the one whose play it was had stood in it
 		# under the next batter's card for the rest of the result).
@@ -3442,6 +3464,7 @@ func refresh(delta: float) -> void:
 		signal_call(umpire, &"time" if _time_called < TIME_SIGNAL else &"", _time_called)
 		if _time_called >= TIME_SIGNAL:
 			_time_called = -1.0
+	_late_scene_poses()
 	FrameProbe.add(&"umpires", t)
 	t = FrameProbe.now()
 	_redraw_overlays()
@@ -3553,6 +3576,7 @@ func _show_play(t: float) -> void:
 			pass
 		elif tl.tracks.has(key):
 			_move_puppet(fielders[kind], tl, key, t)
+	_keep_fielders_apart(tl, t)
 	ball_actor.show_at(shown_ball(t))
 	for i: int in 3:
 		var id := _runners_at_start[i]
@@ -3687,6 +3711,23 @@ func shown_ball(t: float) -> Vector3:
 	# (Out of his glove: loose until someone picks it up.)
 	if holder == "" or taken.kind == PlayMoves.Kind.DROP:
 		return flying
+	# Since when it has been his: a tag by the man who already has it is not a new catch (the
+	# ball went from his glove, down at the bag for the tag, up to where the play's own ball was
+	# and back in a frame: play_audit 2026-12-06, a third baseman's catch and tag).
+	var held_from := since
+	if taken.kind == PlayMoves.Kind.TAG:
+		var own := -INF
+		var others := -INF
+		for key: String in _moves.by_key:
+			for m: PlayMoves.Moment in _moves.by_key[key]:
+				if m.time >= since or not (m.kind == PlayMoves.Kind.CATCH or m.kind == PlayMoves.Kind.TAG or m.kind == PlayMoves.Kind.DROP):
+					continue
+				if key == holder and m.kind != PlayMoves.Kind.DROP:
+					own = maxf(own, m.time)
+				else:
+					others = maxf(others, m.time)
+		if own > others:
+			held_from = own
 	# The next throw after he took it (from the play's own throws: who is shown throwing it
 	# is a guess, PlayMoves._nearest).
 	var release := INF
@@ -3708,7 +3749,7 @@ func shown_ball(t: float) -> Vector3:
 		var glove := Field.to_field(p.global_transform * p.glove_pocket())
 		# Into the glove over a moment, from where it was flying (a glove not quite at the
 		# ball took it from a metre off in one frame).
-		return flying.lerp(glove, smoothstep(since, since + CATCH_JOINS, t)) if t < since + CATCH_JOINS else glove
+		return flying.lerp(glove, smoothstep(held_from, held_from + CATCH_JOINS, t)) if t < held_from + CATCH_JOINS else glove
 	if t < release:
 		return Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
 	if not throws_it:
@@ -3877,6 +3918,40 @@ func _umpire_signals(t: float) -> void:
 	for u: Puppet in everyone:
 		var call: Array = calls.get(u, [&"", 0.0])
 		signal_call(u, call[0], call[1])
+
+
+## No two fielders inside each other: closer than FIELDER_APART m, both give way along the line
+## between them, the one going for the ball not at all in the last second before he takes it
+## (a second baseman ran after a pop-up straight through the first baseman stood by his bag:
+## game_film, 2026-12-05). Worked out afresh each frame from where their tracks put them, so it
+## comes and goes as smoothly as they near and pass each other.
+const FIELDER_APART := 0.75
+
+
+func _keep_fielders_apart(tl: PlayTimeline, t: float) -> void:
+	var kinds := fielders.keys()
+	for i: int in kinds.size():
+		for j: int in range(i + 1, kinds.size()):
+			var a: Puppet = fielders[kinds[i]]
+			var b: Puppet = fielders[kinds[j]]
+			if not a.visible or not b.visible:
+				continue
+			var pa := Field.to_field(a.position)
+			var pb := Field.to_field(b.position)
+			var gap := Vector2(pb.x - pa.x, pb.y - pa.y)
+			var d := gap.length()
+			if d >= FIELDER_APART:
+				continue
+			var away := gap / d if d > 0.01 else Vector2(1.0, 0.0)
+			var push := FIELDER_APART - d
+			var share_a := 0.5
+			var taking := t > tl.fielded_time - 1.0 and t < tl.fielded_time + 0.5
+			if taking and "F:%s" % Position.code(kinds[i]) == tl.fielded_key:
+				share_a = 0.0
+			elif taking and "F:%s" % Position.code(kinds[j]) == tl.fielded_key:
+				share_a = 1.0
+			a.position += Field.to_world(Vector3(-away.x, -away.y, 0.0) * push * share_a) - Field.to_world(Vector3.ZERO)
+			b.position += Field.to_world(Vector3(away.x, away.y, 0.0) * push * (1.0 - share_a)) - Field.to_world(Vector3.ZERO)
 
 
 ## Moves a puppet along its track: throwing, catching or sliding at its moments (
@@ -5143,6 +5218,14 @@ func _move_camera_play(delta: float) -> void:
 		# (Drawn back out for one still by the plate: a dribbler down the line left the picture.)
 		fov = lerpf(46.0, INFIELD_FOV, clampf((ball.y - 2.0) / 14.0, 0.0, 1.0))
 		target = Vector3(ball.x, maxf(ball.y, INFIELD_LOOK_FROM), 0.0)
+	else:
+		# A ball to the outfield: drawn in on where the picture looks, the further off the
+		# tighter, so that the man going for it is OUTFIELD_FRAME m of ground from the middle of
+		# the picture to its top wherever he is, and back out as the ball comes in again (the
+		# whole field from behind the plate left the outfielders specks under half a screen of
+		# stands, every fly and every hit past the infield: game_film, 2026-12-05).
+		var reach := Field.to_world(from).distance_to(Field.to_world(target))
+		fov = clampf(rad_to_deg(2.0 * atan(OUTFIELD_FRAME / maxf(reach, 1.0))), OUTFIELD_FOV_TIGHT, 48.0)
 	# Back from a close-up the picture cuts, as a broadcast does.
 	var cut := _close or _cut
 	_close = false
@@ -5156,6 +5239,10 @@ func _move_camera_play(delta: float) -> void:
 ## The play camera's field of view (degrees) on a ball that stays in the infield, and the
 ## nearest to the plate (m) it looks.
 const INFIELD_FOV := 32.0
+## On a ball to the outfield: the ground from the middle of the picture to its top (m) where it
+## looks, and the tightest it draws in (degrees).
+const OUTFIELD_FRAME := 7.5
+const OUTFIELD_FOV_TIGHT := 13.0
 const INFIELD_LOOK_FROM := 8.0
 const INFIELD_REACH := 40.0
 var _infield_of: PlayResult
@@ -5266,6 +5353,8 @@ func _finish_plan() -> Dictionary:
 	greeters.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["in"]) < float(b["in"]))
 	var circle := Field.to_field(on_deck.position) if on_deck != null else Vector3.ZERO
 	greeters.append({"key": "", "in": -1.0, "from": Vector2(circle.x, circle.y)})
+	if on_deck != null:
+		_finish["deck_yaw"] = on_deck.rotation.y
 	for k: int in greeters.size():
 		var g: Dictionary = greeters[k]
 		g["index"] = k
@@ -5436,6 +5525,29 @@ func _hr_finish_on_deck(t: float) -> void:
 		return
 	on_deck.show_bat = false
 	_greet(on_deck, g, t)
+
+
+## The next batter back in his circle once the finish is over (left by the plate where it had
+## taken him, he stood beside the batter through the replay of the swing: game_film, 2026-12-05).
+func _deck_back() -> void:
+	if on_deck == null or not _finish.has("greeters"):
+		return
+	var g: Dictionary = (_finish["greeters"] as Array)[-1]
+	var from: Vector2 = g["from"]
+	on_deck.position = Field.to_world(Vector3(from.x, from.y, 0.0))
+	on_deck.rotation.y = float(_finish.get("deck_yaw", on_deck.rotation.y))
+	on_deck.show_bat = true
+	on_deck.reset_motion()
+	on_deck.apply(PuppetClips.stance())
+	_doing.erase(on_deck)
+	# And the catcher behind the plate again (walked off out of the finish's way).
+	if _finish.has("catcher_from") and fielders.has(Position.Kind.C):
+		var c := fielders[Position.Kind.C]
+		c.position = Field.to_world(Vector3(0.0, -1.15, 0.0))
+		c.rotation.y = 0.0
+		c.reset_motion()
+		c.apply(catcher_stance(false))
+		_doing.erase(c)
 
 
 ## A man waiting for the batter at g's spot: walking there from g's "from" (from g's "in"), then
@@ -5664,7 +5776,10 @@ func _hr_trot_camera(delta: float) -> void:
 	var out := (flat - middle).normalized() if flat.distance_to(middle) > 1.0 else Vector2(0.0, -1.0)
 	var ahead := _play.timeline.position(key, _play_time + 0.4)
 	var going := Vector2(ahead.x, ahead.y) - flat
-	var side := out * 7.0 + (going.normalized() * 3.0 if going.length() > 0.05 else Vector2.ZERO)
+	# From inside the diamond, looking out at him with the stands behind him: from outside the
+	# base path the camera stood in foul ground where the base umpire and the coach stand, and
+	# the umpire at third filled the front of the picture as he went by (game_film, 2026-12-05).
+	var side := -out * 7.0 + (going.normalized() * 3.0 if going.length() > 0.05 else Vector2.ZERO)
 	var eye := Vector3(flat.x + side.x, flat.y + side.y, 2.2)
 	var look := Vector3(him.x, him.y, 1.15)
 	var first := not _close
@@ -6150,7 +6265,7 @@ func _push_people(new_half: bool) -> void:
 
 ## The extra figures for these (made the first time they are wanted, hidden otherwise).
 var _rush: Array[Puppet] = []
-## Each figure's part: [side, from, to (field), delay (s), role: &"hero", &"mob", &"face_off"].
+## Each figure's part: [side, from, to (field), delay (s), role: &"hero", &"mob"].
 var _rush_plan: Array = []
 var _rush_shown := false
 ## Men out of a dugout for a walk-off; a side's for a bench-clearing.
@@ -6201,12 +6316,18 @@ func _plan_walk_off(hero_id: String) -> void:
 	var hero := game.teams[side].player(hero_id)
 	if hero != null:
 		_dress_rush(_rush[0], side, hero)
+		_rush[0].show_glove = false
 		_rush_plan.append([side, plate, plate, 0.0, &"hero"])
 	var from := _dugout(side)
+	# Round him but for the side the camera looks from (WALK_OFF's shot, from behind the plate
+	# on the first-base side): ringed all round, the near ones' backs hid him.
+	var open := (Vector2(9.0, -5.0) - Vector2(plate.x, plate.y)).angle()
 	for i: int in men.size():
 		var fig := _rush[_rush_plan.size()]
 		_dress_rush(fig, side, men[i])
-		var ang := TAU * float(i) / men.size() + rng.next_float() * 0.4
+		# (Out of the dugout with their hands bare.)
+		fig.show_glove = false
+		var ang := open + WALK_OFF_GAP * 0.5 + (TAU - WALK_OFF_GAP) * (float(i) + rng.next_float() * 0.6) / men.size()
 		var r := rng.next_range(0.9, 1.7)
 		_rush_plan.append([side, from + Vector3(rng.next_range(-2.0, 2.0), rng.next_range(-1.5, 1.5), 0.0), plate + Vector3(cos(ang) * r, sin(ang) * r, 0.0), rng.next_range(0.0, 0.7), &"mob"])
 
@@ -6311,12 +6432,17 @@ func _show_rush(t: float) -> void:
 	# The hero is one of the figures: the batter's own figure steps aside meanwhile.
 	var hero_out: bool = t >= 0.0 and not _rush_plan.is_empty() and (_rush_plan[0] as Array)[4] == &"hero"
 	batter.visible = not hero_out
-	# The beaten catcher has walked off; the plate is theirs.
-	catcher.visible = not (hero_out and (_rush_plan[0] as Array)[4] == &"hero")
+	# The beaten catcher has walked off; the plate is theirs. (The plate umpire and the man on
+	# deck, who had stood among them, the umpire crouched in his stance: walk-off film,
+	# 2026-12-05; _late_scene_poses.)
+	catcher.visible = not hero_out
+	var lib := GestureMotion.shared()
+	var recorded := lib != null and lib.has(&"cheer_big_jump") and lib.has(&"cheer_jump") and lib.has(&"cheer_clap") and lib.has(&"cheer_wave")
 	for i: int in _rush.size():
 		var fig := _rush[i]
 		if t < 0.0 or i >= _rush_plan.size():
 			fig.visible = false
+			_rush_doing.erase(fig)
 			continue
 		var plan: Array = _rush_plan[i]
 		var from: Vector3 = plan[1]
@@ -6324,36 +6450,76 @@ func _show_rush(t: float) -> void:
 		var delay: float = plan[3]
 		var role: StringName = plan[4]
 		var flat := Vector2(to.x - from.x, to.y - from.y)
-		var run_time := maxf(flat.length() / RUSH_SPEED, 0.01)
-		var u := clampf((t - delay) / run_time, 0.0, 1.0)
-		var at := from.lerp(to, u)
+		var length := flat.length()
+		# Out of the dugout at a run, slowing as he gets to them (FieldScenes.walked: he had come
+		# in at a sprint and stopped dead).
+		var gone := FieldScenes.walked(t - delay, length, RUSH_SPEED)
+		var at := from.lerp(to, gone / length) if length > 0.01 else to
+		var running := t >= delay and gone < length - 0.02
 		var look := Vector2(to.x, to.y) + flat.normalized()
-		var pose := PuppetClips.standing()
-		var moving := false
-		var lift := 0.0
-		if role == &"hero":
-			# Jumping at the plate, arms up.
-			lift = 0.22 * maxf(sin(t * 7.0), 0.0)
-			pose = PuppetClips.fist_pump() if fmod(t, 0.9) < 0.5 else PuppetClips.hold(2.0, 0.5, 0.1)
-			look = Vector2(9.0, -5.0)
-		elif t < delay or u < 1.0:
-			pose = PuppetClips.run_at((t - delay) * 3.2, 1.0) if t >= delay else PuppetClips.standing()
-			moving = t >= delay
-		elif role == &"mob":
-			# Round him, jumping, hands up and on him.
-			var phase := t * 6.0 + float(i) * 1.3
-			lift = 0.18 * maxf(sin(phase), 0.0)
-			pose = PuppetClips.hold(1.95, 0.45, 0.15) if sin(phase * 0.5) > 0.0 else PuppetClips.fist_pump()
-			look = Vector2(0.0, 0.8)
-		else:
-			# Facing the other side: hands up, pointing, held back.
-			look = Vector2(at.x - (1.0 if int(plan[0]) == GameState.HOME else -1.0) * 4.0, at.y)
-			pose = PuppetClips.hold(1.3, 0.55, 0.35) if i % 3 == 0 else (PuppetClips.wave(t) if i % 3 == 1 else PuppetClips.standing())
+		var doing := &"stand"
 		fig.visible = true
-		fig.position = Field.to_world(Vector3(at.x, at.y, lift))
-		fig.rotation.y = _yaw_toward(Vector2(at.x, at.y), look)
-		if not moving or not move_recorded(fig, Vector2(at.x, at.y)):
+		if role == &"hero":
+			look = Vector2(9.0, -5.0)
+			doing = &"hero"
+		elif running:
+			doing = &"run"
+		elif t >= delay:
+			doing = MOB_CHEERS[i % MOB_CHEERS.size()]
+			look = Vector2(0.0, 0.8)
+		var lift := 0.0
+		fig.position = Field.to_world(Vector3(at.x, at.y, 0.0))
+		var yaw := _yaw_toward(Vector2(at.x, at.y), look)
+		if doing == &"run" or not _rush_doing.has(fig):
+			fig.rotation.y = yaw
+		else:
+			_turn(fig, yaw, 6.0)
+		if doing == &"run" and move_recorded(fig, Vector2(at.x, at.y)):
+			pass
+		elif recorded:
+			# Recorded: the hero's big jumps with his arms flung out (CMU 13_39), his mates hopping,
+			# clapping and waving their arms (16_01, 80_43, 79_69), each on his own beat.
+			var clip: StringName = &"cheer_big_jump" if doing == &"hero" else (doing if doing != &"run" and doing != &"stand" else stand_clip())
+			fig.apply_joints(lib.frame(clip, t + float(i) * 0.83), lib.clips[clip])
+		else:
+			var pose := PuppetClips.standing()
+			if doing == &"hero":
+				lift = 0.22 * maxf(sin(t * 7.0), 0.0)
+				pose = PuppetClips.fist_pump() if fmod(t, 0.9) < 0.5 else PuppetClips.hold(2.0, 0.5, 0.1)
+			elif doing == &"run":
+				pose = PuppetClips.run_at((t - delay) * 3.2, 1.0)
+			elif doing != &"stand":
+				var phase := t * 6.0 + float(i) * 1.3
+				lift = 0.18 * maxf(sin(phase), 0.0)
+				pose = PuppetClips.hold(1.95, 0.45, 0.15) if sin(phase * 0.5) > 0.0 else PuppetClips.fist_pump()
+			fig.position = Field.to_world(Vector3(at.x, at.y, lift))
 			fig.apply(pose)
+		if _rush_doing.get(fig, &"") != doing:
+			if _rush_doing.has(fig):
+				fig.ease_from_shown(0.3)
+			_rush_doing[fig] = doing
+		fig.ease_step(_frame_time)
+
+
+## The scenes' own poses for the game's figures, over the duel's posing of them this frame (the
+## catcher's and the umpire's crouches, the man on deck).
+func _late_scene_poses() -> void:
+	if not _rush_shown:
+		return
+	if field_scenes != null and field_scenes.kind != &"":
+		field_scenes.late(broadcast.time)
+	elif broadcast.showing(Broadcast.Kind.WALK_OFF):
+		umpire.visible = false
+		on_deck.visible = false
+
+
+## The walk-off mob's celebrations, recorded (tools/mocap/fix_gestures.py): most of them
+## jumping.
+const MOB_CHEERS: Array[StringName] = [&"cheer_jump", &"cheer_wave", &"cheer_big_jump", &"cheer_clap", &"cheer_jump"]
+## The side of the hero the mob leaves open to the camera (radians).
+const WALK_OFF_GAP := 1.9
+## What each of the scene's figures is doing, for easing from one to the next.
+var _rush_doing: Dictionary[Puppet, StringName] = {}
 
 
 ## The man the game is about (the career's own player): his first at-bat is introduced on the
@@ -6388,11 +6554,57 @@ func _push_replay(play: PlayResult, kind: StringName) -> void:
 	_replay_kind = kind
 	_replay_finish = {}
 	var tl := play.timeline
+	var seg := Broadcast.segment(Broadcast.Kind.REPLAY, {"kind": kind})
 	if kind == &"catch":
 		_replay_window = Vector2(maxf(play.hard_time - 1.8, 0.0), minf(play.hard_time + 1.2, tl.duration))
 	else:
-		_replay_window = Vector2(0.0, minf(tl.duration, 4.5 * REPLAY_PACE))
-	broadcast.push(Broadcast.segment(Broadcast.Kind.REPLAY, {"kind": kind}))
+		# A home run: the swing again, slowly, from in front of him, then the ball all the way out
+		# (it was the live picture over again from behind him, and from his shoulder most of it
+		# was sky: game_film, 2026-12-05).
+		var ball: PackedVector4Array = tl.tracks.get("ball", PackedVector4Array())
+		var out_at := ball[ball.size() - 1].x if not ball.is_empty() else 4.0
+		_replay_window = Vector2(-HR_REPLAY_LEAD, minf(tl.duration, out_at + 0.3))
+		seg.duration = (HR_REPLAY_SWING + HR_REPLAY_LEAD) / HR_REPLAY_SWING_PACE + maxf(_replay_window.y - HR_REPLAY_SWING, 0.0) / HR_REPLAY_FLIGHT_PACE
+	broadcast.push(seg)
+
+
+## The swing that met the ball, kept at contact for a home run's replay (by then the batter's
+## own swing has gone back to his stance, or on to the next man's): its SwingMotion, keep(),
+## the hands' reach to the ball, which side he batted from, the pitch's speed (km/h).
+var _contact_swing := {}
+
+
+## The batter in a home run's replay, `t` s from contact, his recorded swing again in the box
+## with the bat in his hands, and the ball coming in to it before contact; where the ball is.
+func _replay_swing(t: float, ball: Vector3) -> Vector3:
+	var motion: SwingMotion = _contact_swing.get("motion")
+	if motion == null or t >= HR_REPLAY_SWING:
+		batter.show_bat = false
+		return ball
+	if t < 0.0:
+		# Down and in from the mound at the pitch's speed, coming down at four metres a second.
+		var speed := float(_contact_swing["speed"]) / 3.6
+		ball += Vector3(0.0, -t * speed, -t * 4.0)
+		ball_actor.show_at(ball)
+		# (Not until it is past the camera, in front of the plate: going by the lens it filled
+		# a corner of the picture.)
+		ball_actor.visible = ball.y < HR_REPLAY_CAMERA_Y - 3.5
+	var left: bool = _contact_swing["left"]
+	var side := -1.0 if left else 1.0
+	batter.visible = true
+	batter.scale.x = side
+	batter.position = Field.to_world(Vector3(_box.x * side, _box.y, 0.0))
+	batter.rotation.y = -PI / 2.0 if not left else PI / 2.0
+	batter.show_bat = true
+	_dropped_bat.visible = false
+	batter.ease_stop()
+	batter.look_at_world(Field.to_world(ball))
+	batter.apply_joints(motion.replay_frame(_contact_swing["kept"], t), motion.clip, (_contact_swing["reach"] as Vector3) * motion.replay_reach_weight(t))
+	return ball
+
+
+## Whether the batter had his bat in his hands before the replay took it up and dropped it.
+var _bat_before_replay := true
 
 
 var _replay_kind := &"home_run"
@@ -6411,8 +6623,28 @@ var _box_empty := false
 const REPLAY_PACE := 0.7
 
 
+## A home run's replay: the swing from HR_REPLAY_LEAD s before contact to HR_REPLAY_SWING s
+## after it (the bat coming through and the ball off it) at HR_REPLAY_SWING_PACE, the ball's
+## flight after it at HR_REPLAY_FLIGHT_PACE. (The play starts at contact: from there alone the
+## swing was over, and the replay of it showed him dropping his bat and looking up: game_film,
+## 2026-12-06.)
+const HR_REPLAY_LEAD := 0.3
+const HR_REPLAY_SWING := 0.4
+## How far in front of the plate (m) the replay's camera on the swing stands.
+const HR_REPLAY_CAMERA_Y := 7.5
+const HR_REPLAY_SWING_PACE := 0.4
+const HR_REPLAY_FLIGHT_PACE := 1.15
+
+
 func _show_replay() -> void:
+	if not _replay_shown:
+		_bat_before_replay = batter.show_bat
 	var t := _replay_window.x + broadcast.time * REPLAY_PACE
+	var pace := REPLAY_PACE
+	if _replay_kind != &"catch":
+		var swing_for := (HR_REPLAY_SWING + HR_REPLAY_LEAD) / HR_REPLAY_SWING_PACE
+		pace = HR_REPLAY_SWING_PACE if broadcast.time < swing_for else HR_REPLAY_FLIGHT_PACE
+		t = -HR_REPLAY_LEAD + broadcast.time * HR_REPLAY_SWING_PACE if broadcast.time < swing_for else HR_REPLAY_SWING + (broadcast.time - swing_for) * HR_REPLAY_FLIGHT_PACE
 	if t > _replay_window.y:
 		t = _replay_window.y
 	var keep_play := _play
@@ -6421,9 +6653,11 @@ func _show_replay() -> void:
 	_play = _replay_play
 	_moves = _replay_moves
 	_finish = _replay_finish
-	_frame_time = 1.0 / 60.0 * REPLAY_PACE
-	_show_play(t)
-	var ball := _ball_at(_play.timeline, t)
+	_frame_time = 1.0 / 60.0 * pace
+	_show_play(maxf(t, 0.0))
+	var ball := _ball_at(_play.timeline, maxf(t, 0.0))
+	if _replay_kind != &"catch":
+		ball = _replay_swing(t, ball)
 	_replay_finish = _finish
 	_finish = keep_finish
 	_play = keep_play
@@ -6437,13 +6671,22 @@ func _show_replay() -> void:
 		var stand := flat - back * 10.0 + off
 		camera.fov = 34.0
 		camera.look_at_from_position(Field.to_world(Vector3(stand.x, stand.y, 2.6)), Field.to_world(Vector3(spot.x, spot.y, 1.0).lerp(ball, 0.35)))
+	elif t < HR_REPLAY_SWING:
+		# The swing from in front of him, low, a little to his open side: his face and the bat
+		# coming through, the catcher and the umpire behind him.
+		var bx := Field.to_field(batter.global_position).x
+		var open := -signf(bx) if absf(bx) > 0.1 else 1.0
+		camera.fov = 24.0
+		camera.look_at_from_position(Field.to_world(Vector3(open * 1.1, HR_REPLAY_CAMERA_Y, 1.45)), Field.to_world(Vector3(bx * 0.6, 0.2, 1.15)))
 	else:
-		# Over the batter's shoulder, following the ball out with the field kept under it (from
-		# low in foul ground the picture was all sky).
-		var side := 1.0 if ball.x >= 0.0 else -1.0
-		var from := Vector3(-side * 3.0, -7.0, 3.4)
-		camera.fov = 55.0
-		camera.look_at_from_position(Field.to_world(from), Field.to_world(Vector3(ball.x, ball.y, clampf(ball.z * 0.45, 0.5, 14.0))))
+		# The ball out: from high behind the plate, drawn in on the ground under it and the
+		# stands it goes into, the ball high in the picture (on the ball itself the picture was
+		# all sky for two seconds: hr_trot capture, 2026-12-05).
+		var from := Vector3(clampf(ball.x * 0.1, -5.0, 5.0), -14.0, 16.0)
+		var look := Vector3(ball.x, ball.y, clampf(ball.z * 0.35, 0.0, FLY_LOOK_OUT))
+		var reach := Field.to_world(from).distance_to(Field.to_world(look))
+		camera.fov = clampf(rad_to_deg(2.0 * atan(maxf(OUTFIELD_FRAME, ball.z - look.z + 4.0) / maxf(reach, 1.0))), 20.0, 48.0)
+		camera.look_at_from_position(Field.to_world(from), Field.to_world(look))
 	catcher.visible = true
 	umpire.visible = true
 	_replay_shown = true

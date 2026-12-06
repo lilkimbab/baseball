@@ -569,7 +569,8 @@ func test_a_highlight_slows_the_play_and_brings_the_camera_close() -> void:
 		var back := Field.to_field(scene.camera.position)
 		assert_almost_eq(back.y, -14.0, 0.01, "cut back to the high camera behind the plate")
 		assert_almost_eq(back.z, 16.0, 0.01)
-		assert_almost_eq(scene.camera.fov, 48.0, 0.01)
+		# (Drawn in on the outfield, the further off the tighter: game_film, 2026-12-05.)
+		assert_between(scene.camera.fov, MatchScene.OUTFIELD_FOV_TIGHT, 48.0, "the outfield framed from there")
 
 
 func test_the_game_is_played_in_its_weather() -> void:
@@ -662,6 +663,66 @@ func test_a_walk_off_mobs_the_hero() -> void:
 	assert_true(scene.batter.visible)
 	for fig: Puppet in scene._rush:
 		assert_false(fig.visible)
+
+
+func test_a_walk_off_mob_leaves_the_camera_its_view_and_comes_bare_handed() -> void:
+	# (Ringed all round, the near ones' backs hid him; out of the dugout with fielders' gloves on:
+	# walk-off film, 2026-12-05.)
+	var scene := _start(3)
+	scene._plan_walk_off(scene.game.teams[GameState.HOME].batter_at(0))
+	var open := (Vector2(9.0, -5.0) - Vector2(0.0, 0.8)).angle()
+	for i: int in scene._rush_plan.size():
+		assert_false(scene._rush[i].show_glove, "bare hands")
+		if i == 0:
+			continue
+		var to: Vector3 = (scene._rush_plan[i] as Array)[2]
+		var off := absf(angle_difference(open, Vector2(to.x, to.y - 0.8).angle()))
+		assert_gt(off, MatchScene.WALK_OFF_GAP * 0.5 - 0.01, "none of them between the camera and him")
+
+
+func test_the_scenes_dress_their_men_for_the_part() -> void:
+	# Gloves on the fielding side only; the catcher in his gear and mitt, his mask off; the
+	# medics bare-handed (they knelt at the man down in fielders' gloves: injury capture,
+	# 2026-12-05).
+	var scene := _start(5)
+	scene._plan_bench_clear()
+	var fs := scene.field_scenes
+	var fielding := scene.game.fielding()
+	var catcher_id := scene.game.teams[fielding].fielder_at(Position.Kind.C)
+	for i: int in fs.plan.size():
+		var e: Dictionary = fs.plan[i]
+		assert_eq(scene._rush[i].show_glove, int(e["side"]) == fielding, "a glove only on the fielding side")
+		if (e["player"] as Player).id == catcher_id:
+			assert_true(scene._rush[i].gear.has(&"ChestProtector"), "the catcher in his gear")
+			assert_false(scene._rush[i].gear.has(&"CatcherCage"), "his mask off")
+		else:
+			assert_true(scene._rush[i].gear.is_empty(), "the others in their uniforms")
+	fs.show(-1.0)
+	scene._plan_injury(scene.game.batter_id(), scene.game.batting())
+	for i: int in fs.plan.size():
+		assert_false(scene._rush[i].show_glove, "the man down, his trainer and the medics bare-handed")
+		assert_true(scene._rush[i].gear.is_empty(), "nothing left on from the brawl")
+
+
+func test_the_umpire_and_the_catcher_stand_in_the_scenes() -> void:
+	# Posed after the duel's own posing (the umpire had crouched in his stance inside the
+	# brawl, the catcher in his beside the man down: film, 2026-12-05).
+	var scene := _start(5)
+	scene._plan_bench_clear()
+	var fs := scene.field_scenes
+	fs.show(FieldScenes.BRAWL_LENGTH - 0.5)
+	fs.late(FieldScenes.BRAWL_LENGTH - 0.5)
+	var ump := Field.to_field(scene.umpire.position)
+	var from_knot := Vector2(ump.x - FieldScenes.BRAWL_AT.x, ump.y - FieldScenes.BRAWL_AT.y).length()
+	assert_between(from_knot, 0.8, 2.5, "the umpire at the edge of the knot")
+	assert_gt(scene.umpire.shown_hips_height(), 0.8, "standing")
+	fs.show(-1.0)
+	scene._plan_injury(scene.game.batter_id(), scene.game.batting())
+	fs.show(3.0)
+	fs.late(3.0)
+	assert_gt(scene.catcher.shown_hips_height(), 0.8, "the catcher up out of his crouch")
+	assert_gt(scene.umpire.shown_hips_height(), 0.8)
+	fs.show(-1.0)
 
 
 func test_a_hurt_man_is_carried_off_to_an_ambulance() -> void:

@@ -220,10 +220,35 @@ static func _contact_height(c: JointClip) -> float:
 	return pose[&"BatSweetSpot"].y if pose.has(&"BatSweetSpot") else 0.8
 
 
+## The swing as it is now (the blend toward the high or low swing), kept at contact for a
+## replay of it (replay_frame).
+func keep() -> Dictionary:
+	return {"other": _other, "weight": _other_weight}
+
+
+## The swing `t` s from contact (negative before it) as kept() at contact, for a replay: played
+## at the recording's own pace from just before the launch to the finish.
+func replay_frame(kept: Dictionary, t: float) -> Dictionary[StringName, Vector3]:
+	var time := clampf(contact + t, launch - 0.25, finish)
+	var pose := clip.sample(time)
+	var other: JointClip = kept.get("other")
+	var weight: float = kept.get("weight", 0.0)
+	if other != null and weight > 0.0:
+		pose = JointClip.blend(pose, other.sample(_other_time(time, other)), weight)
+	return pose
+
+
+## How much of the reach to the ball the hands take at `t` s from contact (reach_weight, for a
+## replay).
+func replay_reach_weight(t: float) -> float:
+	var time := contact + t
+	return smoothstep(launch - 0.03, contact, time) if time < contact else 1.0 - smoothstep(contact, contact + 0.22, time)
+
+
 ## The other clip's time for a time in the main clip, matching the swing's marked moments.
-func _other_time(t: float) -> float:
+func _other_time(t: float, other: JointClip = null) -> float:
 	var a: Array[float] = [0.0, stride, launch, contact, finish, clip.duration]
-	var o := _other
+	var o := other if other != null else _other
 	var oc := o.event(&"contact", o.duration * 0.8)
 	var ol := o.event(&"launch", oc - 0.13)
 	var b: Array[float] = [0.0, o.event(&"stride", maxf(ol - 0.8, 0.0)), ol, oc, o.event(&"finish", o.duration), o.duration]

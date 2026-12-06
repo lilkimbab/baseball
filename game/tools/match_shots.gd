@@ -90,6 +90,7 @@ var _last_play: PlayResult
 ## every second frame as the game shows it (the user, 2026-12-05: "홈런 치고 선수들과 하는
 ## 세레모니도 아예 이상해").
 var _hr_finish := false
+var _hr_trot := false
 var _hr_frames := 0
 var _hr_play: PlayResult
 var _change_frames := 0
@@ -167,7 +168,7 @@ func _initialize() -> void:
 	_review = args.has("review")
 	if _review:
 		_highlight = true
-	# --want dp|error|dive (with --review): only plays of that kind, the rest hurried by.
+	# --want dp|error|dive|fly|run|tag (with --review): only plays of that kind, the rest hurried by.
 	_review_want = str(args.get("want", ""))
 	_chase_cam = args.has("chase-cam")
 	if _review_want == "error":
@@ -192,7 +193,11 @@ func _initialize() -> void:
 	_steals = args.has("steals")
 	_steal_key = args.has("steal-key")
 	_after_replay = args.has("after-replay")
-	_hr_finish = args.has("hr-finish")
+	_hr_finish = args.has("hr-finish") or args.has("hr-trot")
+	if _hr_finish:
+		Settings.ensure_loaded()
+		Settings.broadcast = true
+	_hr_trot = args.has("hr-trot")
 	if _after_replay:
 		_highlight = true
 	_change = args.has("change") or args.has("change-later")
@@ -236,7 +241,7 @@ func _initialize() -> void:
 		root.add_child.call_deferred(_close)
 	_fielding = args.has("fielding")
 	_manual = args.has("manual")
-	_highlight = args.has("highlight")
+	_highlight = args.has("highlight") or _review or args.has("after-replay")
 	_bullpen = args.has("bullpen")
 	if _bullpen:
 		Engine.time_scale = 1.0
@@ -256,7 +261,7 @@ func _initialize() -> void:
 	# change, a replay); the other shots are taken without them.
 	_broadcast = args.has("broadcast")
 	Settings.ensure_loaded()
-	Settings.broadcast = _broadcast or _change or args.has("after-replay")
+	Settings.broadcast = _broadcast or _change or args.has("after-replay") or _hr_finish
 	if _broadcast:
 		Engine.time_scale = 1.0
 	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual or _catches else -1)
@@ -865,6 +870,10 @@ func _highlight_shots() -> bool:
 					_review_match = pl.result in [PaResult.Kind.GROUND_OUT, PaResult.Kind.SINGLE, PaResult.Kind.DOUBLE, PaResult.Kind.TRIPLE, PaResult.Kind.FIELDERS_CHOICE, PaResult.Kind.DOUBLE_PLAY]
 				"dpdive":
 					_review_match = pl.result == PaResult.Kind.DOUBLE_PLAY or not pl.timeline.dive_keys.is_empty()
+				"tag":
+					# A man who takes a throw and tags with it (the ball had jumped out of his glove
+					# at the tag: play_audit 2026-12-06).
+					_review_match = _takes_and_tags(_scene._moves)
 				_:
 					_review_match = true
 		var watched := _review_match or _review_want == ""
@@ -1011,7 +1020,8 @@ func _hr_finish_shots() -> bool:
 		return false
 	Engine.time_scale = 1.0
 	var plan := _scene._finish_plan()
-	if _scene._play == _hr_play and not plan.is_empty() and _scene._play_time >= float(plan["home"]) - 1.0:
+	# (--hr-trot: the whole trot, from its first piece.)
+	if _scene._play == _hr_play and not plan.is_empty() and (_scene._play_time >= float(plan["home"]) - 1.0 or (_hr_trot and _scene.hr_trot_on())):
 		if _hr_frames % 2 == 0:
 			_shoot("hr_%04d" % (_hr_frames / 2))
 			var line := "match_shots: hr f%04d t %.2f home %.2f B %s %s" % [_hr_frames / 2, _scene._play_time, float(plan["home"]), Field.to_field(_scene.batter.global_position), String(_scene._doing.get(_scene.batter, &""))]
@@ -1023,7 +1033,15 @@ func _hr_finish_shots() -> bool:
 			print(line)
 		_hr_frames += 1
 	elif _hr_frames > 0 and _scene._play != _hr_play:
-		return _due.is_empty()
+		# (And what the broadcast shows after it: the fans, the replay.)
+		var b := _scene.broadcast
+		if b.current != null:
+			if _hr_frames % 3 == 0:
+				_shoot("hr_%04d" % (_hr_frames / 2))
+				print("match_shots: hr f%04d after: %s t %.2f" % [_hr_frames / 2, Broadcast.Kind.keys()[b.current.kind], b.time])
+			_hr_frames += 1
+			return false
+		return _due.is_empty() and _scene.state == DuelScene.State.PRE_PITCH
 	return false
 
 
@@ -1219,4 +1237,19 @@ func _pickoff_key_shots() -> bool:
 		DuelScene.State.CHARGE:
 			if _scene.ring >= _scene.sweet - 0.02:
 				_scene.release_pitch_button()
+	return false
+
+
+## Whether a fielder in the play takes the ball and then tags with it, nobody else having it
+## between (--want tag).
+static func _takes_and_tags(moves: PlayMoves) -> bool:
+	if moves == null:
+		return false
+	for key: String in moves.by_key:
+		var caught := false
+		for m: PlayMoves.Moment in moves.by_key[key]:
+			if m.kind == PlayMoves.Kind.CATCH:
+				caught = true
+			elif m.kind == PlayMoves.Kind.TAG and caught:
+				return true
 	return false

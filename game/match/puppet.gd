@@ -117,6 +117,11 @@ func ease_step(_dt: float) -> void:
 	pass
 
 
+## Ends an easing under way: the next pose is shown as it is.
+func ease_stop() -> void:
+	pass
+
+
 ## How high the hips are as shown (m, in the puppet's space).
 func shown_hips_height() -> float:
 	return (joints.get(&"Hips", Vector3.ZERO) as Vector3).y

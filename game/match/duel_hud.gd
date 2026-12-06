@@ -25,7 +25,7 @@ func _draw_hud() -> void:
 	if scene == null or scene.duel == null:
 		return
 	begin()
-	var at_the_plate := scene.plate_marks_visible()
+	var at_the_plate := scene.aim_marks_visible()
 	if at_the_plate:
 		_draw_zone()
 	if show_count:

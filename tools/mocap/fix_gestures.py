@@ -9,8 +9,13 @@ on 2026-12-05 (docs/05-art-pipeline.md, "서 있는 자세·하이파이브 녹�
     stretch (6.9-8.3 s), squared to face -Z. The stand_wait clip (CMU 141_20) faced backwards
     and shifted and lifted its feet by up to half a metre.
 
-    python3 tools/mocap/convert_bvh.py <folder with 124_12.bvh> <out folder>
-    python3 tools/mocap/fix_gestures.py <out folder>/124_12.json content-local/animations/gestures
+  * the celebrations (2026-12-05, a walk-off's mob had stood with both arms straight up, one
+    made-up pose for all of them): cheer_jump (CMU 16_01, a hop on the spot), cheer_big_jump
+    (13_39, a jump with the arms flung out), cheer_clap (80_43 "happy", clapping), cheer_wave
+    (79_69 "very happy", the arms out and waving), each squared to face -Z and kept on the spot.
+
+    python3 tools/mocap/convert_bvh.py <folder with 124_12, 16_01, 13_39, 80_43, 79_69 .bvh> <out folder>
+    python3 tools/mocap/fix_gestures.py <out folder> content-local/animations/gestures
 """
 import json
 import math
@@ -48,8 +53,30 @@ def facing(frames, joints):
     return total / (2 * len(frames))
 
 
+## name: (CMU clip, from s, to s, kind)
+CELEBRATIONS = {
+    "cheer_jump": ("16_01", 0.0, 2.68, "gesture_cycle"),
+    "cheer_big_jump": ("13_39", 0.0, 2.93, "gesture_cycle"),
+    "cheer_clap": ("80_43", 1.0, 7.0, "gesture_loop"),
+    "cheer_wave": ("79_69", 0.8, 6.0, "gesture_loop"),
+}
+
+
+def cut(src, start, end, kind):
+    fps = src["fps"]
+    joints = src["joints"]
+    frames = [list(f) for f in src["frames"][int(start * fps):int(end * fps)]]
+    root = joints.index("Root")
+    for f in frames:
+        f[root * 3:root * 3 + 3] = [0.0, 0.0, 0.0]
+    frames = turn(frames, joints, -facing(frames, joints))
+    return {"kind": kind, "side": "R", "source": "cmu", "fps": fps, "ankle_height": src["ankle_height"],
+            "joints": joints, "events": {}, "frames": frames}
+
+
 def main():
-    still_src, gestures = sys.argv[1], sys.argv[2]
+    converted, gestures = sys.argv[1], sys.argv[2]
+    still_src = "%s/124_12.json" % converted
     for name in ("high_five_walk", "high_five_walk_left"):
         path = "%s/%s.json" % (gestures, name)
         d = json.load(open(path))
@@ -71,6 +98,10 @@ def main():
             "joints": joints, "events": {}, "frames": frames}
     json.dump(clip, open("%s/stand_still.json" % gestures, "w"))
     print("fix_gestures: stand_still, %d frames" % len(frames))
+    for name, (cmu, start, end, kind) in CELEBRATIONS.items():
+        clip = cut(json.load(open("%s/%s.json" % (converted, cmu))), start, end, kind)
+        json.dump(clip, open("%s/%s.json" % (gestures, name), "w"))
+        print("fix_gestures: %s from CMU %s, %d frames" % (name, cmu, len(clip["frames"])))
 
 
 main()
