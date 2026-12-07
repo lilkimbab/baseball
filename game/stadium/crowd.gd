@@ -92,7 +92,8 @@ func _ready() -> void:
 		var tier := park.seat_tier[i]
 		var row := park.seat_row[i]
 		var az := park.seat_az[i]
-		var item := [park.seat_pos[i], az, zone, rng.next_float(), rng]
+		var cover := park.seat_cover[i] if i < park.seat_cover.size() else 1.0
+		var item := [park.seat_pos[i], az, zone, rng.next_float(), rng, cover]
 		var near_row := tier == 0 and ((zone == Zone.BEHIND_HOME and row < 8) or (row < 4 and absf(az) >= dug.x and absf(az) <= dug.y))
 		if near_row:
 			near_items.append(item)
@@ -229,7 +230,7 @@ func _fill(mm: MultiMesh, items: Array) -> void:
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size), at))
 		var shirt := _shirt(zone, rng)
 		var person := rng.next_float() * float(_fans) / float(maxi(_people, 1))
-		if it.size() > 5:
+		if it.size() > 6:
 			# Someone on a stage: who he is, in his side's colours. A cheerleader's picture
 			# covers more than a fan's (her arms reach wide): her card is that much bigger.
 			person = (float(it[5]) + 0.5) / float(maxi(_people, 1))
@@ -243,7 +244,9 @@ func _fill(mm: MultiMesh, items: Array) -> void:
 		# Everyone's top is dyed: the club's colours in the cheering sections, ordinary colours
 		# elsewhere (the Korean crowd's people share a few suits: undyed, rows of the same shirt).
 		var dyed := 1.0
-		mm.set_instance_color(i, Color(shirt.r, shirt.g, shirt.b, 1.0))
+		# (Its alpha: how much of the sky his seat sees, the shade under a tier or a roof.)
+		var cover := float(it[5]) if it.size() == 6 else 1.0
+		mm.set_instance_color(i, Color(shirt.r, shirt.g, shirt.b, cover))
 		mm.set_instance_custom_data(i, Color(float(it[3]), float(zone), dyed, person))
 
 

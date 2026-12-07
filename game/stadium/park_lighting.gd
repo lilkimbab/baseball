@@ -159,7 +159,11 @@ func set_cover(cover: int) -> void:
 		bounce.light_energy *= lerpf(1.0, 0.6, thick)
 	environment.ambient_light_energy *= lerpf(1.0, 1.25, thick)
 	environment.ambient_light_color = environment.ambient_light_color.lerp(Color(0.6, 0.62, 0.66), thick * 0.6)
-	environment.fog_density *= lerpf(1.0, 2.2, thick)
+	if environment.fog_mode == Environment.FOG_MODE_DEPTH:
+		environment.fog_density = minf(environment.fog_density * lerpf(1.0, 1.3, thick), 0.95)
+		environment.fog_depth_begin *= lerpf(1.0, 0.6, thick)
+	else:
+		environment.fog_density *= lerpf(1.0, 2.2, thick)
 	environment.fog_light_color = environment.fog_light_color.lerp(Color(0.66, 0.68, 0.71), thick)
 	environment.adjustment_saturation *= lerpf(1.0, 0.85, thick)
 	if environment.sky != null:
@@ -263,8 +267,18 @@ func _environment() -> Environment:
 	env.glow_intensity = 0.35 if time == &"day" else 0.55
 	env.glow_bloom = 0.04
 	env.fog_enabled = true
-	# Thin haze: hills a kilometre off keep their colour and their shape.
-	env.fog_density = 0.00042 if not indoor() else 0.0004
+	# (Under a dome: a thin haze.)
+	env.fog_density = 0.0004
+	if not indoor():
+		# The air between the park and the town (2026-12-06, ui2.md: the town beyond the stands
+		# stood as sharp and as bright as the stands, a flat picture): nothing in the park is
+		# hazed, the town a few hundred metres off a fifth, the hills two kilometres off most of
+		# the way, as on a hazy Korean summer day. Thinner at night, when the town is lights.
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin = 150.0
+		env.fog_depth_end = 2400.0
+		env.fog_depth_curve = 0.32
+		env.fog_density = {&"day": 0.68, &"dusk": 0.58}.get(time, 0.4)
 	env.fog_sun_scatter = 0.15
 	env.fog_sky_affect = 0.2
 	env.adjustment_enabled = true

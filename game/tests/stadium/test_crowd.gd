@@ -26,6 +26,27 @@ func test_the_parks_lay_out_their_seats_in_zones() -> void:
 			break
 
 
+func test_the_seats_under_an_upper_tier_or_a_roof_are_in_its_shade() -> void:
+	# grand_park: two tiers behind home and down the lines, a roof over them.
+	var park := _park("grand_park")
+	assert_eq(park.seat_cover.size(), park.seat_pos.size())
+	var front := 1.0
+	var under := 1.0
+	for i: int in park.seat_pos.size():
+		if park.seat_tier[i] == 0 and park.seat_row[i] == 0:
+			front = minf(front, park.seat_cover[i])
+		if park.seat_tier[i] == 0 and park.seat_zone[i] != Crowd.Zone.OUTFIELD:
+			under = minf(under, park.seat_cover[i])
+	assert_eq(front, 1.0, "the front rows are in the open")
+	assert_between(under, 0.4, 0.6, "the back rows of the lower tier deep under the upper one")
+	# harbor_field: one open tier, no roof.
+	var open := _park("harbor_field")
+	var least := 1.0
+	for c: float in open.seat_cover:
+		least = minf(least, c)
+	assert_eq(least, 1.0, "nothing hangs over an open park's seats")
+
+
 func test_twenty_thousand_are_drawn_at_full_density_in_three_levels() -> void:
 	var park := _park("grand_park")
 	var crowd := Crowd.new(park)

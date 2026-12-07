@@ -11,7 +11,7 @@ var _frames := 0
 var _view := 0
 var _cam: Camera3D
 var _time := "day"
-const VIEWS := ["bat", "pitch", "high", "outfield", "line", "board"]
+const VIEWS := ["bat", "pitch", "high", "outfield", "line", "board", "plate", "mound"]
 
 
 func _initialize() -> void:
@@ -52,6 +52,8 @@ func _process(_delta: float) -> bool:
 	if VIEWS[_view] == "bat":
 		_scene.camera.make_current()
 	else:
+		# (The game held still, so its own cameras do not take the picture back.)
+		_scene.process_mode = Node.PROCESS_MODE_DISABLED
 		_cam.make_current()
 	match VIEWS[_view]:
 		"pitch":
@@ -71,6 +73,13 @@ func _process(_delta: float) -> bool:
 		"line":
 			cam.look_at_from_position(Field.to_world(Vector3(4.0, 30.0, 1.8)), Field.to_world(Vector3(26.0, 6.0, 0.5)))
 			cam.fov = 60.0
+		"plate":
+			# The ground round home plate close up: the boxes, the plate, the catcher's spot.
+			cam.look_at_from_position(Field.to_world(Vector3(3.2, 3.6, 2.0)), Field.to_world(Vector3(0.0, -0.2, 0.0)))
+			cam.fov = 50.0
+		"mound":
+			cam.look_at_from_position(Field.to_world(Vector3(2.5, 13.5, 1.8)), Field.to_world(Vector3(0.0, 17.8, 0.0)))
+			cam.fov = 50.0
 	if _frames % 6 == 0:
 		root.get_texture().get_image().save_png("%s_%s_%s_%s.png" % [_prefix, _parks[_parks.find(_scene.stadium_id)], _time, VIEWS[_view]])
 		print("stadium_shots: %s %s" % [_scene.stadium_id, VIEWS[_view]])

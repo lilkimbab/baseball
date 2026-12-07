@@ -56,6 +56,8 @@ varying vec3 v_tint;
 varying float v_dyed;
 // Each person's own light: how brightly his place is lit and how much colour his clothes have.
 varying float v_own;
+// How much of the sky his seat sees (COLOR.a): in the shade of the tier above or the roof.
+varying float v_cover;
 
 void vertex() {
 	int zone = int(INSTANCE_CUSTOM.y + 0.5);
@@ -143,6 +145,7 @@ void vertex() {
 	// (Cheerleaders are never mirrored: the routine stays the same for all of them.)
 	v_flip = person >= fans ? 0.0 : step(0.5, fract(phase * 7.77 + INSTANCE_CUSTOM.w * 3.1));
 	v_tint = COLOR.rgb;
+	v_cover = COLOR.a;
 	v_dyed = INSTANCE_CUSTOM.z;
 	v_own = fract(INSTANCE_CUSTOM.w * 91.7 + INSTANCE_CUSTOM.x * 7.3);
 
@@ -185,6 +188,7 @@ void fragment() {
 	float grey = dot(colour, vec3(0.3, 0.59, 0.11));
 	colour = mix(vec3(grey), colour, mix(0.92, 0.8, far) + 0.12 * (v_own - 0.5));
 	colour *= 0.74 + 0.3 * v_own;
+	colour *= v_cover;
 	colour = mix(colour, haze * 0.8, far * 0.07);
 	ALBEDO = colour;
 	ROUGHNESS = 0.9;

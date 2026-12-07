@@ -73,6 +73,9 @@ var seat_az := PackedFloat32Array()
 var seat_row := PackedInt32Array()
 var seat_tier := PackedByteArray()
 var seat_zone := PackedByteArray()
+## How much of the sky each seat sees (0.4 deep under an upper tier or a roof to 1 in the open):
+## the crowd there is that much in shade.
+var seat_cover := PackedFloat32Array()
 ## Ad boards along the wall behind home and the upper tier's front, made as the stands are.
 var _ads: SurfaceTool
 var _ads_along := 0.0
@@ -266,8 +269,10 @@ func _build_plate(at: Vector2, yaw: float) -> void:
 		for corner: Vector3 in [Vector3(middle.x, middle.y, RISE), Vector3(a.x, a.y, RISE), Vector3(b.x, b.y, RISE), Vector3(a.x, a.y, RISE), Vector3(a.x, a.y, 0.0), Vector3(b.x, b.y, RISE), Vector3(b.x, b.y, RISE), Vector3(a.x, a.y, 0.0), Vector3(b.x, b.y, 0.0)] as Array[Vector3]:
 			tool.add_vertex(Field.to_world(corner))
 	tool.generate_normals()
-	var rubber := _material(CHALK, 0.7)
-	rubber.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# (Dusted with the infield's soil, as it is a few innings in: plate.gdshader.)
+	var rubber := ShaderMaterial.new()
+	rubber.shader = load("res://stadium/plate.gdshader") as Shader
+	rubber.set_shader_parameter("grain", _surface.get_shader_parameter("grain") if _surface != null else grain_texture(false))
 	_node(tool.commit(), rubber)
 
 
@@ -610,6 +615,40 @@ func _stand_top(az: float) -> float:
 	return 0.0
 
 
+## What hangs over a stand section's rows (out from the field's edge and up, m): the front of
+## the upper tier's underside (over the lower tier's back rows) and the front of the roof's
+## beam (over whichever rows lie under it); INF where there is none. Laid out as _build_stands
+## lays the tiers.
+func _overhangs(rows: Array, rakes: Array, out: float, height: float, roofed: bool) -> Array[Vector2]:
+	var upper := Vector2.INF
+	for tier: int in rows.size():
+		var n := int(rows[tier])
+		if n <= 0:
+			continue
+		if tier == 1:
+			out -= 6.0
+			height += 4.5
+			upper = Vector2(out, height - 2.2)
+		out += n * ROW_DEPTH
+		height += n * ROW_DEPTH * tan(deg_to_rad(float(rakes[mini(tier, rakes.size() - 1)])))
+	var roof := Vector2(out - 18.0, height + 6.0 - 1.3) if roofed else Vector2.INF
+	return [upper, roof]
+
+
+## How much of the sky a place in the stands (out from the field's edge, up) sees past what
+## hangs over it: from the open sky (1) to 0.4 deep under it, where the edge stands low over
+## the field side. (The upper tier covers the lower tier only.)
+static func _sky_seen(r: float, h: float, overhead: Array[Vector2], tier: int) -> float:
+	var seen := 1.0
+	for k: int in overhead.size():
+		var edge := overhead[k]
+		if not edge.is_finite() or (k == 0 and tier != 0) or r <= edge.x or h >= edge.y:
+			continue
+		var rise := rad_to_deg(atan2(edge.y - h, r - edge.x))
+		seen = minf(seen, lerpf(0.4, 1.0, smoothstep(12.0, 90.0, rise)))
+	return seen
+
+
 # --- Stands ---
 
 
@@ -666,6 +705,8 @@ func _build_stands() -> void:
 			var aisle := fmod(absf(mid) * deg_to_rad(1.0) * collision.boundary_distance(mid), AISLE_EVERY) < AISLE_WIDTH
 			var out := setback + front
 			var height := lip
+			var roofed := bool(section.get("roof", false)) and not fair
+			var overhead := _overhangs(rows, rakes, out, height, roofed)
 			for tier: int in rows.size():
 				var n := int(rows[tier])
 				if n <= 0:
@@ -686,13 +727,17 @@ func _build_stands() -> void:
 				var berm := str(section.get("kind", "seats")) == "berm"
 				for row: int in n:
 					var shade := 0.97 + 0.03 * float(row % 2)
+					var r0 := out + row * ROW_DEPTH
+					var h0 := height + row * rise
+					# In the shade of the tier above or the roof (2026-12-06, ui2.md: the stands
+					# stood in one even light).
+					var cover := _sky_seen(r0 + ROW_DEPTH * 0.5, h0 + rise + 1.0, overhead, tier)
 					# (Weathered concrete: at 0.42 the aisles read as white stripes down the stands.)
 					var c := Color(0.27, 0.27, 0.285) if aisle else (def.seat_color * shade)
 					if berm:
 						# A grass bank to sit on: no seats, no aisles.
 						c = Color(0.2, 0.42, 0.16) * shade
-					var r0 := out + row * ROW_DEPTH
-					var h0 := height + row * rise
+					c = Color(c.r * cover, c.g * cover, c.b * cover)
 					if aisle or berm:
 						# Stairs, and grass banks: plain steps.
 						var plain := steps if aisle else seats
@@ -711,11 +756,10 @@ func _build_stands() -> void:
 						_quad_uv(seats, _rim(az0, r0, h0), _rim(az1, r0, h0), _rim(az1, r0, h0 + rise), _rim(az0, r0, h0 + rise), Vector2(u0, 0.5), Vector2(u0 + across, 0.0))
 						_quad_uv(seats, _rim(az0, r0, h0 + rise), _rim(az1, r0, h0 + rise), _rim(az1, r0 + ROW_DEPTH, h0 + rise), _rim(az0, r0 + ROW_DEPTH, h0 + rise), Vector2(u0, 1.0), Vector2(u0 + across, 0.5))
 					if not aisle and not berm:
-						_add_seats(az0, STEP, r0 + ROW_DEPTH * 0.55, h0 + rise, row, tier, fair)
+						_add_seats(az0, STEP, r0 + ROW_DEPTH * 0.55, h0 + rise, row, tier, fair, cover)
 				out += n * ROW_DEPTH
 				height += n * rise
 			# The back wall, up to the roof where there is one, which it holds up.
-			var roofed := bool(section.get("roof", false)) and not fair
 			var lid := height + 6.0
 			var top := lid + 1.0 if roofed else height + 2.5
 			_quad(walls, _rim(az0, out, height), _rim(az1, out, height), _rim(az1, out, top), _rim(az0, out, top))
@@ -1176,7 +1220,7 @@ func _build_scoreboard() -> void:
 
 
 ## The seats along one row over an azimuth step, SEAT_PITCH apart.
-func _add_seats(az0: float, step: float, outward: float, height: float, row: int, tier: int, fair: bool) -> void:
+func _add_seats(az0: float, step: float, outward: float, height: float, row: int, tier: int, fair: bool, cover: float = 1.0) -> void:
 	var mid := az0 + step * 0.5
 	var arc := deg_to_rad(step) * (collision.boundary_distance(mid) + 0.25 + outward)
 	var n := int(arc / SEAT_PITCH)
@@ -1187,6 +1231,7 @@ func _add_seats(az0: float, step: float, outward: float, height: float, row: int
 		seat_row.append(row)
 		seat_tier.append(tier)
 		seat_zone.append(_zone_of(az, tier, row, fair))
+		seat_cover.append(cover)
 
 
 ## Which part of the crowd a seat is in (Crowd.Zone): the first-base side's cheering section
