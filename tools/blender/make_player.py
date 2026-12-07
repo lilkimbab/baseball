@@ -17,7 +17,7 @@ import sys
 import bmesh
 from mathutils.bvhtree import BVHTree
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
 from bl_ext.user_default.mpfb.services.locationservice import LocationService
@@ -144,6 +144,9 @@ BELT_HALF = 0.019
 BELT_CENTRE = 0.575
 # How far skin continues under a hem before it is removed, so no gap shows.
 TUCK = 0.05
+# How far the sock goes on up inside long trousers past their hem (m) before it is the part
+# drawn only with the trousers to the knee.
+SOCK_UNDER = 0.07
 
 SKIN, HANDS, JERSEY, BELT, PANTS, SOCKS, SHOES, UNDERSHIRT = range(8)
 # The jersey's neckline: a V in front, from the sides of the neck down to
@@ -171,7 +174,7 @@ for side, name in (("l", "Left"), ("r", "Right")):
 # Placeholder colours; the game recolours and textures everything per team.
 COLOURS = {
     "Skin": (0.80, 0.60, 0.46), "Hands": (0.80, 0.60, 0.46), "Jersey": (0.92, 0.92, 0.94),
-    "Pants": (0.88, 0.88, 0.90), "Belt": (0.04, 0.04, 0.05), "Socks": (0.10, 0.15, 0.35),
+    "Pants": (0.88, 0.88, 0.90), "Belt": (0.04, 0.04, 0.05), "Socks": (0.10, 0.15, 0.35), "SocksHigh": (0.10, 0.15, 0.35),
     "Shoes": (0.05, 0.05, 0.06), "Cap": (0.10, 0.15, 0.35), "Helmet": (0.10, 0.15, 0.35),
     "Collar": (0.10, 0.15, 0.35), "Gear": (0.08, 0.10, 0.20), "Bars": (0.10, 0.10, 0.11),
     "Undershirt": (0.10, 0.15, 0.35), "HelmetPads": (0.05, 0.05, 0.055), "GearTrim": (0.06, 0.06, 0.07),
@@ -192,7 +195,7 @@ def material(name):
         bsdf = mat.node_tree.nodes.get("Principled BSDF")
         bsdf.inputs["Base Color"].default_value = (*COLOURS[name], 1.0)
         bsdf.inputs["Roughness"].default_value = {"Skin": 0.55, "Hands": 0.55, "Helmet": 0.25}.get(name, 0.8)
-        mat.use_backface_culling = name in ("Skin", "Hands", "Socks", "Shoes")
+        mat.use_backface_culling = name in ("Skin", "Hands", "Socks", "SocksHigh", "Shoes")
     return mat
 
 
@@ -1170,13 +1173,64 @@ def wrap_uvs(bm, anatomy):
             loop[wrap].uv = (angle * WRAP_RADIUS[kind], rel.dot(d))
 
 
-def bake_folds(garment, body, out_png, pinned, size=1024, frames=40, slack=0.022):
+def pose_keys(rig, turns, posed_at):
+    """Keys the rig from its rest pose (frame 1) into a pose (frame posed_at). turns: (bone,
+    axis, degrees), each bone turned about an axis of the body at rest (x to the model's left,
+    y to the back, z up) relative to its parent, parents first; or (bone, direction), the bone
+    turned to point that way in its parent's frame."""
+    for turn in turns:
+        name = turn[0]
+        pb = rig.pose.bones[name]
+        if len(turn) == 3:
+            axis, angle = Vector(turn[1]), math.radians(turn[2])
+        else:
+            rest = pb.bone.vector.normalized()
+            want = Vector(turn[1]).normalized()
+            axis, angle = rest.cross(want), rest.angle(want)
+        pb.rotation_mode = 'QUATERNION'
+        local = (pb.bone.matrix_local.to_3x3().inverted() @ axis).normalized()
+        pb.rotation_quaternion = Quaternion()
+        pb.keyframe_insert("rotation_quaternion", frame=1)
+        pb.rotation_quaternion = Quaternion(local, angle)
+        pb.keyframe_insert("rotation_quaternion", frame=posed_at)
+
+
+def rest_rig(rig):
+    rig.animation_data_clear()
+    for pb in rig.pose.bones:
+        pb.rotation_quaternion = Quaternion()
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.location = (0.0, 0.0, 0.0)
+    bpy.context.scene.frame_set(1)
+
+
+# The pose the bent folds are baked in (bake_folds' `pose`), and how far it bends the hips and
+# knees (the game blends the bent folds in as a leg bends toward these: match/skinned_puppet.gd).
+BENT_HIP = 40.0
+BENT_KNEE = 55.0
+BENT_POSE = [(bone + side, (1.0, 0.0, 0.0), degrees) for side in ("_l", "_r")
+             for bone, degrees in (("thigh", -BENT_HIP), ("calf", BENT_KNEE), ("foot", BENT_HIP - BENT_KNEE))]
+# The jersey's, in a right-handed batter's stance (a left-hander is drawn as his mirror image):
+# leaning over the plate, the front upper arm out in front of the chest, the back one out to the
+# side with the elbow at about the shoulder's height (the mean of the game's 20 recorded stances,
+# in each shoulder's frame). The game blends these in arm by arm as each comes near where it is
+# here (match/skinned_puppet.gd ARM_BENT: the same directions, in the game's axes).
+BENT_ARMS = {"upperarm_l": (-0.36, -0.89, -0.26), "upperarm_r": (-0.83, -0.39, -0.41)}
+STANCE_POSE = [("spine_01", (1.0, 0.0, 0.0), 8.0), ("spine_02", (1.0, 0.0, 0.0), 8.0),
+               *BENT_ARMS.items()]
+
+
+def bake_folds(garment, body, out_png, pinned, size=1024, frames=40, slack=0.022, rig=None, pose=(), rest_png=None, below=None):
     """Bakes a garment's folds into a normal map: a finer copy of it is hung
     on the body as cloth, held where it is held in life (pinned(co) -> True), given a little
     more cloth than the body needs (slack: 2%; at 4.5% a fitted jersey settled into lumps that
     made the body under it look uneven) so it gathers into folds as it settles, and the
     difference between the settled copy and the garment is baked onto the garment's own UVs.
-    The game lays the map on the uniform; the folds stay where the cloth settled."""
+    The game lays the map on the uniform; the folds stay where the cloth settled.
+
+    With a pose (pose_keys' turns), the body moves into it over the first half of the frames
+    with the cloth on, and the folds are baked onto the garment as posed: the creases a bent
+    knee and hip gather the cloth into, which the game lays over the others as the leg bends."""
     scene = bpy.context.scene
     hi = garment.copy()
     hi.data = garment.data.copy()
@@ -1190,6 +1244,14 @@ def bake_folds(garment, body, out_png, pinned, size=1024, frames=40, slack=0.022
         bpy.ops.object.modifier_apply(modifier=sub.name)
     pins = hi.vertex_groups.new(name="Pins")
     pins.add([v.index for v in hi.data.vertices if pinned(v.co)], 1.0, 'REPLACE')
+    if pose:
+        # The copy moves with the body (its skin weights came with it through the subdivision);
+        # the cloth takes the moved points as where the pins are and the springs' rest lengths
+        # from the first frame, at rest.
+        hi.modifiers.new("Armature", 'ARMATURE').object = rig
+        pose_keys(rig, pose, frames // 2)
+        print("make_player: %s bent folds: body %s, garment %s" % (
+            garment.name, [m.type for m in body.modifiers], [m.type for m in garment.modifiers]))
 
     collide = body.modifiers.new("Collide", 'COLLISION')
     collide.settings.thickness_outer = 0.004
@@ -1218,7 +1280,9 @@ def bake_folds(garment, body, out_png, pinned, size=1024, frames=40, slack=0.022
     hi.modifiers.clear()
     hi.data = settled
     body.modifiers.remove(collide)
-    scene.frame_set(1)
+    if not pose:
+        scene.frame_set(1)
+    # (Posed, the garment stays in the pose for the bake: the last frame.)
 
     # Bake: the settled cloth's surface onto the garment, as tangent-space normals.
     image = bpy.data.images.new(garment.name + "Folds", size, size, alpha=False)
@@ -1233,8 +1297,11 @@ def bake_folds(garment, body, out_png, pinned, size=1024, frames=40, slack=0.022
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 1
     scene.render.bake.use_selected_to_active = True
-    scene.render.bake.cage_extrusion = 0.02
-    scene.render.bake.max_ray_distance = 0.035
+    # (Posed, the garment folds in behind the knee and at the front of the hip, its skin
+    # weights pulling it into the body, while the cloth stays outside: there the rays have
+    # further to go, and missing it left holes in the shade.)
+    scene.render.bake.cage_extrusion = 0.05 if pose else 0.02
+    scene.render.bake.max_ray_distance = 0.1 if pose else 0.035
     scene.render.bake.margin = 8
     for obj in bpy.data.objects:
         obj.select_set(obj in (hi, garment))
@@ -1274,7 +1341,12 @@ def bake_folds(garment, body, out_png, pinned, size=1024, frames=40, slack=0.022
     for mat, node in added:
         mat.node_tree.nodes.remove(node)
     bpy.data.objects.remove(hi)
+    if pose:
+        # Back at rest for everything fitted after (the gear is fitted to the body as it rests).
+        rest_rig(rig)
     fold_maps.soften(out_png)
+    if pose:
+        fold_maps.keep_folds(out_png, rest_png, below)
     print("make_player: baked %s folds to %s (and the shade in them)" % (garment.name, out_png))
 
 
@@ -1356,7 +1428,10 @@ def strip_body(body, under_jersey=None):
         if face[region] == JERSEY and under_jersey is not None and under_jersey(face):
             face.material_index = 3
         if is_sock(face):
-            face.material_index = 2
+            # The sock well up inside long trousers is a part of its own ("SocksHigh"), drawn
+            # only for a man who wears his trousers to the knee: with a knee bent the calf
+            # came out through the trouser leg as a patch of sock (2026-12-07).
+            face.material_index = 4 if face[region] == PANTS and face[depth] > SOCK_UNDER else 2
     # Keep the textured skin if there is one; the hands get their own copy so the game can
     # swap them for batting gloves.
     textured = body.data.materials[0] if len(body.data.materials) > 0 else None
@@ -1368,7 +1443,7 @@ def strip_body(body, under_jersey=None):
     else:
         skin, hands = material("Skin"), material("Hands")
     body.data.materials.clear()
-    for mat in (skin, hands, material("Socks"), material("Undershirt")):
+    for mat in (skin, hands, material("Socks"), material("Undershirt"), material("SocksHigh")):
         body.data.materials.append(mat)
     bm.to_mesh(body.data)
     bm.free()
@@ -1691,6 +1766,23 @@ def main():
                    lambda co: co.z > j_top - 0.1 or co.z < j_bottom + 0.035)
         bake_folds(pants, body, stem + "_pants_folds.png",
                    lambda co: co.z > p_top - 0.05 or co.z < p_bottom + 0.03, size=1024)
+        # And with the hips and knees bent (a batter's stance, a fielder's crouch): the game
+        # blends these in leg by leg as it bends.
+        # (With more cloth to spare than the hanging folds: a bent knee and hip gather what
+        # there is into a few deep folds, and at 2% they came out faint.)
+        # Only from the middle of the thigh down: at the front of the hip and the fork the bent
+        # cloth is caught between belly and thigh and settles into a tangle, which showed as
+        # lumps round the fly (2026-12-07); the hanging folds stay there.
+        knee_z = rig.data.bones["calf_l"].head_local.z
+        hip_z = rig.data.bones["thigh_l"].head_local.z
+        thigh = lambda f: (knee_z + f * (hip_z - knee_z) - p_bottom) / (p_top - p_bottom)
+        bake_folds(pants, body, stem + "_pants_bent_folds.png",
+                   lambda co: co.z > p_top - 0.05 or co.z < p_bottom + 0.03, size=1024,
+                   frames=50, slack=0.04, rig=rig, pose=BENT_POSE,
+                   rest_png=stem + "_pants_folds.png", below=(thigh(0.45), thigh(0.75)))
+        bake_folds(jersey, body, stem + "_jersey_bent_folds.png",
+                   lambda co: co.z > j_top - 0.1 or co.z < j_bottom + 0.035,
+                   frames=50, slack=0.03, rig=rig, pose=STANCE_POSE)
     # The gear is fitted to the body before the covered skin is removed (tools/blender/gear.py).
     gear.material = material
     helmet, flaps = gear.batting_helmet(body, marks, rig)

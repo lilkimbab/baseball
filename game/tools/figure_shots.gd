@@ -4,7 +4,7 @@ extends SceneTree
 ## photographs (docs/09 section 4).
 ##
 ##   ./dev tool-win figure_shots build/figure/now [--build standard] [--team 22] [--away]
-##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready|dive|dive_back]
+##       [--headgear cap|helmet|none] [--height 1.83] [--views 0,35,90,180] [--pose standing|stance|ready|dive|dive_back|swing:<form>]
 ##       [--player 3 | --players 1,2,3 | --foreign] [--looks 1,0,1] [--mirror] [--bare] [--veins 0..1] [--umpire plate|base] [--sleeves] [--socks] [--guards] [--zoom head|top|chest|arm|legs]
 ##
 ## --bare hides the cap and lettering details (the body and plain uniform alone).
@@ -128,7 +128,16 @@ func _build() -> void:
 		if not _args.has("bare"):
 			puppet.set_logo(style.cap_letter, style.cap_ink())
 		puppet.repaint()
-		match str(_args.get("pose", "standing")):
+		var pose := str(_args.get("pose", "standing"))
+		var recorded := MotionLibrary.find(&"swing", StringName(pose.trim_prefix("swing:"))) if pose.begins_with("swing:") else null
+		if recorded != null:
+			# A recorded batting form's stance (--pose swing:b01): its first frame.
+			puppet.show_bat = true
+			puppet.apply_joints(recorded.sample(0.0), recorded)
+			pose = "recorded"
+		match pose:
+			"recorded":
+				pass
 			"stance":
 				puppet.show_bat = true
 				puppet.apply(PuppetClips.stance())

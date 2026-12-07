@@ -225,14 +225,29 @@ func test_guards_go_with_the_helmet_and_trousers_to_the_knee_show_the_socks() ->
 	assert_true(art.clip_contents)
 	assert_between(art.size.y / float((pants.get_node("Art") as SubViewport).size.y), 0.4, 0.7, "cut a little below the knee")
 	var body := puppet.find_child("Body", true, false) as MeshInstance3D
-	var socks := -1
+	var surfaces := {}
 	for surface: int in body.mesh.get_surface_count():
-		if body.mesh.surface_get_material(surface).resource_name == "Socks":
-			socks = surface
+		surfaces[body.mesh.surface_get_material(surface).resource_name] = surface
+	assert_true(surfaces.has("SocksHigh"), "run ./dev model")
+	if not surfaces.has("SocksHigh"):
+		return
 	var top := -INF
-	for v: Vector3 in body.mesh.surface_get_arrays(socks)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+	for v: Vector3 in body.mesh.surface_get_arrays(surfaces["SocksHigh"])[Mesh.ARRAY_VERTEX] as PackedVector3Array:
 		top = maxf(top, v.y)
 	assert_gt(top, 0.4, "the socks go up to the knee under the trousers")
+	var high := body.get_surface_override_material(surfaces["SocksHigh"]) as StandardMaterial3D
+	assert_not_null(high, "drawn as socks")
+	if high != null:
+		assert_eq(high.albedo_color, puppet.uniform.socks)
+	# In long trousers only the sock round the ankle is drawn: higher up, a bent knee brought
+	# the calf out through the trouser leg (2026-12-07).
+	puppet.high_socks = false
+	puppet.repaint()
+	assert_eq(body.get_surface_override_material(surfaces["SocksHigh"]), SkinnedPuppet._not_drawn(), "not drawn in long trousers")
+	top = -INF
+	for v: Vector3 in body.mesh.surface_get_arrays(surfaces["Socks"])[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+		top = maxf(top, v.y)
+	assert_between(top, 0.1, 0.25, "the sock a few centimetres up inside the hem")
 	# An umpire wears his as they are made.
 	puppet.uniform = UniformStyle.for_official(12)
 	puppet.repaint()
@@ -267,3 +282,57 @@ func test_the_jersey_is_sewn_where_its_model_is() -> void:
 	if relief != null:
 		assert_true((relief.get_child(0) as UniformArt).relief)
 		assert_almost_eq(float(relief.size.x) / (jersey.get_node("Art") as SubViewport).size.x, 0.5, 0.01, "at half the size")
+
+
+func test_the_uniform_folds_as_the_legs_bend_and_the_arms_rise() -> void:
+	# (ui2.md, 2026-12-06: "the uniform is a tube, no folds". Folds baked once with the man
+	# standing stayed the same when he crouched: the trousers have a second set, baked with the
+	# hips and knees bent, laid over leg by leg as each bends.)
+	var puppet := SkinnedPuppet.new()
+	puppet.uniform = UniformStyle.for_team(_clubs()[0], true)
+	add_child_autofree(puppet)
+	puppet.repaint()
+	var pants := puppet.find_child("Pants", true, false) as MeshInstance3D
+	var cloth := pants.get_surface_override_material(0) as ShaderMaterial
+	assert_true(cloth.get_shader_parameter(&"has_bent"), "run ./dev model")
+	puppet.apply(PuppetClips.standing())
+	var straight: Array[float] = [pants.get_instance_shader_parameter(&"bend_l"), pants.get_instance_shader_parameter(&"bend_r")]
+	for bend: float in straight:
+		assert_lt(bend, 0.35, "standing (knees a little soft): mostly the folds of the cloth hanging")
+	puppet.apply(PuppetClips.catcher())
+	for side: StringName in [&"bend_l", &"bend_r"]:
+		assert_gt(float(pants.get_instance_shader_parameter(side)), 0.95, "squatting: as bent as the bake")
+	puppet.apply(PuppetClips.stance())
+	for side: StringName in [&"bend_l", &"bend_r"]:
+		assert_between(float(pants.get_instance_shader_parameter(side)), 0.3, 1.0, "in his stance: part way")
+	# The jersey's, baked in a batter's stance, come in as each arm nears where it was there.
+	var jersey := puppet.find_child("Jersey", true, false) as MeshInstance3D
+	assert_true((jersey.get_surface_override_material(0) as ShaderMaterial).get_shader_parameter(&"has_bent"), "run ./dev model")
+	puppet.apply(PuppetClips.standing())
+	for side: StringName in [&"bend_l", &"bend_r"]:
+		assert_lt(float(jersey.get_instance_shader_parameter(side)), 0.35, "arms down: the folds of the jersey hanging")
+
+
+func test_a_limb_posed_as_the_folds_were_baked_has_them_all() -> void:
+	var puppet := SkinnedPuppet.new()
+	add_child_autofree(puppet)
+	var sk := puppet.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var globals: Array[Transform3D] = []
+	for i: int in sk.get_bone_count():
+		globals.append(sk.get_bone_global_rest(i))
+	for side: String in ["Left", "Right"]:
+		assert_almost_eq(puppet.arm_bend(globals, side), 0.0, 0.01, "%s arm at rest" % side)
+		assert_almost_eq(puppet.leg_bend(globals, side), 0.0, 0.05, "%s leg at rest" % side)
+	# The left upper arm turned about the shoulder to point as in the bake.
+	var upper := sk.find_bone("LeftUpperArm")
+	var lower := sk.find_bone("LeftLowerArm")
+	var pivot := globals[upper].origin
+	var turn := Basis(Quaternion((globals[lower].origin - pivot).normalized(), SkinnedPuppet.ARM_BENT["Left"].normalized()))
+	globals[lower] = Transform3D(turn * globals[lower].basis, pivot + turn * (globals[lower].origin - pivot))
+	assert_almost_eq(puppet.arm_bend(globals, "Left"), 1.0, 0.02, "as in the bake")
+	# The left knee bent as far as in the bake (the shin turned back about the knee).
+	var knee := sk.find_bone("LeftLowerLeg")
+	var ankle := sk.find_bone("LeftFoot")
+	var back := Basis(Vector3.RIGHT, deg_to_rad(SkinnedPuppet.BENT_KNEE))
+	globals[ankle].origin = globals[knee].origin + back * (globals[ankle].origin - globals[knee].origin)
+	assert_almost_eq(puppet.leg_bend(globals, "Left"), 1.0, 0.05, "knee bent as in the bake")

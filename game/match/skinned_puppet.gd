@@ -106,6 +106,11 @@ var _glove_shown: StringName = &""
 
 var _skeleton: Skeleton3D
 var _mesh: MeshInstance3D
+var _pants: MeshInstance3D
+var _jersey: MeshInstance3D
+## How far each leg's trousers and each side of the jersey were last shown bent (bend_l, bend_r
+## in match/garment.gdshader).
+var _bent_shown: Array[float] = [-1.0, -1.0, -1.0, -1.0]
 var _cap: MeshInstance3D
 var _helmet: MeshInstance3D
 var _logo_colour := Color.WHITE
@@ -339,6 +344,9 @@ func _adopt_model(model: Node3D) -> void:
 	_model = model
 	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	_mesh = model.find_child("Body", true, false) as MeshInstance3D
+	_pants = model.find_child("Pants", true, false) as MeshInstance3D
+	_jersey = model.find_child("Jersey", true, false) as MeshInstance3D
+	_bent_shown = [-1.0, -1.0, -1.0, -1.0]
 	model.scale = Vector3.ONE * (height / mesh_top(_mesh.mesh))
 	_cap = model.find_child("Cap", true, false) as MeshInstance3D
 	_helmet = model.find_child("Helmet", true, false) as MeshInstance3D
@@ -865,6 +873,7 @@ func _pose_bones(globals: Array[Transform3D]) -> void:
 		var local := parent_global.affine_inverse() * globals[i]
 		_skeleton.set_bone_pose_position(i, local.origin)
 		_skeleton.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
+	_bend_garments(globals)
 	for side: String in JointClip.SIDES:
 		var hand := StringName(side + "Hand")
 		var index := _bone[hand]
@@ -874,6 +883,63 @@ func _pose_bones(globals: Array[Transform3D]) -> void:
 		var fingers := (turn * _hand_rest[side]).normalized()
 		var palm := _square_to(turn * _palm_rest[side], fingers)
 		_hand_frame[side] = Transform3D(Basis(fingers.cross(palm), fingers, palm), _to_puppet * globals[middle].origin)
+
+
+## How far a leg bends at the hip and the knee where the trousers' bent folds are baked
+## (tools/blender/make_player.py BENT_HIP, BENT_KNEE).
+const BENT_HIP := 40.0
+const BENT_KNEE := 55.0
+
+
+## How far each leg is bent, 0 straight to 1 bent as far as the trousers' bent folds were
+## baked: its knee, or its hip bent forward (the thigh in the pelvis's frame, against how it
+## hangs at rest), whichever is further.
+func leg_bend(globals: Array[Transform3D], side: String) -> float:
+	var hip := _bone[StringName(side + "UpperLeg")]
+	var knee := _bone[StringName(side + "LowerLeg")]
+	var thigh := globals[knee].origin - globals[hip].origin
+	var shin := globals[_bone[StringName(side + "Foot")]].origin - globals[knee].origin
+	var upper := StringName(side + "UpperLeg")
+	var lower := StringName(side + "LowerLeg")
+	var knee_bend := rad_to_deg(thigh.angle_to(shin) - _aim_rest[upper].angle_to(_aim_rest[lower]))
+	var hips := _bone[&"Hips"]
+	var pelvis := globals[hips].basis.orthonormalized() * _rest[hips].basis.orthonormalized().inverse()
+	var hung := pelvis.inverse() * thigh
+	var forward := _square_to((_origin(&"LeftUpperLeg") - _origin(&"RightUpperLeg")).cross(Vector3.UP), _aim_rest[upper])
+	var hip_bend := rad_to_deg(atan2(hung.dot(forward), hung.dot(_aim_rest[upper])))
+	return clampf(maxf(knee_bend / BENT_KNEE, hip_bend / BENT_HIP), 0.0, 1.0)
+
+
+## Where each upper arm points in the jersey's stance folds (tools/blender/make_player.py
+## BENT_ARMS, here in the game's axes: x to the model's left, y up, z to the front), in the frame
+## of the shoulder it hangs from: a right-handed batter's, the front arm out in front of the
+## chest, the back one out to the side (the mean of the 20 recorded stances).
+const ARM_BENT: Dictionary[String, Vector3] = {"Left": Vector3(-0.36, -0.26, 0.89), "Right": Vector3(-0.83, -0.41, 0.39)}
+
+
+## How near an arm is to where it is in the jersey's stance folds: 1 there, 0 as far from it as
+## at rest (or further).
+func arm_bend(globals: Array[Transform3D], side: String) -> float:
+	var upper := StringName(side + "UpperArm")
+	var shoulder := _bone[StringName(side + "Shoulder")]
+	var arm := globals[_bone[StringName(side + "LowerArm")]].origin - globals[_bone[upper]].origin
+	var turn := globals[shoulder].basis.orthonormalized() * _rest[shoulder].basis.orthonormalized().inverse()
+	var here := turn.inverse() * arm
+	var bent := ARM_BENT[side].normalized()
+	return clampf(1.0 - here.angle_to(bent) / maxf(_aim_rest[upper].angle_to(bent), 0.1), 0.0, 1.0)
+
+
+func _bend_garments(globals: Array[Transform3D]) -> void:
+	for i: int in 4:
+		var part := _pants if i < 2 else _jersey
+		if part == null or not part.visible:
+			continue
+		var side := JointClip.SIDES[i % 2]
+		var bend := leg_bend(globals, side) if i < 2 else arm_bend(globals, side)
+		# (Only when it has changed enough to see: one call to the renderer a side.)
+		if absf(bend - _bent_shown[i]) > 0.02:
+			_bent_shown[i] = bend
+			part.set_instance_shader_parameter(&"bend_l" if i % 2 == 0 else &"bend_r", bend)
 
 
 ## A recorded point moved to where it belongs for this model: scaled about the origin on the
@@ -1324,6 +1390,9 @@ func _paint_one(part: MeshInstance3D, surface: int, original: Material, source: 
 	elif String(part.name).begins_with("Eyebrows") or part.name == &"Eyelashes":
 		part.set_surface_override_material(surface, _brow_material(original, part.name == &"Eyelashes"))
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif source == "SocksHigh":
+		# The sock well up inside the trousers: only with the trousers to the knee.
+		part.set_surface_override_material(surface, _plain_material("Socks", plain["Socks"]) if high_socks else _not_drawn())
 	elif source == "Belt" and _has_wrap_uv(part):
 		part.set_surface_override_material(surface, _belt_material(part, plain[source]))
 	elif source == "Cap" and part.name == &"Cap" and plain.has(source):
@@ -1869,6 +1938,18 @@ func _plain_material(source: String, colour: Color) -> StandardMaterial3D:
 	return material
 
 
+## A surface not drawn at all (in the model for a way of wearing the uniform he does not).
+static func _not_drawn() -> ShaderMaterial:
+	if _hidden == null:
+		_hidden = ShaderMaterial.new()
+		_hidden.shader = Shader.new()
+		_hidden.shader.code = "shader_type spatial;\nrender_mode unshaded;\nvoid fragment() {\n\tdiscard;\n}\n"
+	return _hidden
+
+
+static var _hidden: ShaderMaterial
+
+
 func _glove_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.07, 0.07, 0.08)
@@ -1953,6 +2034,11 @@ func _garment_material(part: MeshInstance3D, is_jersey: bool) -> ShaderMaterial:
 	if ResourceLoader.exists(stem + "_shade.png"):
 		material.set_shader_parameter(&"has_shade", true)
 		material.set_shader_parameter(&"shade", load(stem + "_shade.png") as Texture2D)
+	# And those of the cloth with the hips and knees bent, laid over them as each leg bends.
+	if ResourceLoader.exists(stem + "_bent_folds.png") and ResourceLoader.exists(stem + "_bent_shade.png"):
+		material.set_shader_parameter(&"has_bent", true)
+		material.set_shader_parameter(&"folds_bent", load(stem + "_bent_folds.png") as Texture2D)
+		material.set_shader_parameter(&"shade_bent", load(stem + "_bent_shade.png") as Texture2D)
 	viewport.set_meta(&"look", look)
 	viewport.set_meta(&"material", material)
 	return material

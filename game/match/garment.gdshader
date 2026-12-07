@@ -25,6 +25,18 @@ uniform float folds_depth = 1.0;
 uniform bool has_shade = false;
 uniform sampler2D shade : hint_default_white, filter_linear_mipmap;
 uniform float shade_affect = 0.35;
+// The folds the cloth gathers into with the hips and knees bent (make_player.py BENT_POSE, a
+// batter's stance), and the shade in them: laid over the others leg by leg as each leg bends
+// (bend_l, bend_r: 0 straight, 1 bent as far as the bake; match/skinned_puppet.gd). The UVs
+// run across the front and the back (make_player.py make_garment): the model's left leg is the
+// far half of each.
+uniform bool has_bent = false;
+uniform sampler2D folds_bent : hint_normal, filter_linear_mipmap;
+uniform sampler2D shade_bent : hint_default_white, filter_linear_mipmap;
+// (Deeper than the hanging folds: the creases of a bent knee are the ones the eye finds.)
+uniform float folds_bent_depth = 1.5;
+instance uniform float bend_l = 0.0;
+instance uniform float bend_r = 0.0;
 
 // The cloth's own surface, along the garment's second UV map (metres of cloth round each part):
 // the knit, and the twill of the lettering; one tile every so many metres (the scans' own size).
@@ -77,8 +89,16 @@ void fragment() {
 	// (The folds' map is compressed to its two first channels, as normal maps are: its third
 	// worked out from them.)
 	vec3 f = vec3(0.0, 0.0, 1.0);
+	float bent = 0.0;
+	if (has_bent) {
+		float across = UV.x < 0.5 ? 2.0 * UV.x : 2.0 - 2.0 * UV.x;
+		bent = mix(bend_r, bend_l, smoothstep(0.42, 0.58, across));
+	}
 	if (has_folds) {
 		f.xy = texture(folds, UV).xy * 2.0 - 1.0;
+		if (bent > 0.001) {
+			f.xy = mix(f.xy, (texture(folds_bent, UV).xy * 2.0 - 1.0) * folds_bent_depth, bent);
+		}
 		f.z = sqrt(max(1.0 - dot(f.xy, f.xy), 0.0));
 	}
 	// Twill sewn on stiffens the cloth under it: the folds ease out across the lettering.
@@ -94,7 +114,11 @@ void fragment() {
 	RIM = 0.16;
 	RIM_TINT = 0.7;
 	if (has_shade) {
-		AO = mix(texture(shade, UV).r, 1.0, 0.5 * twilled);
+		float hollow = texture(shade, UV).r;
+		if (bent > 0.001) {
+			hollow = mix(hollow, texture(shade_bent, UV).r, bent);
+		}
+		AO = mix(hollow, 1.0, 0.5 * twilled);
 		AO_LIGHT_AFFECT = shade_affect;
 	}
 }
