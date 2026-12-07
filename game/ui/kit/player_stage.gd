@@ -36,8 +36,10 @@ static var pose_at := NAN
 static var pose_turn := NAN
 const BAT_AT := -0.28
 const BAT_TURN := PI + 0.35
-const GLOVE_AT := 0.35
-const GLOVE_TURN := 4.16
+## (0.35 s and 4.16 caught the ball hand still on its way, its fingers spread in front of the
+## glove, and the face turned away: the home, 2026-12-07. At 0.55 both hands are in the glove.)
+const GLOVE_AT := 0.55
+const GLOVE_TURN := 4.5
 var _held: Dictionary = {}
 var _held_clip: JointClip
 ## Looks in place of his own (the creation screen, before the career begins: PlayerLooks).

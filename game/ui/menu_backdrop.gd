@@ -167,7 +167,7 @@ var _built := ""
 ## Builds the park asked for (StadiumBuilder, its lighting at that time of day, its crowd) if it
 ## is not the one standing; the lobby's own in the afternoon when none is asked for.
 func _ensure_park() -> void:
-	var def := _want_def if _want_def != null else _park()
+	var def := _want_def if _want_def != null else _lobby_park()
 	var key := "%s@%s" % [def.id, _want_time]
 	if key == _built:
 		return
@@ -227,6 +227,21 @@ func _pregame_view() -> Array:
 	var wide := 2.0 * atan(tan(deg_to_rad(PREGAME_FOV) * 0.5) * 16.0 / 9.0)
 	var aim := Vector2(board.x - eye.x, board.y - eye.y).rotated(wide * (PREGAME_BOARD_ACROSS - 0.5))
 	return [eye, Vector3(eye.x + aim.x, eye.y + aim.y, eye.z + flat * tan(pitch)), PREGAME_FOV, view_at[3]]
+
+
+## The lobby's park, worked out again only when the club managed changes (it was worked out every
+## frame, reading the whole club pack from disk each time: the title and the home ran at 15 fps,
+## 2026-12-07).
+var _lobby_key := "?"
+var _lobby_def: StadiumDef
+
+
+func _lobby_park() -> StadiumDef:
+	var key := "" if LeagueSession.season == null else str(LeagueSession.season.my_team)
+	if key != _lobby_key or _lobby_def == null:
+		_lobby_key = key
+		_lobby_def = _park()
+	return _lobby_def
 
 
 ## The park of the club being managed, if a league is on; otherwise the first of the parks.

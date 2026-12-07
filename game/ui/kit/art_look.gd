@@ -54,6 +54,14 @@ static func ground(screen: Control, kind: StringName) -> Control:
 			var deep := Color(0.015, 0.018, 0.026)
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(1.0, 0.0), [0.0, 0.3, 0.42, 0.52], [Color(deep, 0.9), Color(deep, 0.72), Color(deep, 0.3), Color(deep, 0.0)]))
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 0.1, 0.66, 1.0], [Color(deep, 0.55), Color(deep, 0.0), Color(deep, 0.0), Color(deep, 0.9)]))
+		&"home":
+			# The home (2026-12-07): the park clear on the right where the club's man stands, dark
+			# under the card on the left, under the top bar, and along the foot under the tiles.
+			var deep := Color(0.015, 0.018, 0.026)
+			# (The card carries its own plate: the park under and below it stays a park, not a dark
+			# empty panel.)
+			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(1.0, 0.0), [0.0, 0.3, 0.5], [Color(deep, 0.5), Color(deep, 0.3), Color(deep, 0.0)]))
+			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 0.13, 0.6, 0.78, 1.0], [Color(deep, 0.55), Color(deep, 0.0), Color(deep, 0.0), Color(deep, 0.7), Color(deep, 0.92)]))
 		&"poster":
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(1.0, 0.0), [0.0, 0.3, 0.55, 0.8], [Color(0.015, 0.018, 0.026, 0.94), Color(0.015, 0.018, 0.026, 0.8), Color(0.015, 0.018, 0.026, 0.25), Color(0.015, 0.018, 0.026, 0.0)]))
 			root.add_child(_linear(Vector2(0.0, 0.0), Vector2(0.0, 1.0), [0.0, 0.7, 1.0], [Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Color(0.01, 0.012, 0.02, 0.85)]))

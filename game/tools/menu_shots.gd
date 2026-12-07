@@ -72,9 +72,9 @@ func _initialize() -> void:
 	# --no-studio: the shop's products without the studio HDRI (to compare).
 	if _args.has("no-studio"):
 		ProductStage.studio = false
-	# --mode <0-3>: the first home's cover with that mode chosen.
-	if _args.has("mode"):
-		HubScreen._pick = int(str(_args["mode"]))
+	# --tile <0-4>: the home with that picture tile holding the focus (lifted).
+	if _args.has("tile"):
+		HubScreen.focus_tile = int(str(_args["tile"]))
 	# --group <game|screen|sound|show>: the settings screen opens on that group.
 	if _args.has("group"):
 		SettingsScreen.group = str(_args["group"])
@@ -89,6 +89,15 @@ func _initialize() -> void:
 		for i: int in 6:
 			LeagueSession.season.play_day(true)
 			LeagueSession.season.advance()
+		# --game-day: on to a day the club plays (the home's "오늘 경기" with both starters).
+		if _args.has("game-day"):
+			var s := LeagueSession.season
+			for i: int in 6:
+				var g := s.my_game_today()
+				if g != null and not g.played:
+					break
+				s.play_day(true)
+				s.advance()
 	# --history <pack id> [--scenario <id>] [--ended]: the history mode's choice, or (with
 	# --ended) a season of it played to the end.
 	# --traits: a club with a few traits held and worn, to see the badge case filled.

@@ -282,8 +282,10 @@ func _star(ground: Control, team: Team, man: Player) -> void:
 	stage.set_meta(&"key", key)
 	stage.turning = false
 	stage.rest_angle = 0.38
-	stage.anchor_left = 0.44
-	stage.anchor_right = 1.16
+	# (Held at the set with both hands in the glove his head comes to the right: 0.44–1.16 cut
+	# his face at the screen's edge, 2026-12-07.)
+	stage.anchor_left = 0.38
+	stage.anchor_right = 1.08
 	stage.anchor_top = 0.06
 	stage.anchor_bottom = 1.0
 	stage.pose = &"glove"

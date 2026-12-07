@@ -35,20 +35,18 @@ func test_the_hub_reaches_every_part_in_one_click() -> void:
 	var hub := HUB.instantiate() as HubScreen
 	add_child_autofree(hub)
 	var labels := _buttons(hub)
-	# A first visit: the cover's four modes, load, settings and quit across the top, the shop and
-	# the achievements along the foot.
-	for want: String in ["친선 경기", "리그 모드", "커리어 모드", "연습 모드", "상점", "업적", "불러오기", "환경 설정", "게임 종료"]:
+	# The parts of the game as picture tiles along the foot; achievements, load, settings and quit
+	# as small buttons in the top bar (the home has no tabs: the tiles are them).
+	for want: String in ["친선 경기", "리그", "커리어", "연습", "상점", "업적", "불러오기", "환경 설정", "게임 종료"]:
 		assert_true(labels.has(want), want)
-	# The chosen mode's line stays the same height whichever it is.
-	var heights: Array[float] = []
-	for i: int in HubScreen.MODES.size():
-		hub._choose(i, false)
-		var total := 0.0
-		for row: Button in hub._rows:
-			total += row.custom_minimum_size.y
-		heights.append(total)
-	assert_eq(heights.min(), heights.max(), "the list's foot never moves")
-	hub._choose(0, false)
+	assert_eq(hub._tiles.size(), HubScreen.TILES.size())
+	for tile: ModeTile in hub._tiles:
+		assert_not_null(tile.art, "%s has its picture" % tile.title)
+	# One thing to do now, as the card's light ticket with the keyboard's focus: with nothing
+	# going, the newest save to continue, or a quick game.
+	assert_not_null(hub._first, "the card's ticket")
+	assert_true(hub._first is ShapeButton)
+	assert_true((hub._first as Button).text in ["이어하기", "경기 준비"], (hub._first as Button).text)
 	var title := TITLE.instantiate() as TitleScreen
 	add_child_autofree(title)
 	assert_false(_buttons(title).has("게임 시작"), "the title waits for a key first")
@@ -136,6 +134,16 @@ func test_the_league_poster_features_the_days_starter() -> void:
 	add_child_autofree(hub)
 	var starter := (s.teams[s.my_team] as Team).starter_ahead(0)
 	assert_eq(hub._featured()[1], starter, "the poster shows the man who starts today")
+	assert_eq((hub._first as Button).text, "경기 준비", "on a game day the card's ticket goes to it")
+	assert_true(_buttons(hub).has("라인업"))
+	# Today's two clubs on the board, the visitors on the left, each with its record and starter.
+	var g := s.my_game_today()
+	var board := _find(hub, "MatchupBoard") as MatchupBoard
+	assert_not_null(board, "the match-up board")
+	assert_eq(board.home.id, g.home)
+	assert_eq(board.away.id, g.opponent_of(g.home))
+	assert_eq(board.home_facts.size(), 2, "record and starter")
+	assert_true(board.away_facts[1].begins_with("선발 "), board.away_facts[1])
 
 
 func test_the_player_card_shows_every_rating() -> void:
@@ -237,3 +245,15 @@ func test_the_career_screen_builds_every_tab() -> void:
 	Profile.points = before
 	Profile.save_file()
 	CareerSession.last_report = null
+
+
+## The first node under `node` whose script is the class named.
+func _find(node: Node, named: String) -> Node:
+	for child: Node in node.get_children():
+		var script := child.get_script() as Script
+		if script != null and script.get_global_name() == named:
+			return child
+		var deeper := _find(child, named)
+		if deeper != null:
+			return deeper
+	return null

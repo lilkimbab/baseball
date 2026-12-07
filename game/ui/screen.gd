@@ -48,6 +48,9 @@ var dock_id := ""
 var tint := UiTheme.BRAND
 var show_dock := true
 var show_top := true
+## The parts of the game as tabs in the top bar (the home has them as its picture tiles instead,
+## and the achievements as one more small button).
+var show_tabs := true
 ## The keys shown along the foot: [key, what it does].
 var hints: Array[Array] = [["ESC", "뒤로"], ["CLICK", "선택"]]
 
@@ -175,7 +178,7 @@ func _build_top() -> void:
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.add_child(mark)
 	bar.add_child(UiKit.spacer(28.0))
-	for i: int in TABS:
+	for i: int in (TABS if show_tabs else 0):
 		var item := DOCK[i]
 		var id := str(item[0])
 		var tab := GameButton.make(str(item[1]), func() -> void: go(dock_path(id)), "", "tab")
@@ -187,6 +190,8 @@ func _build_top() -> void:
 	bar.add_child(UiKit.spacer(0.0, 0.0, true))
 	bar.add_child(_points_block())
 	bar.add_child(UiKit.spacer(8.0))
+	if not show_tabs:
+		bar.add_child(_small("medal", "업적", func() -> void: go(ACHIEVEMENTS)))
 	for i: int in range(TABS, DOCK.size()):
 		var item := DOCK[i]
 		var id := str(item[0])
