@@ -163,9 +163,11 @@ func ball_spot(hand: StringName) -> Vector3:
 	return joints[hand]
 
 
-## Forgets anything carried over from earlier recorded frames. The mannequin keeps nothing.
+## Forgets anything carried over from earlier recorded frames (the bat's way round his body).
 func reset_motion() -> void:
-	pass
+	_bat_sides.clear()
+	_bat_turned = false
+	_bat_raw_last = Vector3.ZERO
 
 
 ## Direction of the bat in a recorded frame, or zero if the recording has no bat.
@@ -240,7 +242,7 @@ const BAT_SHOULDER_OUT := 0.04
 ## through his chest on the way back from the finish, and through his helmet in some stances
 ## (the user, 2026-12-03: "방망이가 몸을 관통해"). Through the swing the bat is out in front of
 ## him and is not moved.
-func bat_clear_of_body(direction: Vector3) -> Vector3:
+func bat_clear_of_body(direction: Vector3, sides: Dictionary = {}, remember: bool = false) -> Vector3:
 	if direction.length() < 0.1:
 		return direction
 	for joint: StringName in [&"Hips", &"LeftUpperArm", &"RightUpperArm", &"LeftHand", &"RightHand"]:
@@ -251,73 +253,154 @@ func bat_clear_of_body(direction: Vector3) -> Vector3:
 	var right: Vector3 = joints[&"RightUpperArm"]
 	var shoulders := left.lerp(right, 0.5)
 	var up := (shoulders - hips).normalized()
-	var spine_from := hips + up * 0.05
-	var crown := shoulders + up * 0.3
 	# The shoulders and the top of the back, from one shoulder's outside to the other's (a bat
 	# rested on the shoulder in the stance went in at the shoulder and out of the back, off the
 	# spine's line by more than its clearance: the user, 2026-12-04, "몇몇 타자는 아직도 배트
 	# 관통").
 	var across := (right - left).normalized()
-	var shoulder_l := left - across * BAT_SHOULDER_OUT
-	var shoulder_r := right + across * BAT_SHOULDER_OUT
+	var body := {
+		"spine_from": hips + up * 0.05, "crown": shoulders + up * 0.3, "up": up, "across": across,
+		"shoulder_l": left - across * BAT_SHOULDER_OUT, "shoulder_r": right + across * BAT_SHOULDER_OUT,
+		"head": joints.get(&"Head", Vector3.INF),
+	}
 	var grip: Vector3 = (joints[&"LeftHand"] as Vector3).lerp(joints[&"RightHand"], bat_grip_share)
 	var dir := direction.normalized()
-	var end := PuppetClips.BAT_LENGTH - BAT_GRIP_FROM_KNOB
-	var head: Vector3 = joints.get(&"Head", Vector3.INF)
 	for i: int in 20:
-		var a := grip + dir * BAT_PAST_HANDS
-		var b := grip + dir * end
-		# The deepest it is into any of them: the trunk's line, the shoulders, the head.
+		# The deepest it is into any of them: the trunk's line, the shoulders, the head. With
+		# `remember`, a part the bat was against in the last frame keeps it on the side it was
+		# on while the bat is still against it (bat_steady: across the middle of a part the
+		# nearer side changed from one frame to the next, and the bat jumped across him).
 		var worst := 0.0
-		var out_to := Vector3.ZERO
-		var on_bat := Vector3.ZERO
-		var near := Geometry3D.get_closest_points_between_segments(a, b, spine_from, crown)
-		var depth := BAT_BODY_CLEARANCE - near[0].distance_to(near[1])
-		if depth > worst:
-			worst = depth
-			on_bat = near[0]
-			out_to = near[0] - near[1]
-			if out_to.length() < 0.001:
-				var to_hands := grip - spine_from
-				out_to = to_hands - up * to_hands.dot(up)
-				if out_to.length() < 0.001:
-					out_to = across.cross(up)
-		near = Geometry3D.get_closest_points_between_segments(a, b, shoulder_l, shoulder_r)
-		depth = BAT_SHOULDER_CLEARANCE - near[0].distance_to(near[1])
-		if depth > worst:
-			worst = depth
-			on_bat = near[0]
-			out_to = near[0] - near[1]
-			if out_to.length() < 0.001:
-				out_to = up
-		if head.is_finite():
-			var by_head := Geometry3D.get_closest_point_to_segment(head, a, b)
-			depth = BAT_HEAD_CLEARANCE - by_head.distance_to(head)
+		var target := Vector3.ZERO
+		for part: Array in _bat_near(grip, dir, body):
+			var name: StringName = part[0]
+			var away: Vector3 = part[1] - part[2]
+			var gap := away.length()
+			var clearance: float = part[3]
+			var out: Vector3 = away / gap if gap > 0.001 else part[4]
+			var depth := clearance - gap
+			if remember and gap < clearance and sides.has(name) and out.dot(sides[name]) < 0.0:
+				out = -out
+				depth = clearance + gap
 			if depth > worst:
 				worst = depth
-				on_bat = by_head
-				out_to = by_head - head
-				if out_to.length() < 0.001:
-					out_to = Vector3.UP
+				target = part[2] + out * (clearance + 0.01)
 		if worst <= 0.0:
 			break
 		# (Never a pushed point on the grip itself: its direction is none, and a bat with none is
 		# hidden — the user, 2026-12-06, "타격하는데 방망이가 실종됐어".)
-		var next := on_bat + out_to.normalized() * (worst + 0.01) - grip
+		var next := target - grip
 		if not next.is_finite() or next.length() < 0.05:
 			break
 		dir = next.normalized()
+	if remember:
+		# Which side of each part the bat is on now, for the parts it is against or near.
+		for part: Array in _bat_near(grip, dir, body):
+			var away: Vector3 = part[1] - part[2]
+			if away.length() < float(part[3]) + 0.05 and away.length() > 0.001:
+				sides[part[0]] = away.normalized()
+			else:
+				sides.erase(part[0])
 	return dir
+
+
+## For a bat from `grip` along `dir`, each part of him it keeps off (bat_clear_of_body): its
+## name, the bat's nearest point to it, its own nearest point to the bat, its clearance and the
+## way out of it if the bat goes through its middle.
+func _bat_near(grip: Vector3, dir: Vector3, body: Dictionary) -> Array:
+	var a := grip + dir * BAT_PAST_HANDS
+	var b := grip + dir * (PuppetClips.BAT_LENGTH - BAT_GRIP_FROM_KNOB)
+	var up: Vector3 = body["up"]
+	var across: Vector3 = body["across"]
+	var spine_from: Vector3 = body["spine_from"]
+	var to_hands := grip - spine_from
+	var trunk_out := to_hands - up * to_hands.dot(up)
+	if trunk_out.length() < 0.001:
+		trunk_out = across.cross(up)
+	var near := Geometry3D.get_closest_points_between_segments(a, b, spine_from, body["crown"])
+	var parts: Array = [[&"trunk", near[0], near[1], BAT_BODY_CLEARANCE, trunk_out.normalized()]]
+	near = Geometry3D.get_closest_points_between_segments(a, b, body["shoulder_l"], body["shoulder_r"])
+	parts.append([&"shoulders", near[0], near[1], BAT_SHOULDER_CLEARANCE, up])
+	var head: Vector3 = body["head"]
+	if head.is_finite():
+		parts.append([&"head", Geometry3D.get_closest_point_to_segment(head, a, b), head, BAT_HEAD_CLEARANCE, Vector3.UP])
+	return parts
 
 
 ## The part of the bat by the grip that is in his hands (m past the grip).
 const BAT_PAST_HANDS := 0.12
 
+## How far the bat shown in the last recorded frame was turned off the recording's own bat to
+## keep it out of him (`_bat_turned` while there is one to go on), and the recording's bat then
+## (the puppet's space).
+var _bat_turn := Quaternion.IDENTITY
+var _bat_turned := false
+## Which side of each part of him the bat was on in the last frame (bat_clear_of_body).
+var _bat_sides: Dictionary = {}
+var _bat_raw_last := Vector3.ZERO
+## A turn that changes more than BAT_FLIP (rad) in a frame has gone to his other side: it changes
+## no faster than BAT_TURN_RATE (rad/s) then, and a bat that comes against him on the way is
+## turned out of him again.
+const BAT_FLIP := 0.35
+const BAT_TURN_RATE := 30.0
+## More than this between two frames of the recording's bat (rad) is a new motion, not the same
+## one moving on.
+const BAT_CUT := 1.75
+## The bat to be placed comes from bat_steady this frame: taken out of him again on the sides it
+## was kept on (_place_props).
+var _bat_from_steady := false
+
+
+## The recording's bat (`direction`) out of his body (bat_clear_of_body), the turn that takes
+## it out going over to his other side no faster than BAT_TURN_RATE. Cleared afresh each
+## frame, a bat the recording put through him was turned out to whichever side was nearer just
+## then — at the finish and on the way back to the stance, with the hands by the shoulder or the
+## bat across the trunk, one side in one frame and the other in the next: the bat jumped 75° to
+## 125° between two frames (the user, 2026-12-07, the title's batter: "방망이가 갑자기
+## 순간이동해"). Now it goes round from one side to the other in a few frames, and a bat that
+## comes up against him on the way is turned out of him again by the nearest way. (Left in him
+## on the way across when that was a long turn, the bat went through him in a swing's first
+## frames once in every play or so: play_audit, 2026-12-08.)
+func bat_steady(direction: Vector3) -> Vector3:
+	if direction.length() < 0.1:
+		_bat_turned = false
+		_bat_raw_last = Vector3.ZERO
+		_bat_sides.clear()
+		return direction
+	var raw := direction.normalized()
+	# (On the sides of him the bat shown last was on: they are kept by what is shown, _place_props.)
+	var cleared := bat_clear_of_body(raw, _bat_sides.duplicate(), true)
+	if cleared.length() < 0.1:
+		return cleared
+	var to := cleared.normalized()
+	var want := Quaternion(raw, to) if raw.cross(to).length() > 1e-6 else Quaternion.IDENTITY
+	var out := to
+	if _bat_turned and _bat_raw_last.angle_to(raw) <= BAT_CUT:
+		var gap := _bat_turn.angle_to(want)
+		var step := BAT_TURN_RATE * clampf(frame_time, 1.0 / 240.0, 0.1)
+		if gap > maxf(step, BAT_FLIP):
+			out = (_bat_turn.slerp(want, step / gap) * raw).normalized()
+	_bat_raw_last = raw
+	_bat_from_steady = true
+	return out
+
 
 ## Places the bat along its direction from the hands, and the glove on the left hand.
 func _place_props(direction: Vector3) -> void:
-	# (Out of his own body, key poses too: the recorded swings are cleared as they are fitted.)
-	direction = bat_clear_of_body(direction)
+	# (Out of his own body, key poses too: the recorded swings are cleared as they are fitted.
+	# A bat from bat_steady, out of him by where his joints were before the bones were posed, is
+	# taken out again by where they are now, on the sides of him it was on; and what is shown is
+	# what the next frame's turn goes on from, and the sides it keeps. Kept by bat_steady's own
+	# turn instead, the two parted: one frame the turn's, the next the other side, 55° to 70°
+	# back and forth at the title's return to the stance.)
+	if _bat_from_steady and direction.length() > 0.1:
+		direction = bat_clear_of_body(direction, _bat_sides, true)
+		var shown := direction.normalized()
+		_bat_turn = Quaternion(_bat_raw_last, shown) if _bat_raw_last.cross(shown).length() > 1e-6 else Quaternion.IDENTITY
+		_bat_turned = true
+	else:
+		direction = bat_clear_of_body(direction)
+	_bat_from_steady = false
 	var bat := _parts[&"Bat"]
 	bat.visible = show_bat and direction.length() > 0.1
 	bat_dir = direction

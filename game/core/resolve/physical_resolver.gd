@@ -671,5 +671,20 @@ func _held(state: GameState, duel: PitchDuel, events: Array[GameEvent]) -> int:
 		if rng.chance(keep):
 			return 1
 	if state.runners_on() > 0:
-		events.append(GameEvent.running(kind, GameFlow.everyone_advances(state)))
+		var moves := GameFlow.everyone_advances(state)
+		if duel.result == PitchDuel.Result.BALL and state.balls == 3:
+			# Ball four: a runner the walk moves up anyway is not moved by the pitch getting
+			# away (no wild pitch for him, as the scorers have it): with the bases full, or a man
+			# on first alone, it is the walk alone. (It was scored a wild pitch too, and the
+			# scene showed the man on first running on the ball that got away.)
+			var forced := {}
+			for m: RunnerMove in GameFlow.forced_moves(state):
+				forced[m.from] = true
+			var free: Array[RunnerMove] = []
+			for m: RunnerMove in moves:
+				if not forced.has(m.from):
+					free.append(m)
+			moves = free
+		if not moves.is_empty():
+			events.append(GameEvent.running(kind, moves))
 	return 2

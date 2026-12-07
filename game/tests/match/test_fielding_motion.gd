@@ -349,3 +349,35 @@ func test_a_wild_pitch_rolls_to_the_backstop_and_the_runners_move_up() -> void:
 		assert_lt(Vector2(at.x, at.y).distance_to(PlaySim.base_xy(pair[1])), 0.01, "%s moved up" % pair[0])
 	assert_false(tl.tracks.has("R:"), "nobody on second")
 	assert_eq(play.calls.size(), 0, "no play on anyone")
+	# (The user, 2026-12-08: the ball rose off the ground by itself toward the catcher.)
+	var picked := RunningPlay.LOOSE_ROLL + 0.9
+	assert_lt(tl.position("ball", picked - 0.3).z, 0.1, "on the ground until he has it")
+	assert_eq(Array(tl.pickup_keys), ["F:C"], "the catcher picks it up")
+	assert_almost_eq(tl.pickups[0].x, picked, 1e-4)
+
+
+func test_a_loose_ball_with_nobody_on_stops_a_few_metres_back_and_the_catcher_goes_round_the_umpire() -> void:
+	# (The user, 2026-12-08, "폭투도 많이 나오고": with nobody on, every ball that got by went
+	# to the backstop with the catcher sprinting after it.)
+	var nobody: Array[String] = ["", "", ""]
+	for near: float in [0.0, 0.5, 1.0]:
+		for side: float in [-1.0, 1.0]:
+			var play := RunningPlay.loose_ball(nobody, Vector3(0.2 * side, -0.9, 0.1), side, motion, near)
+			var tl := play.timeline
+			var rest := tl.position("ball", tl.duration)
+			assert_between(-rest.y, 4.0, 8.5, "a few metres back (near %.1f)" % near)
+			assert_lt(rest.z, 0.1, "on the ground")
+			assert_lt(tl.duration, 2.8, "a short moment")
+			var top := 0.0
+			var t := 0.4
+			while t < tl.duration:
+				var a := tl.position("F:C", t)
+				var b := tl.position("F:C", t + 0.1)
+				top = maxf(top, Vector2(b.x - a.x, b.y - a.y).length() / 0.1)
+				# The plate umpire, on either side of the middle.
+				for ump_x: float in [-0.3, 0.3]:
+					assert_gt(Vector2(a.x - ump_x, a.y + 2.3).length(), 0.55, "clear of the umpire at %.1f s" % t)
+				t += 0.05
+			assert_lt(top, 7.0, "a jog, not a sprint")
+			var catcher := tl.position("F:C", tl.duration)
+			assert_lt(Vector2(catcher.x - rest.x, catcher.y - rest.y).length(), 1.0, "he gets to it")

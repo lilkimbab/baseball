@@ -388,8 +388,9 @@ func _scene_checks() -> void:
 	var pitcher := _scene.pitcher as SkinnedPuppet
 	# (Not while he is still on his way back from the last pitch, nor in the quarter second his
 	# hands take to meet as he comes set from it (DuelScene._pose_players): the recorded recovery
-	# ends with them apart, and every pitch after a quick result was counted there.)
-	var coming_back: bool = _scene._pitch_clock < 0.0 and state == DuelScene.State.PRE_PITCH and pm != null and pitcher != null \
+	# ends with them apart, and every pitch after a quick result was counted there. The same with
+	# the button pressed at once, in that quarter second.)
+	var coming_back: bool = _scene._pitch_clock < 0.0 and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.CHARGE) and pm != null and pitcher != null \
 		and ((_scene._after_at >= 0.0 and _scene._after_at < pm.done_at()) or float(pitcher.get("_ease_left")) > 0.0)
 	if pm != null and pitcher != null and _scene._play_time < 0.0 and not coming_back and (state == DuelScene.State.PRE_PITCH or state == DuelScene.State.CHARGE or state == DuelScene.State.WINDUP):
 		var clock := _scene._pitch_clock if state == DuelScene.State.WINDUP else 0.0

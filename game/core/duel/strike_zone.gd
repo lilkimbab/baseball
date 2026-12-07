@@ -53,6 +53,21 @@ func is_strike(pitch: PitchFlight) -> bool:
 	return absf(mid.x) <= half_width and mid.z >= bottom and mid.z <= top and back.z >= bottom and back.z <= top
 
 
+## Where the call was made (x across, y up): across at the middle of the plate, and up at the
+## middle — or at the back, where a pitch in the zone at the middle was out of it at the back.
+## In the zone (contains) exactly when is_strike. The pitch track marks it here: marked where
+## it crossed the front of the plate, a curve that dropped out of the zone over the plate showed
+## in the zone and was called a ball, and a high one that dropped in showed above it and was
+## called a strike (the user, 2026-12-08: "볼넷 출루나 등등이 다 판정이 이상해").
+func judged_point(pitch: PitchFlight) -> Vector2:
+	var mid := crossing(pitch, MID_PLANE_Y)
+	var back := crossing(pitch, 0.0)
+	var z := mid.z
+	if z >= bottom and z <= top and (back.z < bottom or back.z > top):
+		z = back.z
+	return Vector2(mid.x, z)
+
+
 ## Where the pitch is as it crosses the plane at distance y from the apex of the plate, carried
 ## on in a straight line from the front of the plate.
 static func crossing(pitch: PitchFlight, y: float) -> Vector3:

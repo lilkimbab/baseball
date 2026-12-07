@@ -874,3 +874,52 @@ func test_the_replay_s_last_picture_holds_till_the_next_man_is_up() -> void:
 	assert_false(scene._replay_shown)
 	assert_almost_eq(scene.pitcher.rotation.y, PI, 1e-6, "on the rubber facing the plate for the next pitch")
 	assert_true(scene.batter.visible)
+
+
+func test_ball_four_s_walk_to_first_is_shown_with_that_pitch() -> void:
+	# (The user, 2026-12-08, "볼넷 출루나 등등이 다 판정이 이상해": the walk was taken just before
+	# the next pitch, so the walk to first came after the next batter's first pitch, him setting
+	# off for first in the walker's place.)
+	var scene := _human(1, 41)
+	var pitch_live := -1
+	var set_since := false
+	var since_live := 0.0
+	var walks := 0
+	var trotting := false
+	var from := Vector3.ZERO
+	var went := 0.0
+	for i: int in roundi(300.0 / DT):
+		if scene.human_pitches():
+			if scene.state == DuelScene.State.PRE_PITCH and scene.state_time > 0.2:
+				# High over the plate, well out of the zone and nowhere near him.
+				scene.target = scene.duel.zone.point(0.5, 1.9)
+				scene.press_pitch_button()
+			elif scene.state == DuelScene.State.CHARGE and scene.ring >= scene.sweet - 0.02:
+				scene.release_pitch_button()
+		scene.step(DT)
+		scene.refresh(DT)
+		since_live += DT
+		if scene.state == DuelScene.State.LIVE:
+			pitch_live = scene._pitch_count
+			set_since = false
+			since_live = 0.0
+		elif scene.state == DuelScene.State.PRE_PITCH:
+			set_since = true
+		var now := scene._trot == "walk"
+		if now and not trotting:
+			assert_false(set_since, "the walk to first straight after ball four, not a pitch later")
+			# (In ball four's own picture: he lets the bat go as it comes in.)
+			assert_lt(since_live, 0.3, "with the pitch, not after its result")
+			assert_eq(scene._pitch_count, pitch_live)
+			assert_eq(scene.state, DuelScene.State.RESULT)
+			from = Field.to_field(scene.batter.global_position)
+			went = 0.0
+		if now:
+			went = maxf(went, Field.to_field(scene.batter.global_position).distance_to(from))
+		if trotting and not now:
+			assert_gt(went, 4.0, "he went off toward first in it")
+			walks += 1
+			if walks >= 2:
+				break
+		trotting = now
+	assert_gte(walks, 2, "two walks seen")

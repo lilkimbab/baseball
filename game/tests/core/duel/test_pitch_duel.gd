@@ -324,6 +324,23 @@ func test_width_is_judged_only_at_the_middle_of_the_plate() -> void:
 	assert_almost_eq(zone.bottom / 1.82, 0.2704, 1e-6, "bottom at 27.04%")
 
 
+func test_the_pitch_track_marks_a_pitch_where_it_was_called() -> void:
+	# (The user, 2026-12-08: the calls looked wrong. The track marked where the pitch crossed the
+	# front of the plate; the call is at the middle and the back.)
+	var zone := StrikeZone.for_batter(1.82)
+	var dropping := _flight(Vector3(0.0, Field.PLATE_FRONT_Y, zone.bottom + 0.045), Vector3(0.0, -30.0, -5.0))
+	var high_in := _flight(Vector3(0.0, Field.PLATE_FRONT_Y, zone.top + 0.01), Vector3(0.0, -30.0, -2.0))
+	var running_in := _flight(Vector3(zone.half_width + 0.02, Field.PLATE_FRONT_Y, 0.75), Vector3(-5.0, -36.0, 0.0))
+	var running_out := _flight(Vector3(zone.half_width - 0.02, Field.PLATE_FRONT_Y, 0.75), Vector3(5.0, -36.0, 0.0))
+	var heart := _flight(Vector3(0.0, Field.PLATE_FRONT_Y, 0.75), Vector3(0.0, -36.0, 0.0))
+	for f: PitchFlight in [dropping, high_in, running_in, running_out, heart]:
+		var at := zone.judged_point(f)
+		assert_eq(zone.contains(at.x, at.y), zone.is_strike(f), "marked in the zone exactly when called a strike")
+	assert_true(zone.contains(dropping.plate_pos.x, dropping.plate_pos.z), "in the zone at the front")
+	assert_false(zone.is_strike(dropping), "called a ball")
+	assert_true(zone.is_strike(high_in), "a high one dropping in is a strike")
+
+
 func test_a_perfect_release_still_misses_by_the_pitcher_s_control() -> void:
 	# The user: a perfect release goes where aimed, but the pitcher's control still moves it a
 	# little. An ace's perfect pitches cluster on the spot, a wild arm's spread about a ball.

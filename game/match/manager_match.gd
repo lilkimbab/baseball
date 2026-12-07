@@ -465,6 +465,11 @@ func apply_orders_now() -> void:
 			show_play_line(2.2)
 	if changed and not game.over:
 		_dress_for_half()
+		if _trot != "":
+			# An intentional walk ordered: his walk to first, then the next batter
+			# (_after_result). (Left for later, it came after the next batter's first pitch.)
+			_enter(State.RESULT)
+			return
 		_new_duel()
 		_place_cast()
 

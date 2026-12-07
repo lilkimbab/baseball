@@ -47,6 +47,11 @@ var _burst := false
 var _throw_down := false
 var _game_cam := false
 var _wild := false
+var _wild_runners := false
+## --walks n: the player pitches every ball wide; the n-th ball four filmed as --game-cam.
+var _walks := 0
+var _walks_seen := 0
+var _walk_pitch := false
 var _review := false
 var _review_clock := 0.0
 var _review_n := 0
@@ -156,6 +161,13 @@ func _initialize() -> void:
 	# --wild: every pitch gets by the catcher (PhysicalResolver.always_wild), filmed as --game-cam
 	# from the first (the user, 2026-12-06: "아예 잘못 던지면 공이 빠져야하는데 포수가 잡고있네").
 	_wild = args.has("wild")
+	# (--wild-runners: from the first one that gets away with a runner on.)
+	_wild_runners = args.has("wild-runners")
+	if _wild_runners:
+		_wild = true
+		_game_cam = true
+	if args.has("walks"):
+		_walks = maxi(int(str(args["walks"])), 1)
 	# (--frames n: how many of the game camera's frames, every third, from the first steal.)
 	if args.has("frames"):
 		GAME_CAM_FRAMES = int(str(args["frames"]))
@@ -271,7 +283,7 @@ func _initialize() -> void:
 	_scene.human_team = 0 if _highlight else (1 if _menus or _fielding or _manual or _catches else -1)
 	if args.has("human"):
 		_scene.human_team = int(str(args["human"]))
-	if _pickoff_base > 0:
+	if _pickoff_base > 0 or _walks > 0:
 		_scene.human_team = 1
 	_scene.manual_always = _manual
 	_scene.innings = 9 if _review_want != "" else 3
@@ -289,6 +301,8 @@ func _process(_delta: float) -> bool:
 		return true
 	if _leads_shots:
 		return _lead_shots()
+	if _walks > 0:
+		return _walk_shots()
 	if _wild:
 		_scene.resolver.always_wild = true
 	elif _game_cam and (not MatchScene.throw_over_always or _steals):
@@ -297,6 +311,8 @@ func _process(_delta: float) -> bool:
 	# game shows it (the cuts in and out of the play included).
 	# (With --throwovers, from the first throw-over.)
 	var started := (_scene._running and _scene._play_time >= 0.0 and _scene._pickoff_play) if MatchScene.throw_over_always else ((_scene._running and _scene._play_time >= 0.0) or not is_nan(_scene.steal_jump()))
+	if _wild_runners and started and (_scene.runner_ids_in_play().is_empty() or not _scene._loose_play):
+		started = false
 	if _game_cam and (_game_frames > 0 or started):
 		Engine.time_scale = 1.0
 		if _close != null and _close.current:
@@ -308,6 +324,10 @@ func _process(_delta: float) -> bool:
 			print("match_shots: f%04d state %s running %s play_t %.2f hl %s bc %s pitcher %s scale %.0f yaw %.0f doing %s steal %s shot %s" % [_game_frames / 3, DuelScene.State.keys()[_scene.state], _scene._running, _scene._play_time, (PlayHighlight.Kind.keys()[hh.kind] if hh != null else "-"), (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-"), _scene._people_key, pp.scale.x, rad_to_deg(pp.rotation.y), String(_scene._doing.get(pp, &"")), _scene.steal_jump(), str(_scene._running_bag_shot()).substr(0, 60)])
 		_game_frames += 1
 		return _game_frames >= GAME_CAM_FRAMES * 3 and _due.is_empty()
+	# (--wild-runners: nothing else is filmed while waiting for a runner to be on.)
+	if _wild_runners:
+		Engine.time_scale = 4.0
+		return false
 	if _pickoff_base > 0:
 		return _pickoff_key_shots()
 	if _change:
@@ -1018,6 +1038,32 @@ func _force_highlights() -> void:
 		h.key = key
 		found.append(h)
 	_scene._highlights = found
+
+
+func _walk_shots() -> bool:
+	if _scene.human_pitches():
+		match _scene.state:
+			DuelScene.State.PRE_PITCH:
+				if _scene.state_time > 0.1 and _scene.state_time < 0.2:
+					_scene.target = _scene.duel.zone.point(_rng.next_range(-0.9, -0.6), _rng.next_range(0.3, 0.7))
+				if _scene.state_time > 0.3:
+					_scene.press_pitch_button()
+			DuelScene.State.CHARGE:
+				if _scene.ring >= _scene.sweet - 0.02:
+					_scene.release_pitch_button()
+	var pitching := _scene.state == DuelScene.State.WINDUP and _scene.game.balls == 3
+	if pitching and not _walk_pitch:
+		_walks_seen += 1
+	_walk_pitch = pitching
+	if _game_frames == 0 and not (pitching and _walks_seen >= _walks):
+		Engine.time_scale = 8.0
+		return false
+	Engine.time_scale = 1.0
+	if _game_frames % 3 == 0 and _game_frames < GAME_CAM_FRAMES * 3:
+		_shoot("walk_%04d" % (_game_frames / 3))
+		print("match_shots: f%04d state %s t %.2f count %d-%d on %s trot %s batter %s" % [_game_frames / 3, DuelScene.State.keys()[_scene.state], _scene.state_time, _scene.game.balls, _scene.game.strikes, [_scene.game.base_empty(1), _scene.game.base_empty(2), _scene.game.base_empty(3)], _scene._trot, Field.to_field(_scene.batter.global_position)])
+	_game_frames += 1
+	return _game_frames >= GAME_CAM_FRAMES * 3 and _due.is_empty()
 
 
 func _shoot(tag: String) -> void:

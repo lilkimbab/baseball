@@ -46,9 +46,6 @@ var _held_clip: JointClip
 var looks: Dictionary = {}
 var _pitch: JointClip
 var _swing: JointClip
-var _launch := 0.0
-var _contact := 0.0
-var _finish := 0.0
 ## Which way the swinging batter is turned toward the viewer (radians; the capture tool tries
 ## others).
 static var swing_turn := PI
@@ -216,10 +213,7 @@ func _show() -> void:
 		_swing = MotionLibrary.find(&"swing", StringName(form) if form != "" else &"default")
 		if _swing == null:
 			_swing = MotionLibrary.find(&"swing")
-		if _swing != null:
-			_contact = _swing.event(&"contact", _swing.duration * 0.8)
-			_launch = _swing.event(&"launch", _contact - 0.13)
-			_finish = minf(_swing.duration, _contact + 0.55)
+		_motion = null
 	_frame(p.height_cm / 100.0)
 
 
@@ -280,7 +274,7 @@ func _process(delta: float) -> void:
 		_pitch_pose()
 		return
 	if swinging:
-		_swing_pose()
+		_swing_pose(delta)
 		return
 	if not _held.is_empty():
 		_hold_pose()
@@ -332,16 +326,21 @@ func _hold_pose() -> void:
 	_camera.look_at_from_position(middle + Vector3(0.0, -0.12, away), middle + Vector3(0.0, 0.02, 0.0))
 
 
-## One turn of the delivery: from his set, at his own speed to a little after the release,
-## the finish held, then back to the set.
+## One turn of the delivery: from his set (PITCH_SET), at his own speed to a little after the
+## release, the finish held (PITCH_HOLD), then back to the set (PITCH_BACK).
+const PITCH_SET := 0.9
+const PITCH_HOLD := 1.1
+const PITCH_BACK := 0.45
+
+
 func _pitch_pose() -> void:
 	# Turned side on, a little toward the viewer: the arm comes through in front of him.
 	_puppet.rotation.y = PI * 0.5 + 0.45 * _puppet.scale.x
 	var release := _pitch.event(&"release", _pitch.duration * 0.7)
 	var end := minf(_pitch.duration, release + 0.7)
-	var turn := SET + end + HOLD + BACK
+	var turn := PITCH_SET + end + PITCH_HOLD + PITCH_BACK
 	var t := fmod(_clock, turn)
-	var at := clampf(t - SET, 0.0, end)
+	var at := clampf(t - PITCH_SET, 0.0, end)
 	var frame := _pitch.sample(at)
 	# Centred on his stride, not on where he starts it.
 	var start_frame := _pitch.sample(0.0)
@@ -349,8 +348,8 @@ func _pitch_pose() -> void:
 	var travel: Vector3 = (finish_frame[&"LeftUpperLeg"] + finish_frame[&"RightUpperLeg"] - start_frame[&"LeftUpperLeg"] - start_frame[&"RightUpperLeg"]) * 0.5
 	travel.y = 0.0
 	_puppet.position = -(_puppet.basis * travel) * 0.5
-	if t >= SET + end + HOLD:
-		var k := ease((t - SET - end - HOLD) / BACK, -1.8)
+	if t >= PITCH_SET + end + PITCH_HOLD:
+		var k := ease((t - PITCH_SET - end - PITCH_HOLD) / PITCH_BACK, -1.8)
 		var rest := _pitch.sample(0.0)
 		for joint: StringName in frame:
 			if rest.has(joint):
@@ -358,17 +357,24 @@ func _pitch_pose() -> void:
 	_puppet.apply_joints(frame, _pitch)
 
 
-## One turn of the swing (s): the stance held (SET), the load and the swing at SLOW of its speed,
-## the finish held (HOLD), then back into the stance (BACK).
+## One turn of the swing, played as a game plays it (SwingMotion): the stance held (SET), the load
+## and the swing at SLOW of their speed, the finish held (HOLD), then back into the stance the
+## game's way, the upper body turning back and the bat over the top. (Drawn straight from the
+## finish to the stance, the joints went through him and the bat jumped from one side of him to
+## the other: the user, 2026-12-07, "방망이가 갑자기 순간이동해".)
 const SET := 0.9
 const SLOW := 0.55
-const HOLD := 1.1
-const BACK := 0.45
+## (With SwingMotion.FINISH_HOLD after it.)
+const HOLD := 0.75
+enum Beat { SET, LOAD, SWING, BACK }
+var _motion: SwingMotion
+var _beat: Beat = Beat.SET
+var _beat_clock := 0.0
 
 
 ## The swing at this moment of its turn, the batter seen from the third-base side and in front,
 ## as a cover shot has him.
-func _swing_pose() -> void:
+func _swing_pose(delta: float) -> void:
 	# (From behind the plate's side: his name and number in the finish, his chest at the set —
 	# the user's pick of four, 2026-11-23.)
 	_puppet.rotation.y = swing_turn
@@ -377,21 +383,43 @@ func _swing_pose() -> void:
 		var u := fmod(_clock, 3.2) / 3.2
 		_puppet.apply(PuppetClips.swing(clampf((u - 0.3) * 2.2, 0.0, 1.0), 0.0, 0.8))
 		return
-	var start := maxf(_launch - 0.45, 0.0)
-	var through := (_finish - start) / SLOW
-	var turn := SET + through + HOLD + BACK
-	var t := fmod(_clock, turn)
-	var at := start
-	if t >= SET and t < SET + through:
-		at = start + (t - SET) * SLOW
-	elif t >= SET + through:
-		at = _finish
-	var frame := _swing.sample(at)
-	if t >= SET + through + HOLD:
-		# Back into the stance: from the finish to the set position.
-		var k := ease((t - SET - through - HOLD) / BACK, -1.8)
-		var rest := _swing.sample(start)
-		for joint: StringName in frame:
-			if rest.has(joint):
-				frame[joint] = frame[joint].lerp(rest[joint], k)
-	_puppet.apply_joints(frame, _swing)
+	if _motion == null:
+		_motion = SwingMotion.new(_swing)
+		_motion.stand()
+		_beat = Beat.SET
+		_beat_clock = 0.0
+	var m := _motion
+	_beat_clock += delta
+	match _beat:
+		Beat.SET:
+			m.advance(delta)
+			if _beat_clock >= SET:
+				m.begin_load()
+				_beat = Beat.LOAD
+				_beat_clock = 0.0
+		Beat.LOAD:
+			m.advance(delta * SLOW)
+			if m.clip_time() >= m.launch - 0.01:
+				# At the recording's own pace from the launch.
+				m.begin_swing(m.contact - m.clip_time())
+				_beat = Beat.SWING
+				_beat_clock = 0.0
+		Beat.SWING:
+			# Slowed to the finish, held there, then on at the game's pace: its own short hold
+			# and the way back.
+			var done := m.phase == SwingMotion.Phase.FINISH and m.clip_time() >= m.finish
+			if not done:
+				_beat_clock = 0.0
+				m.advance(delta * SLOW)
+			elif _beat_clock >= HOLD:
+				m.advance(delta)
+			if m.phase == SwingMotion.Phase.IDLE:
+				_beat = Beat.BACK
+				_beat_clock = 0.0
+		Beat.BACK:
+			m.advance(delta)
+			if _beat_clock >= SwingMotion.RETURN_BLEND:
+				_beat = Beat.SET
+				_beat_clock = 0.0
+	_puppet.frame_time = maxf(delta, 1e-4)
+	_puppet.apply_joints(m.frame(), _swing)

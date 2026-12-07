@@ -577,7 +577,7 @@ func _apply_joints(frame: Dictionary[StringName, Vector3], source: JointClip, ha
 		_fit_limb(frame, side, ["UpperLeg", "LowerLeg", "Foot"], hip, ankle, upper_leg, lower_leg)
 
 	bat_grip_share = recorded_grip_share(frame) if frame.has(&"LeftHand") and frame[&"LeftHand"].distance_to(frame[&"RightHand"]) > HANDS_ON_BAT else 0.5
-	var bat := bat_clear_of_body(bat_direction(frame))
+	var bat := bat_steady(bat_direction(frame))
 	var pelvis_turn := basis_for[_bone[&"Hips"]] * _rest[_bone[&"Hips"]].basis.inverse()
 	var chest_turn := basis_for[_bone[&"UpperChest"]] * _rest[_bone[&"UpperChest"]].basis.inverse()
 	for side: String in JointClip.SIDES:
@@ -593,6 +593,7 @@ func _apply_joints(frame: Dictionary[StringName, Vector3], source: JointClip, ha
 ## Forgets the limb twists carried over from earlier recorded frames. Call when the figure
 ## is about to show an unrelated motion.
 func reset_motion() -> void:
+	super.reset_motion()
 	_hinge_last.clear()
 	_dir_last.clear()
 	_wrist_last.clear()

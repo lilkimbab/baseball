@@ -2063,7 +2063,23 @@ func _finish_pitch() -> void:
 				_apply(e)
 	if _finish_steal():
 		return
+	_take_walk()
 	_enter(State.RESULT)
+
+
+## Ball four: the walk counts at once, so the batter's walk to first is this pitch's scene. (The
+## resolver hands it over before the next pitch; taken there, the scene came after the next
+## batter's first pitch, him setting off for first in the walker's place — the user, 2026-12-08:
+## "볼넷 출루나 등등이 다 판정이 이상해".)
+func _take_walk() -> void:
+	if game.over or game.balls < 4:
+		return
+	var walk := resolver.before_pitch(game)
+	if walk == null:
+		return
+	_apply(walk)
+	if not game.over:
+		show_play_line(2.2)
 
 
 ## Steals, pickoffs and wild pitches are shown on the field (not only reported) when the game
@@ -2074,6 +2090,8 @@ func shows_running_plays() -> bool:
 
 ## A pitch that got away with nobody on is being shown (_pitch_gets_away).
 var _loose_alone := false
+## A pitch that got away is being shown, with runners on or not.
+var _loose_play := false
 ## Where the picture of it is taken from: up in front of the plate, looking back at the
 ## backstop, the catcher going after the ball in it (from the usual camera high behind the
 ## plate the ball rolled away under it and the picture was of an empty infield).
@@ -2091,13 +2109,53 @@ func _loose_camera(delta: float) -> void:
 	camera.look_at(Field.to_world(_follow_target))
 
 
+## A pitch that got away with runners on: the ball and the catcher going after it as with
+## nobody on (_loose_camera), then, a moment after he has it, one cut to beside the bag the lead
+## runner is going to, him coming into it (from third he comes home in the first picture). (It
+## was the picture from high behind the plate, looking out over the infield: the ball, the
+## catcher and the runners all out of it, the mound alone for four seconds — the user,
+## 2026-12-08, "폭투 컷씬도 이상하고".)
+func _loose_runners_camera(delta: float) -> void:
+	var lead := -1
+	for i: int in 3:
+		if _runners_at_start[i] != "":
+			lead = i
+	var tl := _play.timeline
+	var cut_at := (tl.pickups[0].x if not tl.pickups.is_empty() else RunningPlay.LOOSE_ROLL + 0.9) + LOOSE_BAG_AFTER
+	if lead < 0 or lead == 2 or _play_time < cut_at:
+		_loose_camera(delta)
+		return
+	if not _loose_at_bag:
+		_loose_at_bag = true
+		_cut = true
+	var view := _bag_view(lead + 2, "R:%s" % _runners_at_start[lead])
+	var follow := clampf(delta * 6.0, 0.0, 1.0)
+	_follow_target = view[1] if _cut else _follow_target.lerp(view[1], follow)
+	_cut = false
+	_close = false
+	camera.fov = view[2]
+	camera.position = Field.to_world(view[0])
+	camera.look_at(Field.to_world(_follow_target))
+
+
+## The cut to the lead runner's bag comes this long (s) after the catcher has the ball.
+const LOOSE_BAG_AFTER := 0.2
+var _loose_at_bag := false
+
+
 ## Shows a wild pitch or passed ball: the events from `loose` on wait until it is over.
 func _show_loose_ball(events: Array[GameEvent], loose: GameEvent) -> bool:
-	var runners: Array[String] = [_id_on(1), _id_on(2), _id_on(3)]
+	# The runners the pitch moves up (on ball four not those the walk moves: PhysicalResolver).
+	var runners: Array[String] = ["", "", ""]
+	for m: RunnerMove in loose.moves:
+		if m.from >= 1 and m.from <= 3:
+			runners[m.from - 1] = _id_on(m.from)
 	var side := -1.0 if duel.ball.pos.x < 0.0 else 1.0
 	_play = RunningPlay.loose_ball(runners, duel.ball.pos, side, resolver.motion)
 	_moves = PlayMoves.read(_play.timeline, _play.calls, false)
 	_running = true
+	_loose_play = true
+	_loose_at_bag = false
 	_running_pitch = false
 	_pickoff_play = false
 	_cut = true
@@ -2119,16 +2177,24 @@ func _show_loose_ball(events: Array[GameEvent], loose: GameEvent) -> bool:
 ## A pitch that got by the catcher with the bases empty: the ball to the backstop and him after
 ## it (RunningPlay.loose_ball with nobody to run). False when the plate appearance ended on it.
 func _pitch_gets_away(events: Array[GameEvent]) -> bool:
-	# (Its camera: _loose_camera.)
+	# (Its camera: _loose_camera.) Not on ball four or strike three: the walk, or the strikeout
+	# or the run to first on it, is what is shown (their events come before the next pitch, not
+	# with this one: they were not caught here, and the catcher ran after a ball four before
+	# the walk).
+	if game.balls >= 4 or game.strikes >= 3:
+		return false
 	for e: GameEvent in events:
 		if e.kind == GameEvent.Kind.PLATE_APPEARANCE:
 			return false
 	var side := -1.0 if duel.ball.pos.x < 0.0 else 1.0
 	var nobody: Array[String] = ["", "", ""]
-	_play = RunningPlay.loose_ball(nobody, duel.ball.pos, side, resolver.motion)
+	# (How far it goes, from the game's own state: the same game plays it the same way.)
+	var near := float(absi(hash("%d:%d:%d" % [_pitch_count, game.inning, game.outs])) % 1000) / 999.0
+	_play = RunningPlay.loose_ball(nobody, duel.ball.pos, side, resolver.motion, near)
 	_moves = PlayMoves.read(_play.timeline, _play.calls, false)
 	_running = true
 	_loose_alone = true
+	_loose_play = true
 	_running_pitch = false
 	_pickoff_play = false
 	_cut = true
@@ -2255,6 +2321,7 @@ func _end_play() -> void:
 	_after_running = _running
 	_running = false
 	_loose_alone = false
+	_loose_play = false
 	_running_pitch = false
 	_pickoff_play = false
 	_steal_clock_at = -1.0
@@ -2269,6 +2336,8 @@ func _end_play() -> void:
 	for e: GameEvent in _pending:
 		_apply(e)
 	_pending.clear()
+	# (Ball four that got away, or the player's steal on it: the walk after it.)
+	_take_walk()
 	# (A throw-over counts for nothing: no line for it.)
 	if _play != null and not _play.foul and counted:
 		show_play_line(2.6)
@@ -2650,6 +2719,12 @@ func _drain() -> bool:
 		if _show_running(e):
 			return true
 		_apply(e)
+		if e.kind == GameEvent.Kind.PLATE_APPEARANCE and _trot != "" and not game.over:
+			# An intentional walk: his walk to first is shown now, before the next batter (it
+			# came after the next batter's first pitch: _take_walk).
+			show_play_line(2.2)
+			_enter(State.RESULT)
+			return true
 		if e.kind == GameEvent.Kind.SUBSTITUTION:
 			_time_called = 0.0
 			# (A fielder sent in during a half wore the number of the man he replaced.)
@@ -3590,13 +3665,14 @@ func _redraw_overlays() -> void:
 	_update_pip()
 
 
-## Notes where the pitch crossed the plate, for the pitch track.
+## Notes where the pitch was called, for the pitch track (StrikeZone.judged_point).
 func _track_pitch() -> void:
 	if duel.pitch == null:
 		return
 	var t := TrackedPitch.new()
-	t.x = duel.pitch.plate_pos.x
-	t.z = duel.pitch.plate_pos.z
+	var at := duel.zone.judged_point(duel.pitch)
+	t.x = at.x
+	t.z = at.y
 	t.family = duel.decision.type.family
 	pa_pitches.append(t)
 	var id := game.pitcher_id()
@@ -4011,6 +4087,10 @@ func _umpire_signals(t: float) -> void:
 				calls[u] = [&"stand", 0.0]
 	if _play.foul:
 		calls[umpire] = [&"foul", t]
+	# A pitch that got away: the plate umpire stands up out of his crouch as the catcher goes
+	# after it (he stayed down behind no one all through it: the user, 2026-12-08).
+	if _loose_play and t > 0.35 and not calls.has(umpire):
+		calls[umpire] = [&"stand", 0.0]
 	if _play.infield_fly and t < INFIELD_FLY_SIGNAL:
 		# Declared while the ball is up, by all of them.
 		for u: Puppet in base_umpires:
@@ -5259,6 +5339,9 @@ func _move_camera_play(delta: float) -> void:
 		return
 	if _loose_alone:
 		_loose_camera(delta)
+		return
+	if _loose_play:
+		_loose_runners_camera(delta)
 		return
 	# A steal or a pickoff as other games show one (the user, 2026-12-03, after the view cut
 	# about and the tag at second was a speck beyond the plate): the pitch from behind the

@@ -130,6 +130,33 @@ func test_a_pitch_two_metres_over_the_catcher_is_a_wild_pitch_with_runners_on() 
 	assert_gt(wild, 17)
 
 
+func test_ball_four_getting_away_moves_up_only_the_runners_the_walk_does_not() -> void:
+	# (The user, 2026-12-08: too many wild pitches. On ball four a runner forced along by the walk
+	# is not moved by the pitch: no wild pitch for him.)
+	for runners: Array in [[1], [1, 2, 3], [1, 3], [2]]:
+		var free: Array[int] = []
+		for base: int in [3, 2, 1]:
+			if base in runners and not (base == 1 or (base == 2 and 1 in runners) or (base == 3 and 1 in runners and 2 in runners)):
+				free.append(base)
+		for seed_value: int in 6:
+			var state := F.game()
+			var on: Array[int] = []
+			on.assign(runners)
+			F.put_runners(state, on)
+			state.balls = 3
+			var r := _resolver(seed_value)
+			var duel := r.new_duel(state)
+			duel.throw_pitch(_pitch(&"four_seam", Vector3(0.0, Field.PLATE_FRONT_Y, 3.6)), true)
+			_fly(duel)
+			var moved: Array[int] = []
+			for e: GameEvent in r.after_pitch(state, duel):
+				if e.kind == GameEvent.Kind.WILD_PITCH or e.kind == GameEvent.Kind.PASSED_BALL:
+					for m: RunnerMove in e.moves:
+						moved.append(m.from)
+			if r.last_loose == 2:
+				assert_eq(moved, free, "runners %s: the pitch moves up only %s" % [runners, free])
+
+
 func test_no_wild_pitch_event_with_the_bases_empty() -> void:
 	var state := F.game()
 	var r := _resolver(3)

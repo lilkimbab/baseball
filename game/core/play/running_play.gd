@@ -176,19 +176,33 @@ static func pickoff_at(base: int, runner_id: String, cover_from: Vector2, motion
 ## A pitch that gets past the catcher (a wild pitch or a passed ball): it rolls to the
 ## backstop, the catcher turns and chases it, and each runner moves up a base. `runners` are
 ## the ids on first, second and third ("" where empty); `side` (−1 or 1) which way it kicks.
-static func loose_ball(runners: Array[String], from: Vector3, side: float, motion: MotionModel) -> PlayResult:
+## `near` (0 to 1) is for one with nobody on: it stops a few metres behind the plate (NEAR_ROLL,
+## nearer to farther) and he jogs after it (it went to the backstop every time, at a sprint, and
+## the scene read as a wild pitch each time: the user, 2026-12-08, "폭투도 많이 나오고").
+static func loose_ball(runners: Array[String], from: Vector3, side: float, motion: MotionModel, near: float = -1.0) -> PlayResult:
 	var play := PlayResult.new()
 	var tl := play.timeline
 	var rest := Vector2(side * 5.0, -BACKSTOP + 1.0)
+	var roll := LOOSE_ROLL
+	if near >= 0.0:
+		var k := clampf(near, 0.0, 1.0)
+		rest = Vector2(side * lerpf(NEAR_SIDE.x, NEAR_SIDE.y, k), -lerpf(NEAR_ROLL.x, NEAR_ROLL.y, k))
+		roll = lerpf(NEAR_TIME.x, NEAR_TIME.y, k)
 	tl.add("ball", 0.0, from)
-	tl.add("ball", 0.5, Vector3(lerpf(from.x, rest.x, 0.4), lerpf(from.y, rest.y, 0.4), 0.05))
-	tl.add("ball", LOOSE_ROLL, Vector3(rest.x, rest.y, 0.04))
-	# The catcher turns, goes after it and has it a moment after it stops.
-	var picked := LOOSE_ROLL + 0.9
+	tl.add("ball", roll * 0.31, Vector3(lerpf(from.x, rest.x, 0.4), lerpf(from.y, rest.y, 0.4), 0.05))
+	tl.add("ball", roll, Vector3(rest.x, rest.y, 0.04))
+	# The catcher turns, runs after it from a standing start and picks it up off the ground (the
+	# fielders' recorded pick-up) a moment after it stops. (The ball rose off the ground by
+	# itself toward him and he slid there at one speed, and stood with it after: the user,
+	# 2026-12-08, "폭투 컷씬도 이상하고".) He goes out round the plate umpire on the ball's side
+	# first (straight back he went through him), and comes to it from where he ran.
+	var aside := Vector2(side * CATCHER_ROUND.x, CATCHER_ROUND.y)
+	var picked := roll + (1.0 if near >= 0.0 else 0.9)
+	var reach_to := rest - (rest - aside).normalized() * 0.8
 	tl.add("F:C", 0.0, Vector3(CATCHER_AT.x, CATCHER_AT.y, 0.0))
-	tl.add("F:C", 0.4, Vector3(CATCHER_AT.x, CATCHER_AT.y, 0.0))
-	tl.add("F:C", picked, Vector3(rest.x, rest.y + 0.8, 0.0))
-	tl.add("ball", picked, Vector3(rest.x, rest.y + 0.6, 0.8))
+	_run_through(tl, "F:C", [CATCHER_AT, aside, reach_to] as Array[Vector2], 0.4, picked)
+	tl.add("ball", picked, Vector3(rest.x, rest.y, 0.04))
+	tl.add_pickup("F:C", picked, Vector3(rest.x, rest.y, 0.04))
 	var last := picked
 	for i: int in 3:
 		if runners[i] == "":
@@ -203,6 +217,16 @@ static func loose_ball(runners: Array[String], from: Vector3, side: float, motio
 		last = maxf(last, reach)
 	tl.duration = last + 0.3
 	return play
+
+
+## With nobody on, a loose ball stops this far behind the plate (m, nearer to farther), this far
+## to its side (m), and takes this long (s) to get there.
+const NEAR_ROLL := Vector2(4.5, 8.0)
+const NEAR_SIDE := Vector2(2.2, 3.6)
+const NEAR_TIME := Vector2(0.9, 1.2)
+## The catcher's first steps after a loose ball: out to this side of the plate (m, on the ball's
+## side) and back, clear of the plate umpire (0.3 m off the middle, 2.3 m back).
+const CATCHER_ROUND := Vector2(1.1, -1.9)
 
 
 static func _stay(tl: PlayTimeline, key: String, at: Vector2, until: float) -> void:
@@ -240,6 +264,34 @@ static func _run_from_standing(tl: PlayTimeline, key: String, spot: Vector2, bag
 		tl.add(key, leave + k, Vector3(at.x, at.y, 0.0))
 		k += RUN_KEY_STEP
 	tl.add(key, reach, Vector3(bag.x, bag.y, 0.0))
+
+
+## A standing start along a path of points, up to speed as run_distance has it, at the last
+## point at `reach`.
+static func _run_through(tl: PlayTimeline, key: String, points: Array[Vector2], leave: float, reach: float) -> void:
+	tl.add(key, leave, Vector3(points[0].x, points[0].y, 0.0))
+	var length := 0.0
+	for i: int in range(1, points.size()):
+		length += points[i - 1].distance_to(points[i])
+	var top := top_speed(length, reach - leave)
+	var k := RUN_KEY_STEP
+	while leave + k < reach - RUN_KEY_STEP * 0.5:
+		var at := _along(points, run_distance(k, top))
+		tl.add(key, leave + k, Vector3(at.x, at.y, 0.0))
+		k += RUN_KEY_STEP
+	var end := points[points.size() - 1]
+	tl.add(key, reach, Vector3(end.x, end.y, 0.0))
+
+
+## The point `dist` m along a path of points (its end past it).
+static func _along(points: Array[Vector2], dist: float) -> Vector2:
+	var left := dist
+	for i: int in range(1, points.size()):
+		var leg := points[i - 1].distance_to(points[i])
+		if left <= leg:
+			return points[i - 1].move_toward(points[i], left)
+		left -= leg
+	return points[points.size() - 1]
 
 
 ## Metres covered t s after a standing start, at top speed `top`.
