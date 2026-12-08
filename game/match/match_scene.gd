@@ -119,9 +119,18 @@ func locomote(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) -> bool:
 	return true
 
 
-## Recordings a fielder does not run with, and their indices once found.
+## Recordings nobody but a man trotting round after a home run runs with, and their indices
+## once found.
 const FIELDER_AVOID: Array[String] = ["141_02", "141_03"]
 var _fielder_avoid := PackedInt32Array()
+## And what a fielder does not run with either: the CMU runs and jogs, whose runners carry both
+## hands up in front of the chest and turn as they go (an outfielder went after a ball on them
+## at two to four metres a second, the user, 2026-12-08: "외야수 수비하러가는 어기적 모션").
+## He runs on the runs recorded from video (vid_run, vid_sprint) and walks on the CMU walks.
+const FIELDER_JOGS: Array[String] = ["09_01", "09_02", "09_03", "09_04", "09_05", "09_06", "09_07", "09_08", "09_09", "09_10", "09_11",
+	"16_35", "16_36", "16_37", "16_38", "16_39", "16_40", "16_41", "16_42", "16_43", "16_44", "16_45", "16_46", "16_48", "16_49",
+	"16_50", "16_51", "16_52", "16_53", "16_54", "16_55", "16_56"]
+var _fielder_jogs := PackedInt32Array()
 
 
 ## The frame locomote() shows, without showing it (for the legs under a catch).
@@ -139,7 +148,11 @@ func locomotion_frame(p: Puppet, vel: Vector2, soon: Vector2, later: Vector2) ->
 	# 뭔가 이상하다").
 	if _fielder_avoid.is_empty():
 		_fielder_avoid = mm.clip_indices(FIELDER_AVOID)
-	pb.avoid = PackedInt32Array() if hr_trot_on() and not fielders.values().has(p) else _fielder_avoid
+		var jogs: Array[String] = FIELDER_AVOID.duplicate()
+		jogs.append_array(FIELDER_JOGS)
+		_fielder_jogs = mm.clip_indices(jogs)
+	var fielding := fielders.values().has(p)
+	pb.avoid = _fielder_jogs if fielding else (PackedInt32Array() if hr_trot_on() else _fielder_avoid)
 	_playback_used[p] = _motion_clock
 	var heading := Basis(Vector3.UP, p.rotation.y).inverse()
 	var local := func(field: Vector2) -> Vector2:
@@ -1140,6 +1153,25 @@ func _go_steal(base: int, jump: float) -> void:
 	resolver.human_steal = base
 	banner = "도루 시도!"
 	banner_time = 1.2
+	_foresee_thrown_away()
+
+
+## A steal's line when the catcher's throw gets away, made ready as the runner goes: it is
+## said the moment the pitch is caught (_finish_steal), with no play shown to make it in. (The
+## safe and the out are worked out there, while their play is shown.)
+func _foresee_thrown_away() -> void:
+	if game == null or game.runner_on(_steal_from) == null:
+		return
+	var away := PhysicalResolver.stolen_on_wild_throw(game, _steal_from)
+	prefetch.append_array(forecast_lines([away] as Array[GameEvent], _last_pitch_result))
+
+
+## The man on `base` is moved up by a walk: every base behind him is taken.
+func _forced_on_walk(base: int) -> bool:
+	for b: int in range(1, base + 1):
+		if game.runner_on(b) == null:
+			return false
+	return true
 
 
 ## After a pitch the catcher held: the player's runner, already going, is thrown on.
@@ -1149,10 +1181,26 @@ func _finish_steal() -> bool:
 	_steal_held = false
 	if is_nan(jump) or game.over or game.runner_on(_steal_from) == null:
 		return false
+	# Nothing to throw on when the pitch settled it (its plate appearance comes before the next
+	# pitch, after this; play_audit --steals, 2026-12-08): ball four puts a man going from first,
+	# and anyone forced ahead of him, on the next base (he was thrown out at second on it, or
+	# credited with a steal); strike three for the third out ends the inning (a man caught
+	# stealing after it was the third out instead, and the strikeout was lost).
+	if game.balls >= 4 and _forced_on_walk(_steal_from):
+		return false
+	if game.strikes >= 3 and game.outs == 2 and resolver.last_loose < 2:
+		return false
 	var e := resolver.human_steal_event(game, _steal_from, jump)
 	if e == null:
 		return false
+	# Strike three or ball four on the pitch he went on: the plate appearance is said after the
+	# steal's line, its wording picked by the lines before it (it was made ready as if said
+	# first: play_audit --steals, 2026-12-08, "line late"). Its line, and the changes after it,
+	# made ready here.
+	var then := _settled_events if game.strikes >= 3 or game.balls >= 4 else Callable()
 	if e.fielders == "E2":
+		if then.is_valid():
+			prefetch.append_array(forecast_lines([e] as Array[GameEvent], _last_pitch_result, then))
 		_apply(e)
 		show_play_line(2.2)
 		return false
@@ -1170,7 +1218,7 @@ func _finish_steal() -> bool:
 	_play_time = 0.0
 	_pending.clear()
 	_pending.append(e)
-	prefetch.append_array(forecast_lines([e] as Array[GameEvent], _last_pitch_result))
+	prefetch.append_array(forecast_lines([e] as Array[GameEvent], _last_pitch_result, then))
 	_runners_at_start = [_id_on(1), _id_on(2), _id_on(3)]
 	_batter_at_start = ""
 	_enter(State.RESULT)
@@ -1806,6 +1854,7 @@ func bunt() -> void:
 	if duel.swing_at(duel.ideal_contact_time, SwingAttempt.Kind.BUNT, Vector2(aim_point.x, aim_point.z), true):
 		duel.swing.bunt_angle = 20.0 if aim_point.x > 0.0 else -20.0
 		_begin_swing_pose()
+		_foresee_bunt_strikeout()
 
 
 # --- The pitch, through the resolver ---
@@ -1943,6 +1992,25 @@ func _apply_forms() -> void:
 
 func _ai_pitch_decision() -> PitchDecision:
 	return resolver.tire(game, resolver.controllers[game.fielding()].choose_pitch(game, duel))
+
+
+## As the pitch leaves the hand: the count's lines made ready again if anything was said since,
+## and a pitch on its way into the batter has its line made ready (it is said a moment later,
+## when it reaches him).
+func _release() -> void:
+	super._release()
+	# (Again now the pitch is thrown: a throw-over since the count's lines were made ready had
+	# put its own line in the log, and the strikeout said was another of its lines — play_audit
+	# --bat --throwovers, 2026-12-08.)
+	_foresee_count()
+	_foresee_hit_batter()
+
+
+func _foresee_hit_batter() -> void:
+	if commentary == null or game == null or game.over or duel == null or not duel.heading_at_batter():
+		return
+	var hbp := GameEvent.plate_appearance(PaResult.Kind.HIT_BY_PITCH, GameFlow.forced_moves(game), 1)
+	prefetch.append_array(forecast_lines([hbp] as Array[GameEvent], PitchDuel.Result.HIT_BY_PITCH))
 
 
 func _ai_react() -> void:
@@ -2166,7 +2234,8 @@ func _show_loose_ball(events: Array[GameEvent], loose: GameEvent) -> bool:
 		after = after or e == loose
 		if after:
 			_pending.append(e)
-	prefetch.append_array(forecast_lines(_pending, _last_pitch_result))
+	# (Strike three or ball four with it: the plate appearance is said after the wild pitch.)
+	prefetch.append_array(forecast_lines(_pending, _last_pitch_result, _settled_events if game.strikes >= 3 or game.balls >= 4 else Callable()))
 	_runners_at_start = runners
 	_batter_at_start = ""
 	_steal_jump = NAN
@@ -2466,10 +2535,16 @@ func forecast_lines(events: Array[GameEvent], last_pitch: PitchDuel.Result, then
 	_forecasting = true
 	var todo: Array[GameEvent] = events.duplicate()
 	var i := 0
+	var ended := false
+	var changes := 0
 	while i < todo.size():
 		var e := todo[i]
 		var batter := game.batter_id()
 		var flow := GameFlow.apply(game, e)
+		# (A runner put out for the third out ends the half as a plate appearance does: the
+		# change for the next half came late after a pickoff or a man caught stealing, play_audit
+		# --steals, 2026-12-08.)
+		ended = ended or e.kind == GameEvent.Kind.PLATE_APPEARANCE or flow.half_over
 		var text := _describe(e, flow, batter)
 		if text != "":
 			lines.append(text)
@@ -2479,12 +2554,39 @@ func forecast_lines(events: Array[GameEvent], last_pitch: PitchDuel.Result, then
 		if i == todo.size() and then.is_valid():
 			todo.append_array(then.call(game) as Array[GameEvent])
 			then = Callable()
+		# The plate appearance over: the changes the computer's manager makes before the next
+		# man's first pitch (a pitching change, a pinch hitter), decided from the game as these
+		# events leave it, as he will decide them then (their lines came late: the user,
+		# 2026-12-08, "해설 늦음").
+		if i == todo.size() and ended and changes < MAX_FORESEEN_CHANGES and not game.over:
+			var change := _foresee_change()
+			if change != null:
+				todo.append(change)
+				changes += 1
 	log.resize(size)
 	_forecasting = false
 	game = real
 	last_mood = real_mood
 	_last_pitch_result = real_last
 	return lines
+
+
+## At most this many of the manager's changes in a row are foreseen.
+const MAX_FORESEEN_CHANGES := 3
+
+
+## The change the computer's manager would make now in the game being forecast (a copy), or
+## null. He decides from the game alone, with no chance in it; his lists of the hurt and the
+## sent-off, which deciding empties, are kept as they were.
+func _foresee_change() -> GameEvent:
+	if manager == null:
+		return null
+	var hurt := manager.hurt.duplicate()
+	var ejected := manager.ejected.duplicate()
+	var change := manager.next_change(game)
+	manager.hurt = hurt
+	manager.ejected = ejected
+	return change if change != null and change.kind == GameEvent.Kind.SUBSTITUTION else null
 
 
 ## With two strikes or three balls, the strikeout's and the walk's lines made ready.
@@ -2498,15 +2600,34 @@ func _foresee_count() -> void:
 	if game.strikes == 2:
 		for result: PitchDuel.Result in [PitchDuel.Result.CALLED_STRIKE, PitchDuel.Result.SWINGING_STRIKE, PitchDuel.Result.FOUL_TIP]:
 			var call := GameEvent.Call.CALLED_STRIKE if result == PitchDuel.Result.CALLED_STRIKE else GameEvent.Call.SWINGING_STRIKE
-			prefetch.append_array(forecast_lines([GameEvent.pitch(call)] as Array[GameEvent], result, func(_s: GameState) -> Array[GameEvent]:
-				var moves: Array[RunnerMove] = [RunnerMove.out_at_base(0, 1, RunnerMove.OutKind.STRIKEOUT)]
-				var k := GameEvent.plate_appearance(PaResult.Kind.STRIKEOUT, moves, 0)
-				k.fielders = "2"
-				k.direction = 2
-				return [k] as Array[GameEvent]))
+			prefetch.append_array(forecast_lines([GameEvent.pitch(call)] as Array[GameEvent], result, _strikeout_events))
 	if game.balls == 3:
 		prefetch.append_array(forecast_lines([GameEvent.pitch(GameEvent.Call.BALL)] as Array[GameEvent], PitchDuel.Result.BALL, func(s: GameState) -> Array[GameEvent]:
 			return [GameEvent.plate_appearance(PaResult.Kind.WALK, GameFlow.forced_moves(s), 0)] as Array[GameEvent]))
+
+
+## The plate appearance a third strike ends (forecast_lines' `then`).
+func _strikeout_events(_s: GameState) -> Array[GameEvent]:
+	var moves: Array[RunnerMove] = [RunnerMove.out_at_base(0, 1, RunnerMove.OutKind.STRIKEOUT)]
+	var k := GameEvent.plate_appearance(PaResult.Kind.STRIKEOUT, moves, 0)
+	k.fielders = "2"
+	k.direction = 2
+	return [k] as Array[GameEvent]
+
+
+## The plate appearance the last pitch settled, in the game being forecast (forecast_lines'
+## `then`): what PhysicalResolver.before_pitch will make of it.
+func _settled_events(s: GameState) -> Array[GameEvent]:
+	var e := resolver.settled_event(s) if resolver != null else null
+	return [e] as Array[GameEvent] if e != null else [] as Array[GameEvent]
+
+
+## The player squared to bunt with two strikes: a foul bunt is strike three, its line made
+## ready now.
+func _foresee_bunt_strikeout() -> void:
+	if commentary == null or game == null or game.over or game.strikes < 2:
+		return
+	prefetch.append_array(forecast_lines([GameEvent.pitch(GameEvent.Call.FOUL_BUNT)] as Array[GameEvent], PitchDuel.Result.FOUL, _strikeout_events))
 
 
 func _describe(e: GameEvent, out: FlowOutcome, batter_id: String) -> String:
@@ -2946,6 +3067,7 @@ func _begin_windup() -> void:
 		_steal_jump = 0.0
 		_steal_go_at = 0.0
 		resolver.human_steal = _steal_from
+		_foresee_thrown_away()
 	_ai_steal = 0
 
 
@@ -2957,11 +3079,19 @@ var _ai_steal := 0
 ## before it (the user, 2026-12-03: a lob of a pitch was shown for it, then the throw out, though
 ## the pitch had been thrown already): he breaks with the delivery, a ball hit carries him on,
 ## one taken is thrown on from the catcher's mitt (_finish_steal); the event is settled there,
-## not now. True when it is set (a double steal, one thrown away, are reported as before).
+## not now. True when it is set (a double steal is reported as before).
+## One drawn as thrown away goes on the pitch too, settled there like any other (with its own
+## chance of the throw getting away): reported here, the runner was moved two bases before the
+## pitch with nothing shown, its line said with none made ready, and the throw that gets away
+## was drawn twice, here and again when the pitch was caught (the user, 2026-12-08, "해설 늦음").
 func _arm_steal(e: GameEvent) -> bool:
-	if e.kind != GameEvent.Kind.STEAL or e.moves.size() != 1 or e.fielders == "E2" or not shows_running_plays():
+	if e.kind != GameEvent.Kind.STEAL or e.moves.is_empty() or not shows_running_plays():
 		return false
 	var m := e.moves[0]
+	# (A double steal: the man behind goes too. One thrown away moves only those ahead of him.)
+	for other: RunnerMove in e.moves.slice(1):
+		if e.fielders != "E2" or other.from < m.from:
+			return false
 	if m.from < 1 or m.from > 2 or game.runner_on(m.from) == null:
 		return false
 	_ai_steal = m.from
@@ -3930,7 +4060,11 @@ func shown_ball(t: float) -> Vector3:
 		# ball took it from a metre off in one frame).
 		return flying.lerp(glove, smoothstep(held_from, held_from + CATCH_JOINS, t)) if t < held_from + CATCH_JOINS else glove
 	if t < release:
-		return Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
+		var in_hand := Field.to_field(p.global_transform * p.ball_spot(&"RightHand"))
+		if t < to_hand + HAND_JOINS:
+			var in_glove := Field.to_field(p.global_transform * p.glove_pocket())
+			return in_glove.lerp(in_hand, smoothstep(to_hand, to_hand + HAND_JOINS, t))
+		return in_hand
 	if not throws_it:
 		return flying
 	# Just let go: out of the hand onto the throw's line.
@@ -3977,32 +4111,48 @@ func _from_the_hand(release: float, arrive: float, hand: Vector3, t: float) -> V
 	return line + off * (1.0 - smoothstep(release, maxf(arrive, release + 0.05), t))
 
 
-## How long before his release (s) the ball goes from a thrower's glove to his hand: in a
-## recorded crow hop when its hands were last together (0.95 s; at THROW_HAND_FROM they are a
-## metre apart, and the ball jumped from the one to the other), else THROW_HAND_FROM.
+## How long before his release (s) the ball goes from a thrower's glove to his hand: in the
+## part of his recorded throw that is shown (_throw_clip), when its hands were last together, or
+## nearest each other if they never were in it; THROW_HAND_FROM without a recording. (At
+## THROW_HAND_FROM the crow hop's hands are a metre apart: the ball jumped from one to the other,
+## first in a crow hop shown whole, then in a long throw shown from LONG_THROW_LEAD — 2026-12-08.)
 func _hand_lead(key: String, release: float) -> float:
-	var style := &""
+	var throw: PlayMoves.Moment = null
 	for m: PlayMoves.Moment in _moves.by_key.get(key, []):
 		if m.kind == PlayMoves.Kind.THROW and absf(m.time - release) < 0.05:
-			style = m.style
-	var lib := GestureMotion.shared()
-	if style != &"crow_hop" or lib == null or not lib.has(&"throw_crow_hop"):
+			throw = m
+	if throw == null or not key.begins_with("F:"):
 		return THROW_HAND_FROM
-	if _crow_hop_hand < 0.0:
-		var clip: JointClip = lib.clips[&"throw_crow_hop"]
-		var at := clip.event(&"release")
+	var here := _play.timeline.position(key, release)
+	var shown := _throw_clip(Vector2(here.x, here.y), throw)
+	if shown.is_empty():
+		return THROW_HAND_FROM
+	var clip: JointClip = shown[0]
+	var at: float = shown[1]
+	var from: float = shown[2]
+	var cache := "%d|%.3f" % [clip.get_instance_id(), from]
+	if not _hand_leads.has(cache):
 		var t := at
-		while t > 0.0:
+		var nearest := at
+		var least := INF
+		while t >= from:
 			var f := clip.sample(t)
-			if (f[&"LeftHand"] as Vector3).distance_to(f[&"RightHand"]) < HANDS_TOGETHER:
+			var apart := (f[&"LeftHand"] as Vector3).distance_to(f[&"RightHand"])
+			if apart < HANDS_TOGETHER:
+				nearest = t
 				break
+			if apart < least and t <= at - HAND_JOINS:
+				least = apart
+				nearest = t
 			t -= 1.0 / 60.0
-		_crow_hop_hand = maxf(at - t, THROW_HAND_FROM)
-	return _crow_hop_hand
+		_hand_leads[cache] = maxf(at - nearest, HAND_JOINS)
+	return float(_hand_leads[cache])
 
 
-var _crow_hop_hand := -1.0
+var _hand_leads := {}
 const HANDS_TOGETHER := 0.2
+## The ball goes from the glove to the throwing hand over this long (s): the hand comes for it.
+const HAND_JOINS := 0.08
 
 
 ## Seconds before a release the ball is in the throwing hand, and after it until it is on the
@@ -4153,7 +4303,11 @@ func _move_puppet(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
 	# back onto it in a frame as he got up (the user, 2026-12-03: "the teleporting"). (Not the
 	# batter, whose start out of the box is eased on its own.)
 	var was: StringName = _doing.get(p, &"")
-	if was != &"" and was != &"between" and was != doing and key != "R:%s" % _batter_at_start:
+	# (Gone by the time he takes the ball, and not begun as he takes it: his glove is put on the
+	# ball where his track has him, and carried off that place with him it was half a metre from
+	# the ball as it came in — the user, 2026-12-08, the last of "포구 간격".)
+	var catch_in := _catch_in(key, t)
+	if was != &"" and was != &"between" and was != doing and key != "R:%s" % _batter_at_start and catch_in > 0.0:
 		var gap := before - p.position
 		gap.y = 0.0
 		if gap.length() > POS_EASE_FROM and gap.length() < POS_EASE_MOST:
@@ -4161,8 +4315,29 @@ func _move_puppet(p: Puppet, tl: PlayTimeline, key: String, t: float) -> void:
 	var carry: Vector3 = _pos_carry.get(p, Vector3.ZERO)
 	if carry != Vector3.ZERO:
 		p.position += carry
-		_pos_carry[p] = carry.move_toward(Vector3.ZERO, POS_EASE_SPEED * _frame_time)
-	_ease_change(p, doing)
+		var speed := POS_EASE_SPEED
+		if catch_in < INF:
+			speed = maxf(speed, carry.length() / maxf(catch_in, _frame_time))
+		_pos_carry[p] = carry.move_toward(Vector3.ZERO, speed * _frame_time)
+	_ease_change(p, doing, catch_in)
+
+
+## Seconds till this man's next catch, 0 just after one (for CATCH_HELD s), INF with none to
+## come in the next CATCH_CARRY_WINDOW s.
+func _catch_in(key: String, t: float) -> float:
+	if _moves == null:
+		return INF
+	var soonest := INF
+	for m: PlayMoves.Moment in _moves.by_key.get(key, []):
+		if m.kind == PlayMoves.Kind.CATCH and m.time > t - CATCH_HELD and m.time - t < CATCH_CARRY_WINDOW:
+			soonest = minf(soonest, maxf(m.time - t, 0.0))
+	return soonest
+
+
+const CATCH_CARRY_WINDOW := 0.4
+const CATCH_HELD := 0.15
+## An easing into a catch ends this long (s) before the ball is in.
+const CATCH_EASE_SPARE := 0.02
 
 
 ## A fielder's eyes are on the ball wherever it is (the user, 2026-12-04: "수비수들 시선이
@@ -4216,7 +4391,7 @@ const CATCH_TO_THROW_EASE := 0.0
 ## Eases p from the pose it was in when what it is doing changes, and moves its easing on.
 ## Within one thing a pose can still jump (a catch on the run whose glove has to go a long way
 ## down at once): a jump of the hips that size in one frame is eased too.
-func _ease_change(p: Puppet, doing: StringName) -> void:
+func _ease_change(p: Puppet, doing: StringName, catch_in: float = INF) -> void:
 	var was: StringName = _doing.get(p, &"")
 	var hips := p.shown_hips_height()
 	if was != &"" and was != doing:
@@ -4238,9 +4413,16 @@ func _ease_change(p: Puppet, doing: StringName) -> void:
 		# user, 2026-12-06: "투수 정면으로 날아오는 공 잡아서 1루 던질때도" it looked wrong.)
 		if p == pitcher and was == &"between":
 			ease = OFF_THE_DELIVERY_EASE
+		# (Into a catch, over by the time the ball is in: eased past it, the glove was still on
+		# its way from the running arms as the ball came in, 0.3-0.6 m off — 2026-12-08.)
+		if catch_in < INF and String(doing).begins_with("catch_"):
+			ease = minf(ease, maxf(catch_in - CATCH_EASE_SPARE, 0.0))
 		p.ease_from_shown(ease)
 	elif was != &"" and _frame_time > 0.0 and absf(hips - float(_hips_shown.get(p, hips))) > HIP_JUMP:
-		p.ease_from_shown(POSE_EASE * 0.6)
+		var ease := POSE_EASE * 0.6
+		if catch_in < INF and String(doing).begins_with("catch_"):
+			ease = minf(ease, maxf(catch_in - CATCH_EASE_SPARE, 0.0))
+		p.ease_from_shown(ease)
 	_doing[p] = doing
 	_hips_shown[p] = p.shown_hips_height()
 	p.ease_step(_frame_time)
@@ -4417,7 +4599,12 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				# (Recorded legs: the running frame his path calls for, its hips and feet.)
 				var legs: PuppetPose = null
 				var run_frame: Dictionary[StringName, Vector3] = {}
-				if speed > RUN_POSE_SPEED:
+				# (Running into it, he stays so through the catch: set down on his feet in the frame
+				# he took it, eased from there, his glove was left where it had been as the ball
+				# came in — 2026-12-08. Only about the catch itself: held from any time before it, a
+				# man who had run there and stopped to wait for a ball off the wall ran on the spot.)
+				var was_running := str(_doing.get(p, &"")).ends_with("_on_the_run") and absf(t - m.time) < CATCH_HELD
+				if speed > RUN_POSE_SPEED or was_running:
 					var soon := tl.position(key, t + 0.2)
 					var later := tl.position(key, t + 0.4)
 					run_frame = locomotion_frame(p, step / 0.1, Vector2(soon.x, soon.y) - here, Vector2(later.x, later.y) - here)
@@ -4425,10 +4612,17 @@ func _pose_on_track(p: Puppet, tl: PlayTimeline, key: String, t: float) -> Strin
 				if _recorded_chest_catch(p, m, t, run_frame):
 					return &"catch_chest_on_the_run" if not run_frame.is_empty() else &"catch_chest"
 				var aim := m.at
-				catch(p, aim, t - m.time, legs, tl.dives_at(key, m.time))
+				var dives := tl.dives_at(key, m.time)
+				catch(p, aim, t - m.time, legs, dives)
 				# (Which catch it is: he may go from one to another as the ball comes.)
 				# (Running into it or set for it: his legs differ, so that is a change too.)
-				return StringName("catch_%s%s" % [PuppetClips.catch_kind(p.to_local(Field.to_world(aim)), aim.z), "_on_the_run" if legs != null else ""])
+				# (A ball wide of a man who does not lay out for it is reached for on his feet, as
+				# catch poses it: called a dive, it was a change, and eased, when it came within
+				# DIVE_WIDTH of him, a moment before he took it.)
+				var kind := PuppetClips.catch_kind(p.to_local(Field.to_world(aim)), aim.z)
+				if kind == &"dive" and not dives:
+					kind = &"ground" if aim.z < 0.5 else &"chest"
+				return StringName("catch_%s%s" % [kind, "_on_the_run" if legs != null else ""])
 	if _held_after_slide(p, tl, key, t):
 		return &"slide"
 	if speed > RUN_POSE_SPEED:
@@ -4892,38 +5086,47 @@ const SHORT_THROW_LEAD := 0.45
 func _recorded_throw(p: Puppet, here: Vector2, t: float, m: PlayMoves.Moment) -> bool:
 	if m.style == &"toss":
 		return _recorded_toss(p, here, t, m)
-	var clip: JointClip = null
-	var release := 0.0
-	var from := -INF
-	var stride := 0.0
-	var long := m.style == &"crow_hop" or here.distance_to(Vector2(m.at.x, m.at.y)) >= LONG_THROW_FROM
-	if long:
-		var lib := GestureMotion.shared()
-		if lib == null or not lib.has(&"throw_crow_hop"):
-			return false
-		clip = lib.clips[&"throw_crow_hop"]
-		release = clip.event(&"release")
-		if m.style != &"crow_hop":
-			from = release - LONG_THROW_LEAD
-		var at_release := clip.sample(release)
-		stride = FieldingMotion.heading(at_release[&"LeftFoot"] - at_release[&"RightFoot"])
-	else:
-		var fielding := FieldingMotion.shared()
-		if fielding == null or fielding.field_throws.is_empty():
-			return false
-		# (The quickest of them from the ball taken to the ball let go.)
-		var quick: FieldingMotion.FieldThrow = fielding.field_throws[0]
-		for f: FieldingMotion.FieldThrow in fielding.field_throws:
-			if f.release - f.catch_at < quick.release - quick.catch_at:
-				quick = f
-		clip = quick.clip
-		release = quick.release
-		from = release - SHORT_THROW_LEAD
-		stride = quick.throw_yaw
+	var shown := _throw_clip(here, m)
+	if shown.is_empty():
+		return false
+	var clip: JointClip = shown[0]
+	var release: float = shown[1]
+	var stride: float = shown[3]
 	_turn(p, _yaw_toward(here, Vector2(m.at.x, m.at.y)) - stride * signf(p.scale.x), QUICK_TURN)
 	p.frame_time = _frame_time
-	p.apply_joints(clip.sample(clampf(release + t - m.time, maxf(from, 0.0), clip.duration)), clip)
+	p.apply_joints(clip.sample(clampf(release + t - m.time, float(shown[2]), clip.duration)), clip)
 	return true
+
+
+## The recording a man at `here` makes throw `m` with: [clip, its release (s), where in it he
+## is shown from (s), the turn of its stride at the release] — the crow hop for a long throw,
+## the quickest pickup-and-throw for a short one, the underhand toss — or [] without them.
+func _throw_clip(here: Vector2, m: PlayMoves.Moment) -> Array:
+	if m.style == &"toss":
+		var gestures := GestureMotion.shared()
+		if gestures == null or not gestures.has(&"throw_toss"):
+			return []
+		var toss: JointClip = gestures.clips[&"throw_toss"]
+		var let_go := toss.event(&"release")
+		return [toss, let_go, maxf(let_go - TOSS_LEAD, 0.0), 0.0]
+	if m.style == &"crow_hop" or here.distance_to(Vector2(m.at.x, m.at.y)) >= LONG_THROW_FROM:
+		var lib := GestureMotion.shared()
+		if lib == null or not lib.has(&"throw_crow_hop"):
+			return []
+		var clip: JointClip = lib.clips[&"throw_crow_hop"]
+		var release := clip.event(&"release")
+		var at_release := clip.sample(release)
+		var from := 0.0 if m.style == &"crow_hop" else maxf(release - LONG_THROW_LEAD, 0.0)
+		return [clip, release, from, FieldingMotion.heading(at_release[&"LeftFoot"] - at_release[&"RightFoot"])]
+	var fielding := FieldingMotion.shared()
+	if fielding == null or fielding.field_throws.is_empty():
+		return []
+	# (The quickest of them from the ball taken to the ball let go.)
+	var quick: FieldingMotion.FieldThrow = fielding.field_throws[0]
+	for f: FieldingMotion.FieldThrow in fielding.field_throws:
+		if f.release - f.catch_at < quick.release - quick.catch_at:
+			quick = f
+	return [quick.clip, quick.release, maxf(quick.release - SHORT_THROW_LEAD, 0.0), quick.throw_yaw]
 
 
 ## An underhand toss (under TOSS_WITHIN m: the feed to second, the first baseman to the pitcher
@@ -5250,6 +5453,9 @@ static func catch(p: Puppet, ball: Vector3, dt: float, legs: PuppetPose = null, 
 ## Poses p as `pose` with the glove's pocket drawn to `local` (in p's space) by `reach` (0 the
 ## pose as it is, 1 the pocket on the point).
 static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) -> void:
+	# (Measured on the pose being given, not on the one shown part way through an easing into it:
+	# each pass made up for a miss the easing makes up itself, and just after a catch the glove
+	# was sent a metre and a half off, behind him — 2026-12-08, as _apply_to_glove was 12-03.)
 	p.apply(pose)
 	if reach <= 0.0:
 		return
@@ -5260,7 +5466,7 @@ static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) 
 	# it MAX_BODY_SHIFT, so five of them lifted a fielder three metres into the air.)
 	var moved := Vector3.ZERO
 	for i: int in CATCH_IK_PASSES:
-		pose.l_hand += local - p.glove_pocket()
+		pose.l_hand += local - p.target_glove_pocket()
 		# Out of the arm's reach the body goes to the ball: lower for a grounder, up off the
 		# ground for one over his head, over toward one wide of him.
 		# (Out of reach of the ball itself, not of the hand's target: that runs on past the ball
@@ -5282,13 +5488,13 @@ static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) 
 	# a pitch at the catcher's right shoulder it went until the shoulder was on it, the mitt 24 cm
 	# off: 2026-11-29.)
 	for i: int in CATCH_IK_PASSES:
-		if (local - p.glove_pocket()).length() <= 0.01:
+		if (local - p.target_glove_pocket()).length() <= 0.01:
 			break
-		pose.l_hand += local - p.glove_pocket()
+		pose.l_hand += local - p.target_glove_pocket()
 		p.apply(pose)
 	# What the arm still cannot make up — a ball too close to fold it back to (a low pitch at the
 	# catcher's knees) — the body does: he sits back with the mitt.
-	var left := local - p.glove_pocket()
+	var left := local - p.target_glove_pocket()
 	if left.length() > 0.03:
 		var want := (moved + left).limit_length(MAX_BODY_SHIFT)
 		want.y = minf(want.y, MAX_LEAP)
@@ -5298,7 +5504,7 @@ static func catch_at(p: Puppet, pose: PuppetPose, local: Vector3, reach: float) 
 		pose.r_hand += shift
 		pose.l_hand += shift
 		p.apply(pose)
-		pose.l_hand += local - p.glove_pocket()
+		pose.l_hand += local - p.target_glove_pocket()
 		p.apply(pose)
 	if reach < 1.0:
 		p.apply(base.blend(pose, reach))
@@ -5388,7 +5594,16 @@ func _move_camera_play(delta: float) -> void:
 	# one meant? — every fly and home run was four or five seconds of sky). The ball above the
 	# picture is marked at its edge (PlayOverlay).
 	var comes_down := _ball_comes_down()
-	if comes_down.x >= 0.0 and _play_time < comes_down.x:
+	# A pop-up coming down by the plate or behind it: from up in front of the plate, looking
+	# back at where it comes down, the catcher going after it toward the backstop in the
+	# picture. (From high behind the plate the picture looked out over the infield, at least
+	# 12 m out, and the ball and the catcher were under and behind it: play_audit --steals,
+	# 2026-12-08, "lost ball".)
+	var by_plate := comes_down.x >= 0.0 and comes_down.z < POP_BY_PLATE and _manual == null
+	if by_plate:
+		from = Vector3(clampf(comes_down.y * 0.5, -8.0, 8.0), POP_EYE.x, POP_EYE.y)
+		target = Vector3(comes_down.y, comes_down.z, clampf(ball.z * 0.3, 1.5, 5.0))
+	elif comes_down.x >= 0.0 and _play_time < comes_down.x:
 		# (A pop-up near the plate: looked up at a little further, the ground still in the
 		# picture.)
 		var down := Vector3(comes_down.y, comes_down.z, 0.0)
@@ -5413,7 +5628,9 @@ func _move_camera_play(delta: float) -> void:
 	# whole field, the men at the bags were specks: the user, 2026-12-03, a double play that
 	# read as one out and a skip).
 	var fov := 48.0
-	if _infield_play():
+	if by_plate:
+		pass
+	elif _infield_play():
 		# (Drawn back out for one still by the plate: a dribbler down the line left the picture.)
 		fov = lerpf(46.0, INFIELD_FOV, clampf((ball.y - 2.0) / 14.0, 0.0, 1.0))
 		target = Vector3(ball.x, maxf(ball.y, INFIELD_LOOK_FROM), 0.0)
@@ -5488,6 +5705,10 @@ var _cut := false
 const FLY_LOOK_UP := 6.0
 const FLY_LOOK_OUT := 11.0
 const POP_LOOK_UP := 9.0
+## A pop-up coming down nearer the plate than this (m, field y; behind it below 0) is seen from
+## POP_EYE (field y, height): up in front of the plate, short of the mound.
+const POP_BY_PLATE := 6.0
+const POP_EYE := Vector2(15.0, 8.0)
 
 
 ## A home run's trot (2026-11-23: "a short scene of him going round, close on

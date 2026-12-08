@@ -631,6 +631,11 @@ func ball_spot(hand: StringName) -> Vector3:
 		return fallback
 	var around := pads[0] + (normal.cross(ab) * ac.length_squared() + ac.cross(normal) * ab.length_squared()) / (2.0 * normal.length_squared())
 	var reach := BALL_RADIUS + PAD_DEPTH
+	# (Pads in a line, or spread wider than a ball, have no ball between them: the circle through
+	# three nearly in a line has its middle metres off, and a ball held in a fielder's hand as
+	# he got up from a dive jumped 1.9 m and 3.4 m between frames, 2026-12-08.)
+	if around.distance_to(pads[0]) > reach * 1.5:
+		return fallback
 	var off := sqrt(maxf(reach * reach - around.distance_squared_to(pads[0]), 0.0))
 	normal = normal.normalized()
 	# (Toward the palm: the side of the pads' plane the palm faces.)

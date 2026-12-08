@@ -8,6 +8,15 @@ func test_a_called_third_strike_is_a_looking_strikeout() -> void:
 	assert_eq(Commentary.key_for(PaResult.Kind.DROPPED_THIRD_STRIKE, PitchDuel.Result.SWINGING_STRIKE), "dropped_third_strike")
 
 
+func test_a_foul_bunt_with_two_strikes_is_not_a_swinging_strikeout() -> void:
+	# (Only a bunt fouled off is strike three on a foul.)
+	assert_eq(Commentary.key_for(PaResult.Kind.STRIKEOUT, PitchDuel.Result.FOUL), "strikeout_bunt")
+	var c := CommentaryIO.load_default()
+	for i: int in 3:
+		var line := c.line("strikeout_bunt", i, "김번트")
+		assert_true(line.contains("번트") and line.contains("삼진") and not line.contains("헛스윙"), line)
+
+
 func test_lines_fill_in_the_play_and_the_runs() -> void:
 	var c := CommentaryIO.load_default()
 	var line := c.line("double_play", 0, "김타자", "유격수 땅볼 병살 (6-4-3)", "6-4-3")

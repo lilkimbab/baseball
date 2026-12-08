@@ -387,3 +387,26 @@ func test_a_swing_begun_as_the_arrival_ring_closes_is_on_time() -> void:
 		assert_lt(absf(duel.swing.contact_time - duel.ideal_contact_time), 0.03, String(type_id))
 		_run(duel)
 		assert_true(duel.swing.judgment == &"perfect" or duel.swing.judgment == &"good", "%s: %s" % [type_id, duel.swing.judgment])
+
+
+## Its line is made ready as it leaves the hand: a pitch into the batter is known at release.
+func test_a_pitch_into_the_batter_is_known_as_it_leaves_the_hand() -> void:
+	var rng := Rng.new(77)
+	var hit := 0
+	var foreseen := 0
+	var wrongly := 0
+	for i: int in 600:
+		var duel := _duel(i)
+		duel.settings.bats_left = i % 2 == 0
+		var side := 1.0 if duel.settings.bats_left else -1.0
+		var target := Vector3(side * rng.next_range(0.0, 1.0), Field.PLATE_FRONT_Y, rng.next_range(0.2, 1.9))
+		duel.throw_pitch(_pitch(&"four_seam" if i % 3 != 0 else &"curve", target, 0.5))
+		var heading := duel.heading_at_batter()
+		_run(duel)
+		var was := duel.result == PitchDuel.Result.HIT_BY_PITCH
+		hit += int(was)
+		foreseen += int(was and heading)
+		wrongly += int(heading and not was)
+	assert_gt(hit, 40)
+	assert_gte(foreseen, int(hit * 0.97), "%d of %d foreseen" % [foreseen, hit])
+	assert_lte(wrongly, int(hit * 0.05), "%d foreseen that did not hit" % wrongly)

@@ -180,6 +180,10 @@ static func key_for(result: PaResult.Kind, last_call: PitchDuel.Result) -> Strin
 				return "strikeout_looking"
 			if last_call == PitchDuel.Result.FOUL_TIP:
 				return "strikeout_foul_tip"
+			# (A foul is strike three only off a bunt, with two strikes: it was called a
+			# swinging strikeout, "헛스윙 삼진", play_audit --bat, 2026-12-08.)
+			if last_call == PitchDuel.Result.FOUL:
+				return "strikeout_bunt"
 			return "strikeout_swinging"
 		PaResult.Kind.DROPPED_THIRD_STRIKE:
 			return "dropped_third_strike"

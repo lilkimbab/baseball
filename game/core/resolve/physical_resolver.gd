@@ -146,12 +146,11 @@ func next_event(state: GameState) -> GameEvent:
 # --- Before the pitch ---
 
 
-## Whatever happens before the next pitch: the end of a plate appearance whose count is
-## complete, substitutions, an intentional walk, a pickoff or a steal. Null when it is time
-## to pitch.
-func before_pitch(state: GameState) -> GameEvent:
+## The plate appearance a pitch settled (ball four, strike three), as before_pitch makes it
+## next; null while it goes on. (MatchScene makes its line ready with it, after the lines of a
+## steal or a wild pitch on the same pitch, which are said before it.)
+func settled_event(state: GameState) -> GameEvent:
 	if state.balls >= 4:
-		_close_plate_appearance()
 		return GameEvent.plate_appearance(PaResult.Kind.WALK, GameFlow.forced_moves(state), 0)
 	if state.strikes >= 3:
 		var moves: Array[RunnerMove] = []
@@ -162,8 +161,18 @@ func before_pitch(state: GameState) -> GameEvent:
 		var e := GameEvent.plate_appearance(_third_strike, moves, 0)
 		e.fielders = _third_fielders
 		e.direction = 2
-		_close_plate_appearance()
 		return e
+	return null
+
+
+## Whatever happens before the next pitch: the end of a plate appearance whose count is
+## complete, substitutions, an intentional walk, a pickoff or a steal. Null when it is time
+## to pitch.
+func before_pitch(state: GameState) -> GameEvent:
+	var settled := settled_event(state)
+	if settled != null:
+		_close_plate_appearance()
+		return settled
 	var key := "%d%s%s" % [state.inning, state.top, state.batter_id()]
 	if key != _pa_key:
 		var change := manager.next_change(state)

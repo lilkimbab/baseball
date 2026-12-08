@@ -58,3 +58,37 @@ func test_playback_gives_finite_poses_and_blends() -> void:
 			var was := last[&"LeftUpperLeg"].lerp(last[&"RightUpperLeg"], 0.5)
 			assert_lt(hips.distance_to(was), 0.12, "frame %d" % i)
 		last = pose
+
+
+## An outfielder goes after a ball swinging his arms at his sides, as a runner does, not with
+## both hands carried in front of his chest (the user, 2026-12-08: "외야수 수비하러가는 어기적
+## 모션"): at a jog, a run and a sprint, each hand swings fore and aft, and on the whole is no
+## further ahead of his shoulder than a runner's.
+func test_a_fielder_runs_with_his_arms_swinging() -> void:
+	var mm := _matcher()
+	if mm == null:
+		return
+	var names: Array[String] = MatchScene.FIELDER_AVOID.duplicate()
+	names.append_array(MatchScene.FIELDER_JOGS)
+	var avoid := mm.clip_indices(names)
+	for speed: float in [3.0, 5.0, 7.0]:
+		var pb := MotionMatcher.Playback.new(mm)
+		pb.avoid = avoid
+		var vel := Vector2(0.0, -speed)
+		for side: String in ["Left", "Right"]:
+			var low := INF
+			var high := -INF
+			var ahead := 0.0
+			var n := 0
+			for i: int in 120:
+				var pose := pb.step(1.0 / 60.0, vel, vel * 0.2, vel * 0.4)
+				if i < 40:
+					continue
+				var hand := pose[StringName(side + "Hand")] - pose[StringName(side + "UpperArm")]
+				low = minf(low, hand.z)
+				high = maxf(high, hand.z)
+				ahead += -hand.z
+				n += 1
+			var on := mm.clips[pb.clip].source
+			assert_gt(high - low, 0.2, "%s hand swings at %.0f m/s (%s)" % [side, speed, on])
+			assert_lt(ahead / n, 0.15, "%s hand not carried ahead at %.0f m/s (%s)" % [side, speed, on])

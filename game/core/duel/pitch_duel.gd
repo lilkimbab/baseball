@@ -262,6 +262,26 @@ func _tick_in_play(dt: float) -> void:
 
 
 ## The pitch is touching the batter's body.
+## Whether the pitch just thrown is on its way into the batter, read from its line near the
+## plate before it gets there (its commentary is made ready at release). A swing or his
+## getting out of the way can still make it something else.
+func heading_at_batter() -> bool:
+	if pitch == null:
+		return false
+	var side := 1.0 if settings.bats_left else -1.0
+	var centre := Vector2(side * settings.body_offset, StrikeZone.MID_PLANE_Y)
+	var reach := settings.body_radius + cfg.ball_radius
+	var head := Vector3(centre.x, centre.y, settings.batter_height - HEAD_RADIUS)
+	for share: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		var at := StrikeZone.crossing(pitch, centre.y + share * reach)
+		if at.distance_to(head) < HEAD_RADIUS + cfg.ball_radius:
+			return true
+		if Vector2(at.x, at.y).distance_to(centre) <= reach and at.z >= settings.body_ankle \
+				and at.z <= settings.batter_height * settings.body_shoulder_share:
+			return true
+	return false
+
+
 func _hits_batter() -> bool:
 	var side := 1.0 if settings.bats_left else -1.0
 	var centre := Vector2(side * settings.body_offset, StrikeZone.MID_PLANE_Y)

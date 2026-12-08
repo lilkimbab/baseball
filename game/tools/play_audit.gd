@@ -257,6 +257,10 @@ var _pickoffs_taken := {}
 var _pickoff_before := ""
 var _pickoff_outs := 0
 var _pa_pitches_from := 0
+## How many results the man up had when he came up: a plate appearance cut off by the third
+## out on the bases has none of its own, and his walk the time before was counted against
+## this one's pitches (play_audit --steals, 2026-12-08).
+var _pa_results_from := 0
 var _flip_pitcher := ""
 var _flip_showing := ""
 var _flip_pitcher_sign := 0.0
@@ -491,11 +495,12 @@ func _rules() -> void:
 		if _pa_key != "" and _scene.pa_results.has(_pa_batter):
 			var results: PackedStringArray = _scene.pa_results[_pa_batter]
 			var pitches := pitched - _pa_pitches_from
-			if not results.is_empty() and results[-1] == "볼넷" and pitches < 4:
+			if results.size() > _pa_results_from and results[-1] == "볼넷" and pitches < 4:
 				_note("short walk", "play %d %s walked after %d pitches" % [_plays, _pa_batter, pitches])
 		_pa_key = key
 		_pa_batter = g.batter_id()
 		_pa_pitches_from = pitched
+		_pa_results_from = (_scene.pa_results[_pa_batter] as PackedStringArray).size() if _scene.pa_results.has(_pa_batter) else 0
 	# (Over a replay or another broadcast moment the figures may be the last play's: what they
 	# show then is checked against the man up after it.)
 	var showing := "%s %s" % [DuelScene.State.keys()[_scene.state], (Broadcast.Kind.keys()[_scene.broadcast.current.kind] if _scene.broadcast.current != null else "-")]

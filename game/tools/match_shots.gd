@@ -96,6 +96,8 @@ var _last_play: PlayResult
 ## every second frame as the game shows it (the user, 2026-12-05: "홈런 치고 선수들과 하는
 ## 세레모니도 아예 이상해").
 var _hr_finish := false
+## --launch (see _initialize): every ball met sent off at (speed, up, spray); zero for none.
+var _launch := Vector3.ZERO
 var _hr_trot := false
 var _hr_frames := 0
 var _hr_play: PlayResult
@@ -187,6 +189,13 @@ func _initialize() -> void:
 	# --want dp|error|dive|fly|double|run|tag|pitcher (with --review): only plays of that kind, the rest hurried by.
 	_review_want = str(args.get("want", ""))
 	_chase_cam = args.has("chase-cam")
+	# --launch speed,up,spray (m/s, °, ° from centre field; with --review): every ball met is
+	# sent off so (PitchDuel.probe_launch), to see one kind of ball over and over (a pop-up
+	# behind the plate: 30,84,175).
+	if args.has("launch"):
+		var v := str(args["launch"]).split_floats(",")
+		if v.size() == 3:
+			_launch = Vector3(v[0], v[1], v[2])
 	if _review_want == "error":
 		PlaySim.errors_scale = 12.0
 	# --leads: the runner on first through a pitch, every 0.1 s from the pitcher's stride to
@@ -869,6 +878,8 @@ func _highlight_shots() -> bool:
 	# tick: the highlights are forced before anything of it is shown.)
 	Engine.time_scale = 1.0 if h != null or _scene.state == DuelScene.State.LIVE else 6.0
 	if _review:
+		if _launch != Vector3.ZERO and _scene.duel != null:
+			_scene.duel.probe_launch = _launch
 		# (--want dp: a runner put on first before each pitch with fewer than two out.)
 		var gs := _scene.game
 		if (_review_want == "dp" or _review_want == "dpdive") and _scene.state == DuelScene.State.PRE_PITCH and _scene.state_time < 0.05 and gs.runner_on(1) == null and gs.outs < 2:

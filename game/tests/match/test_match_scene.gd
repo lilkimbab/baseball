@@ -923,3 +923,132 @@ func test_ball_four_s_walk_to_first_is_shown_with_that_pitch() -> void:
 				break
 		trotting = now
 	assert_gte(walks, 2, "two walks seen")
+
+
+func test_a_computer_pitching_change_s_line_is_made_ready_before_it_is_said() -> void:
+	# (The user, 2026-12-08, "남은 해설 늦음": the manager's change was decided as the next
+	# batter came up, and its line was made only as it was said.) Every pitcher tired out, the
+	# manager changes him as each plate appearance ends.
+	var scene := _start(23)
+	var foreseen := {}
+	var seen := 0
+	var said := 0
+	var played := false
+	for i: int in roundi(900.0 / DT):
+		if scene.game.over:
+			break
+		for t: int in 2:
+			var id := scene.game.teams[t].pitcher_id
+			scene.game.pitch_counts[id] = maxi(int(scene.game.pitch_counts.get(id, 0)), 200)
+		scene.step(DT)
+		scene.refresh(DT)
+		for line: String in scene.prefetch:
+			foreseen[line] = true
+		scene.prefetch.clear()
+		while seen < scene.log.size():
+			var line := scene.log[seen]
+			seen += 1
+			if played and line.contains("투수 교체"):
+				assert_true(foreseen.has(line), "made ready ahead: %s" % line)
+				said += 1
+			played = played or scene.last_outcome != null
+		if said >= 3:
+			break
+	assert_gte(said, 3, "three pitching changes said")
+
+
+func test_a_computer_steal_with_the_throw_away_goes_with_the_pitch() -> void:
+	# Drawn as thrown away before the pitch, it was reported then: the runner moved two bases
+	# with nothing shown and its line said with none made ready (the user, 2026-12-08), and the
+	# throw getting away was drawn a second time when the pitch was caught.
+	var scene := _start(16)
+	while scene.state != DuelScene.State.PRE_PITCH:
+		scene.step(DT)
+	var team := scene.game.batting_team()
+	scene.game.bases[0] = BaseRunner.make(team.lineup[8].player_id, scene.game.pitcher_id())
+	var away := PhysicalResolver.stolen_on_wild_throw(scene.game, 1)
+	assert_true(scene._arm_steal(away), "set to go with the pitch")
+	assert_eq(scene._ai_steal, 1)
+	assert_not_null(scene.game.runner_on(1), "still on first until the pitch")
+	scene._ai_steal = 0
+	scene.game.bases[1] = BaseRunner.make(team.lineup[7].player_id, scene.game.pitcher_id())
+	var both := PhysicalResolver.double_steal(scene.game, 1.0, false)
+	assert_false(scene._arm_steal(both), "a double steal is reported as before")
+	# Going, the line for the throw getting away is made ready.
+	scene.game.bases[1] = null
+	scene.prefetch.clear()
+	scene._go_steal(1, 0.0)
+	var line := scene.forecast_lines([away] as Array[GameEvent], scene._last_pitch_result)
+	assert_eq(line.size(), 1)
+	assert_true(Array(scene.prefetch).has(line[0]), "made ready as he goes: %s" % line[0])
+
+
+func test_a_runner_going_on_a_pitch_that_settles_the_plate_appearance_is_not_thrown_on() -> void:
+	# (play_audit --steals, 2026-12-08: thrown out at second on ball four, and caught stealing
+	# for the third out after strike three, the strikeout lost.)
+	var scene := _start(16)
+	while scene.state != DuelScene.State.PRE_PITCH:
+		scene.step(DT)
+	var g := scene.game
+	var team := g.batting_team()
+	g.bases[0] = BaseRunner.make(team.lineup[8].player_id, g.pitcher_id())
+	scene._go_steal(1, 0.0)
+	g.balls = 4
+	assert_false(scene._finish_steal(), "ball four: no throw")
+	assert_not_null(g.runner_on(1), "still his to walk to second")
+	scene._take_walk()
+	assert_eq(g.runner_on(2).player_id, team.lineup[8].player_id, "walked to second")
+	assert_not_null(g.runner_on(1), "the batter on first")
+	# Two out, strike three: the inning is over with it.
+	g.bases = [BaseRunner.make(team.lineup[8].player_id, g.pitcher_id()), null, null] as Array[BaseRunner]
+	g.balls = 1
+	g.strikes = 3
+	g.outs = 2
+	var top := g.top
+	scene._go_steal(1, 0.0)
+	assert_false(scene._finish_steal(), "strike three for the third out: no throw")
+	var k := scene.resolver.before_pitch(g)
+	assert_eq(k.kind, GameEvent.Kind.PLATE_APPEARANCE)
+	assert_eq(k.result, PaResult.Kind.STRIKEOUT, "the third out is the strikeout")
+	scene._apply(k)
+	assert_ne(g.top, top, "and the half is over")
+
+
+func test_a_strikeout_said_after_the_steal_on_its_pitch_is_made_ready() -> void:
+	# (Strike three with one out, the runner going: the steal's line comes first and the
+	# strikeout's after it, worded by the lines before it; it was made ready as if said first.)
+	var scene := _start(16)
+	while scene.state != DuelScene.State.PRE_PITCH:
+		scene.step(DT)
+	var g := scene.game
+	g.bases[0] = BaseRunner.make(g.batting_team().lineup[8].player_id, g.pitcher_id())
+	g.outs = 1
+	g.strikes = 3
+	# (The catcher's throw held, not thrown away.)
+	scene.resolver.motion.bad_throw = 0.0
+	scene._go_steal(1, 0.0)
+	scene.prefetch.clear()
+	assert_true(scene._finish_steal(), "the throw to second is shown")
+	var e: GameEvent = scene._pending[0]
+	var lines := scene.forecast_lines([e] as Array[GameEvent], scene._last_pitch_result, scene._strikeout_events)
+	assert_gte(lines.size(), 2)
+	for line: String in lines:
+		assert_true(Array(scene.prefetch).has(line), "made ready: %s" % line)
+
+
+func test_the_change_after_a_runner_put_out_for_the_third_out_is_made_ready_with_it() -> void:
+	# (play_audit --steals, 2026-12-08: a pickoff or a man caught stealing for the third out
+	# ends the half as a plate appearance does, and the next half's pitching change came late.)
+	var scene := _start(23)
+	while scene.state != DuelScene.State.PRE_PITCH:
+		scene.step(DT)
+	var g := scene.game
+	for t: int in 2:
+		g.pitch_counts[g.teams[t].pitcher_id] = 200
+	g.outs = 2
+	g.bases[0] = BaseRunner.make(g.batting_team().lineup[8].player_id, g.pitcher_id())
+	var m := RunnerMove.out_at_base(1, 1, RunnerMove.OutKind.TAG)
+	var picked := GameEvent.running(GameEvent.Kind.PICKOFF, [m] as Array[RunnerMove])
+	picked.fielders = "1-3"
+	var lines := scene.forecast_lines([picked] as Array[GameEvent], scene._last_pitch_result)
+	assert_gte(lines.size(), 2, "the pickoff, then the change: %s" % [lines])
